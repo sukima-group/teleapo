@@ -1,5 +1,9 @@
 // ==========================================
-// 川嶋メソッド テレアポ管理 — GAS完全版 v118
+// 川嶋メソッド テレアポ管理 — GAS完全版 v119
+// v119: ⑴ 音声チェック（audio_check）：発信の前に、アプリが端末のマイクを1つずつ調べた結果を「音声チェック」シートに残す（音声そのものは送らない）
+//       ⑵ 発信トラブル（trouble_report・trouble_admin）：「相手に声が届かない」などを診断つきで管理者に知らせる。「発信トラブル」シート・メール・返事・解決。
+//          出勤しているのに発信が止まっている人も、管理者の画面に出す
+//       ⑶ 設定（v119_cfg）：音声チェック（出さない・すすめる・必須）・発信が止まった目安・Zoom の案件でスマホの電話を使ってよい人
 // v118: ⑴ 実際のアポの取り込み（管理者が貼り付けた表 → 案件名・会社名のゆれをそろえ、重複を除いて「アポイント」シートへ。台帳＝取込。報酬の集計には入れない）
 //       ⑾ 成果報酬の案件（NKT・グルメ杵屋・RIG など）を契約書の回収まで追う：「成果報酬の案件」「成果報酬の履歴」シート。段階・次の確認・履歴（crm_me・crm_log・crm_admin）
 //       ⑿ 案件の設定（「案件の設定」シート：別名・成果報酬・外国人の採用の質問・ヒアリング項目）・アポ報告メールをサーバーから送る・お断りの先の日数（proj_admin・v118_cfg）
@@ -258,7 +262,7 @@ var CONFIG = {
 var SHEET_ID = CONFIG.SHEET_ID;
 var ADMIN_SHEET_ID = CONFIG.ADMIN_SHEET_ID;
 // v95: この GAS がどの版で、どの機能に対応しているか
-var GAS_VERSION = "v118";
+var GAS_VERSION = "v119";
 var GAS_FEATURES = ["ping","ext_bulk_configure","ext_config_audit","ext_spread_setup",
   "ext_run_everyone","rec_upload_session","rec_collect","kanri_wb_install","nightly_run",
   "ext_prepare","pl_dashboard","pl_ledger","pl_projects","pl_bank","pl_quality","pl_bank_drive","jp_holidays",   // v105-107: 収支・損益・銀行明細
@@ -272,7 +276,8 @@ var GAS_FEATURES = ["ping","ext_bulk_configure","ext_config_audit","ext_spread_s
   "roster_v115", "skip_reason", "call_hours", "hours_stats", "zoom_phone",   // v115
   "roster_v116", "cb_v116",   // v116
   "apo_v117", "oiden_v117", "brief_v117", "pay_v117", "rec_v117", "recall_v117",   // v117
-  "import_v118", "crm_v118", "proj_v118", "mail_v118"];   // v118
+  "import_v118", "crm_v118", "proj_v118", "mail_v118",   // v118
+  "audio_v119", "trouble_v119", "handoff_v119"];   // v119
 // 名簿（稼働中）→ PIN・氏名・姓・メール。起動時に「アポインター名簿」シートの内容で置き換わる（rosterApply_）
 var PIN_MAP = {}, FULL_NAME_MAP = {}, STAFF_EMAILS = {};
 (function () {
@@ -544,6 +549,9 @@ function doPostRoute_(d) {
     // v118: 実際のアポの取り込み・成果報酬の案件（契約書の回収まで）・案件の設定・アポ報告メール
     var v118Res = v118Handle_(d);
     if (v118Res) return v118Res;
+    // v119: 音声チェックの結果・発信トラブルの知らせ・設定
+    var v119Res = v119Handle_(d);
+    if (v119Res) return v119Res;
     // v117: アポの一覧・変更・おいでん・お知らせ・架電指示・報酬と目標・録音の必須化・NG/お断りの設定
     var v117Res = v117Handle_(d);
     if (v117Res) return v117Res;
@@ -704,6 +712,8 @@ function doPostRoute_(d) {
       try { result.v117 = v117FetchExtras_(d.pin); } catch (e117) { result.v117 = { v: 117, error: String(e117) }; }
       // v118: 案件の設定（別名・ヒアリング項目・外国人の採用の質問）・成果報酬の案件の要対応・設定（アポ報告メール・お断りの日数）
       try { result.v118 = v118FetchExtras_(d.pin); } catch (e118) { result.v118 = { v: 118, error: String(e118) }; }
+      // v119: 音声チェックの設定（出さない・すすめる・必須）・Zoom の案件でスマホの電話を使ってよいか
+      try { result.v119 = v119FetchExtras_(d.pin); } catch (e119) { result.v119 = { v: 119, error: String(e119) }; }
 
       // v28: NGリスト (全アポインター共有) - 最新2000件
       try {
@@ -11348,7 +11358,9 @@ var ADMIN_ONLY_TYPES = (function () {
    // v117
    "apo_admin brief_admin pay_admin v117_cfg " +
    // v118
-   "apo_import crm_admin proj_admin v118_cfg ").split(" ").forEach(function (t) { if (t) o[t] = true; });
+   "apo_import crm_admin proj_admin v118_cfg " +
+   // v119
+   "trouble_admin v119_cfg ").split(" ").forEach(function (t) { if (t) o[t] = true; });
   return o;
 })();
 
@@ -16752,6 +16764,9 @@ function v112SetupCheck() {
   var t118 = v118SelfTest();
   Logger.log("⑰ v118 の自己点検（取り込み・成果報酬の案件・案件の設定）: " + (t118.pass === t118.total ? "すべて合格" : "不合格 " + t118.failed.join("・")));
   try { var s118 = v118Summary_(); Logger.log("⑱ 案件の設定 " + s118.proj + "件（成果報酬：" + (s118.crmProj.join("・") || "なし") + "）・成果報酬の案件 " + s118.deals + "件（追っている " + s118.open + "件）・取り込んだアポ " + s118.imported + "件"); } catch (eS8) {}
+  var t119 = v119SelfTest();
+  Logger.log("⑲ v119 の自己点検（音声チェック・発信トラブル・設定）: " + (t119.pass === t119.total ? "すべて合格" : "不合格 " + t119.failed.join("・")));
+  try { var s119 = v119Summary_(); Logger.log("⑳ 音声チェック：" + ({ off: "出さない", suggest: "すすめる", force: "必須" })[s119.cfg.audioCheck] + "・発信が止まった目安 " + (s119.cfg.idleMin ? s119.cfg.idleMin + "分" : "出さない") + "・きょう調べた人 " + s119.audioToday + "人・対応していない発信トラブル " + s119.open + "件"); } catch (eS9) {}
 }
 
 
@@ -19521,5 +19536,370 @@ function v118Summary_() {
   try { var P = proj118Load_(true); out.proj = P.list.length; out.crmProj = P.list.filter(function (p) { return p.crm; }).map(function (p) { return p.name; }); out.seeded = P.seeded; } catch (e) {}
   try { var O = crm118Open_(false), D = crm118ReadDeals_(O.sh), now = v118Now_(); out.deals = D.list.length; out.open = D.list.filter(function (x) { return crm118Due_(x, crm118Eff_(x, null, now), now) !== "closed"; }).length; } catch (e2) {}
   try { out.imported = apo117Read_().recs.filter(function (r) { return String(r.ledger || "").indexOf(V118.IMPORT_MARK) === 0; }).length; } catch (e3) {}
+  return out;
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// v119（2026-12-01）
+//   ⑴ 音声チェック（audio_check）：アプリが、端末のマイクを1つずつ調べた結果（どのマイクに声が入ったか・入らない理由）を
+//      「音声チェック」シートに残す。音声そのものは送らない（音の大きさ・マイクの名前・エラーの名前だけ）
+//   ⑵ 発信トラブル（trouble_report・trouble_admin）：「相手に声が届かない」などを、診断の結果つきで管理者に知らせる。
+//      「発信トラブル」シート・管理者へのメール・管理者の返事（本人のアプリの「お知らせ」へ）・解決の記録。
+//      出勤しているのに発信が止まっている人も、管理者の画面に出す（コールセンターの「離席理由・リアルタイム監視」にあたる）
+//   ⑶ 設定（v119_cfg）：音声チェックを出すか（出さない・すすめる・必須）／発信が止まった目安（分）／
+//      Zoom の案件でも、スマホの電話（携帯の回線）でかけてよい人／トラブルの知らせをメールで受けるか
+// ═══════════════════════════════════════════════════════════════════════
+var V119 = {
+  CFG_KEY: "V119_CFG",
+  AUDIO_SHEET: "音声チェック",
+  AUDIO_HEAD: ["記録ID", "日時", "PIN", "名前", "結果", "診断", "声が入ったマイク", "既定のマイク", "最大の音量(%)", "再生", "回線", "発信の方法", "端末", "マイクの一覧", "エラー", "アプリの版"],
+  TROUBLE_SHEET: "発信トラブル",
+  TROUBLE_HEAD: ["ID", "日時", "PIN", "名前", "症状", "診断", "内容", "発信の方法", "端末", "状態", "管理者の返事", "返事の日時", "解決日時", "解決した人", "アプリの版"],
+  SYMPTOMS: { mic: "相手に自分の声が届かない", spk: "相手の声が聞こえない", zoom: "Zoom が開かない・発信しない", signin: "スマホの Zoom にサインインできない",
+    tel: "スマホの電話がかからない", rec: "通話録音の設定ができない", other: "そのほか" },
+  DIAG: { ok: "声が入っている", ok_other: "声は入っている（既定のマイクは別）", weak: "声が小さい", silent: "どのマイクにも声が入らない", no_device: "マイクが見つからない",
+    denied: "マイクの許可がない", busy: "マイクを開けない", unsupported: "このブラウザでは調べられない", engine: "調べられなかった", skipped: "チェックせずに発信" },
+  PASS: ["ok", "ok_other", "weak"],
+  STATES: ["未対応", "対応中", "解決"],
+  LIMITS: { text: 1500, devs: 12, keepAudio: 3000, keepTrouble: 2000 }
+};
+var V119_CFG_DEFAULT = { audioCheck: "suggest", idleMin: 30, telPins: [], mailOnTrouble: true };
+
+function v119Cfg_() {
+  var o = {};
+  try { o = JSON.parse(PropertiesService.getScriptProperties().getProperty(V119.CFG_KEY) || "{}") || {}; } catch (e) { o = {}; }
+  var out = {};
+  out.audioCheck = ["off", "suggest", "force"].indexOf(o.audioCheck) >= 0 ? o.audioCheck : V119_CFG_DEFAULT.audioCheck;
+  var im = Number(o.idleMin);
+  out.idleMin = (o.idleMin === undefined || o.idleMin === null || o.idleMin === "" || isNaN(im)) ? V119_CFG_DEFAULT.idleMin : Math.max(0, Math.min(240, Math.round(im)));
+  out.telPins = (Array.isArray(o.telPins) ? o.telPins : []).map(function (p) { return rosterNormPin_(p); }).filter(function (p) { return p && FULL_NAME_MAP[p]; });
+  out.mailOnTrouble = !(o.mailOnTrouble === false || o.mailOnTrouble === "false");
+  return out;
+}
+function v119CfgSet_(vals) {
+  var cur = v119Cfg_(), changed = [];
+  vals = vals || {};
+  if (vals.audioCheck !== undefined && vals.audioCheck !== null) {
+    if (["off", "suggest", "force"].indexOf(String(vals.audioCheck)) < 0) throw new Error("音声チェックの設定は「出さない・すすめる・必須」から選んでください");
+    if (cur.audioCheck !== vals.audioCheck) { cur.audioCheck = String(vals.audioCheck); changed.push("audioCheck=" + cur.audioCheck); }
+  }
+  if (vals.idleMin !== undefined && vals.idleMin !== null && vals.idleMin !== "") {
+    var n = Math.round(Number(vals.idleMin));
+    if (isNaN(n) || n < 0 || n > 240) throw new Error("発信が止まった目安は 0〜240 分で入れてください（0 は出さない）");
+    if (cur.idleMin !== n) { cur.idleMin = n; changed.push("idleMin=" + n); }
+  }
+  if (vals.telPins !== undefined && vals.telPins !== null) {
+    if (!Array.isArray(vals.telPins)) throw new Error("人の指定が正しくありません");
+    var seen = {}, pins = [];
+    vals.telPins.forEach(function (p) {
+      var q = rosterNormPin_(p);
+      if (!q || !FULL_NAME_MAP[q]) throw new Error("名簿にない PIN です：" + String(p).slice(0, 10));
+      if (!seen[q]) { seen[q] = 1; pins.push(q); }
+    });
+    pins.sort();
+    if (pins.join(",") !== cur.telPins.slice().sort().join(",")) { cur.telPins = pins; changed.push("telPins=" + (pins.join("・") || "なし")); }
+  }
+  if (vals.mailOnTrouble !== undefined && vals.mailOnTrouble !== null) {
+    var mv = vals.mailOnTrouble === true || vals.mailOnTrouble === "true";
+    if (cur.mailOnTrouble !== mv) { cur.mailOnTrouble = mv; changed.push("mailOnTrouble=" + mv); }
+  }
+  PropertiesService.getScriptProperties().setProperty(V119.CFG_KEY, JSON.stringify(cur));
+  if (changed.length) { try { logAudit("v119 の設定", "管理者", "音声チェック・発信トラブル・発信の経路", changed.join("／")); } catch (e) {} }
+  return { ok: true, cfg: cur, changed: changed };
+}
+function v119Ms_(v) { return isDate_(v) ? v.getTime() : (Date.parse(String(v || "")) || 0); }
+function v119Trim_(sh, keep) {
+  try { var last = sh.getLastRow(); if (last > keep + 600) sh.deleteRows(2, 500); } catch (e) {}
+}
+// 端末の種類（短い名前）：UA から。画面と記録で、ひと目で分かるように
+function v119Device_(ua) {
+  var u = String(ua || "");
+  var os = /Windows NT 10/.test(u) ? "Windows" : (/Windows/.test(u) ? "Windows" : (/Android/.test(u) ? "Android" : (/iPhone|iPad|iPod/.test(u) ? "iPhone/iPad" : (/CrOS/.test(u) ? "Chromebook" : (/Mac OS X|Macintosh/.test(u) ? "Mac" : (/Linux/.test(u) ? "Linux" : "不明"))))));
+  var br = /Edg\//.test(u) ? "Edge" : (/OPR\//.test(u) ? "Opera" : (/Firefox\//.test(u) ? "Firefox" : (/Chrome\//.test(u) ? "Chrome" : (/Safari\//.test(u) ? "Safari" : ""))));
+  var m = u.match(/(?:Chrome|Firefox|Edg|Version)\/(\d+)/);
+  return os + (br ? "・" + br + (m ? " " + m[1] : "") : "");
+}
+function v119Route_(r) {
+  var s = String(r || "");
+  var kind = /zoom/.test(s) ? "Zoom Phone" : (/tel/.test(s) ? "電話" : "");
+  var dev = /pc/.test(s) ? "パソコン" : (/sp/.test(s) ? "スマホ" : "");
+  return [kind, dev].filter(function (x) { return x; }).join("・");
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// ⑴ 音声チェックの結果
+// ═══════════════════════════════════════════════════════════════════════
+function audio119DevText_(devs) {
+  return (Array.isArray(devs) ? devs : []).slice(0, V119.LIMITS.devs).map(function (x) {
+    x = x || {};
+    var pk = Math.max(0, Math.min(100, Math.round(Number(x.peak) || 0)));
+    var cls = { voice: "声あり", weak: "小さい", noise: "雑音だけ", zero: "無音", err: "開けない" }[String(x.cls || "")] || "";
+    return "「" + v118S_(x.label, 80) + "」 " + pk + "%" + (cls ? "（" + cls + (x.err ? "：" + v118S_(x.err, 40) : "") + "）" : "") + (x.def ? " ★既定" : "");
+  }).join("\n");
+}
+function audio119NetText_(n) {
+  if (!n || typeof n !== "object") return "";
+  var a = [];
+  if (n.rtt !== undefined && n.rtt !== null && n.rtt !== "") a.push("往復 " + Math.round(Number(n.rtt) || 0) + "ms");
+  if (n.jit !== undefined && n.jit !== null && n.jit !== "") a.push("ゆれ " + Math.round(Number(n.jit) || 0) + "ms");
+  if (n.down) a.push("下り " + (Math.round(Number(n.down) * 10) / 10) + "Mbps");
+  if (n.type) a.push(v118S_(n.type, 12));
+  if (n.fail) a.push("測れない");
+  return a.join("・");
+}
+function audio119Save_(d) {
+  var pin = rosterNormPin_(d.pin);
+  if (!v117AuthOk_(pin, d.ah)) return { ok: false, code: "auth", message: "暗証番号の確認ができませんでした。いったんログアウトして、もう一度ログインしてください" };
+  var code = String(d.code || "");
+  if (!V119.DIAG[code]) return { ok: false, message: "診断の種類が正しくありません" };
+  var rid = String(d.rid || "").replace(/[^A-Za-z0-9_\-]/g, "").slice(0, 40) || ("AC" + v118Now_() + Math.floor(Math.random() * 1000));
+  var pass = V119.PASS.indexOf(code) >= 0;
+  var heard = d.heard === "yes" ? "聞こえた" : (d.heard === "no" ? "聞こえない" : "");
+  var row = [asText_(rid), new Date(v118Now_()), asText_(pin), FULL_NAME_MAP[pin] || "", pass ? "合格" : (code === "skipped" ? "チェックなし" : "不合格"), V119.DIAG[code],
+    v111Txt_(v118S_(d.best, 120)), v111Txt_(v118S_(d.def, 120)), Math.max(0, Math.min(100, Math.round(Number(d.peak) || 0))), heard,
+    audio119NetText_(d.net), v119Route_(d.route), v111Txt_(v119Device_(d.ua) + (d.ua ? "\n" + v118S_(d.ua, 180) : "")), v111Txt_(audio119DevText_(d.devs)),
+    v111Txt_(v118S_((d.errName ? d.errName + "：" : "") + (d.errMsg || "") + (d.reason ? "理由：" + d.reason : ""), 300)), v118S_(d.app, 12)];
+  var res = v111Lock_(function () {
+    var sh = ensureSheet(SpreadsheetApp.openById(SHEET_ID), V119.AUDIO_SHEET, V119.AUDIO_HEAD);
+    var last = sh.getLastRow(), at = 0;
+    if (last >= 2) {
+      var from = Math.max(2, last - 59), ids = sh.getRange(from, 1, last - from + 1, 3).getValues();
+      for (var i = ids.length - 1; i >= 0; i--) {
+        if (String(ids[i][0]).replace(/^'/, "") === rid && rosterNormPin_(ids[i][2]) === pin) { at = from + i; break; }
+      }
+    }
+    if (at) { row[1] = sh.getRange(at, 2).getValue() || row[1]; sh.getRange(at, 1, 1, row.length).setValues([row]); }
+    else { sh.appendRow(row); v119Trim_(sh, V119.LIMITS.keepAudio); }
+    return { ok: true, updated: !!at };
+  }, 15000);
+  if (!res || !res.ok) return { ok: false, message: "混み合っています。もう一度お試しください" };
+  return { ok: true, id: rid, pass: pass, updated: !!res.updated };
+}
+// いちばん新しい結果（人ごと）と、きょうの回数
+function audio119Latest_() {
+  var out = {}, today = jstKey_(v118Now_());
+  var sh = SpreadsheetApp.openById(SHEET_ID).getSheetByName(V119.AUDIO_SHEET);
+  if (!sh || sh.getLastRow() < 2) return out;
+  var last = sh.getLastRow(), from = Math.max(2, last - 599);
+  var vals = sh.getRange(from, 1, last - from + 1, V119.AUDIO_HEAD.length).getValues();
+  for (var i = 0; i < vals.length; i++) {
+    var r = vals[i], pin = rosterNormPin_(r[2]);
+    if (!pin) continue;
+    var at = v119Ms_(r[1]);
+    var o = out[pin] || (out[pin] = { pin: pin, name: FULL_NAME_MAP[pin] || String(r[3] || ""), today: 0 });
+    if (jstKey_(at) === today) o.today++;
+    if (!o.at || at >= o.at) {
+      o.at = at; o.result = String(r[4] || ""); o.diag = String(r[5] || ""); o.best = String(r[6] || ""); o.def = String(r[7] || ""); o.peak = Number(r[8]) || 0;
+      o.heard = String(r[9] || ""); o.net = String(r[10] || ""); o.route = String(r[11] || ""); o.device = String(r[12] || "").split("\n")[0]; o.devs = String(r[13] || ""); o.err = String(r[14] || ""); o.app = String(r[15] || "");
+    }
+  }
+  return out;
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// ⑵ 発信トラブル
+// ═══════════════════════════════════════════════════════════════════════
+function trouble119Read_(sh, max) {
+  var list = [];
+  if (!sh || sh.getLastRow() < 2) return list;
+  var last = sh.getLastRow(), from = Math.max(2, last - (max || 300) + 1);
+  var vals = sh.getRange(from, 1, last - from + 1, V119.TROUBLE_HEAD.length).getValues();
+  for (var i = 0; i < vals.length; i++) {
+    var r = vals[i], id = String(r[0] || "").replace(/^'/, "").trim();
+    if (!id) continue;
+    list.push({ row: from + i, id: id, at: v119Ms_(r[1]), pin: rosterNormPin_(r[2]), name: String(r[3] || ""), symptom: String(r[4] || ""), diag: String(r[5] || ""), text: String(r[6] || ""),
+      route: String(r[7] || ""), device: String(r[8] || ""), state: V119.STATES.indexOf(String(r[9] || "")) >= 0 ? String(r[9]) : "未対応",
+      reply: String(r[10] || ""), replyAt: v119Ms_(r[11]), doneAt: v119Ms_(r[12]), doneBy: String(r[13] || ""), app: String(r[14] || "") });
+  }
+  return list;
+}
+function trouble119MailText_(t) {
+  var L = ["テレアポ業務管理アプリからの知らせ（自動送信）", "",
+    FULL_NAME_MAP[t.pin] + " さん（" + t.pin + "）から、発信のトラブルの知らせが届きました。", "",
+    "症状: " + t.symptom, "診断（音声チェック）: " + (t.diag || "（まだ調べていません）"), "発信の方法: " + (t.route || "—"), "端末: " + (String(t.device || "").split("\n")[0] || "—"), "",
+    "【本人のメモ】", t.text || "（なし）", "",
+    "管理者の画面の「🛠 発信トラブル・音声チェック（v119）」で、くわしい結果（マイクごとの音量）を見て、返事を送れます。",
+    "返事は、本人のアプリのホーム「📣 お知らせ」に届きます。"];
+  return { subject: "【テレアポ】発信トラブル：" + FULL_NAME_MAP[t.pin] + "（" + t.symptom + "）", body: L.join("\n") };
+}
+// 本人：知らせる（action なし）／自分で「直った」にする（action: "resolve"）
+function trouble119Report_(d) {
+  var pin = rosterNormPin_(d.pin);
+  if (!v117AuthOk_(pin, d.ah)) return { ok: false, code: "auth", message: "暗証番号の確認ができませんでした。いったんログアウトして、もう一度ログインしてください" };
+  var now = v118Now_();
+  if (d.action === "resolve") {
+    var rr = v111Lock_(function () {
+      var sh = ensureSheet(SpreadsheetApp.openById(SHEET_ID), V119.TROUBLE_SHEET, V119.TROUBLE_HEAD);
+      var list = trouble119Read_(sh, 300), n = 0, id = String(d.id || "");
+      list.forEach(function (t) {
+        if (t.pin !== pin || t.state === "解決") return;
+        if (id && t.id !== id) return;
+        sh.getRange(t.row, 10).setValue("解決"); sh.getRange(t.row, 13, 1, 2).setValues([[new Date(now), "本人"]]); n++;
+      });
+      return { ok: true, resolved: n };
+    }, 15000);
+    return rr || { ok: false, message: "混み合っています。もう一度お試しください" };
+  }
+  var key = String(d.symptom || "");
+  if (!V119.SYMPTOMS[key]) return { ok: false, message: "症状を選んでください" };
+  var text = v118S_(d.text, V119.LIMITS.text);
+  var diag = V119.DIAG[String(d.code || "")] || "";
+  var diagFull = diag + (d.best ? "／声が入ったマイク「" + v118S_(d.best, 80) + "」" : "") + (Array.isArray(d.devs) && d.devs.length ? "\n" + audio119DevText_(d.devs) : "") + (d.errName ? "\n" + v118S_(d.errName, 40) : "");
+  var device = v119Device_(d.ua) + (d.ua ? "\n" + v118S_(d.ua, 180) : "");
+  var res = v111Lock_(function () {
+    var sh = ensureSheet(SpreadsheetApp.openById(SHEET_ID), V119.TROUBLE_SHEET, V119.TROUBLE_HEAD);
+    var list = trouble119Read_(sh, 200), dup = null;
+    // 同じ人の同じ症状が、10分以内に「未対応」であるなら、1件にまとめる（何度も押しても、知らせを増やさない）
+    list.forEach(function (t) { if (t.pin === pin && t.symptom === V119.SYMPTOMS[key] && t.state === "未対応" && now - t.at < 10 * 60000) dup = t; });
+    if (dup) {
+      var merged = (dup.text ? dup.text + "\n" : "") + (text ? "（追記 " + fmtJst_(new Date(now), "HH:mm") + "）" + text : "");
+      sh.getRange(dup.row, 6, 1, 2).setValues([[v111Txt_(diagFull || dup.diag), v111Txt_(merged.slice(0, 3000))]]);
+      return { ok: true, id: dup.id, merged: true };
+    }
+    var id = "TR" + now + Math.floor(Math.random() * 1000);
+    sh.appendRow([asText_(id), new Date(now), asText_(pin), FULL_NAME_MAP[pin] || "", V119.SYMPTOMS[key], v111Txt_(diagFull), v111Txt_(text), v119Route_(d.route), v111Txt_(device), "未対応", "", "", "", "", v118S_(d.app, 12)]);
+    v119Trim_(sh, V119.LIMITS.keepTrouble);
+    return { ok: true, id: id, merged: false };
+  }, 15000);
+  if (!res || !res.ok) return { ok: false, message: "混み合っています。もう一度お試しください" };
+  var out = { ok: true, id: res.id, merged: !!res.merged, mail: "" };
+  if (!res.merged) {
+    try { logAudit("発信トラブルの知らせ", FULL_NAME_MAP[pin] || pin, V119.SYMPTOMS[key], (diag ? diag + "／" : "") + text.slice(0, 200)); } catch (eA) {}
+    if (v119Cfg_().mailOnTrouble) {
+      try {
+        var m = trouble119MailText_({ pin: pin, symptom: V119.SYMPTOMS[key], diag: diagFull, route: v119Route_(d.route), device: device, text: text });
+        var r = admMail_(m.subject, m.body);
+        out.mail = r && r.ok ? "sent" : "failed";
+      } catch (eM) { out.mail = "failed"; }
+    }
+  }
+  return out;
+}
+// 出勤しているのに、発信の記録が止まっている人（管理者の画面に出す）
+function idle119_(cfg, nowMs) {
+  var out = [];
+  if (!cfg.idleMin) return out;
+  var live;
+  try { live = (liveFetch_().live) || []; } catch (e) { return out; }
+  // きょうの出勤・休憩が終わった時刻（勤怠シート）。休憩から戻ったばかりの人を「止まっている」にしない
+  var cin = {}, bend = {};
+  try {
+    var todayKey = kanriDateKey_(new Date(nowMs));
+    var sh = SpreadsheetApp.openById(SHEET_ID).getSheetByName("勤怠");
+    if (sh && sh.getLastRow() >= 2) {
+      var last = sh.getLastRow(), from = Math.max(2, last - 299), vals = sh.getRange(from, 1, last - from + 1, 6).getValues();
+      vals.forEach(function (r) {
+        if (kanriDateKey_(r[1]) !== todayKey) return;
+        var nm = String(r[0] || "").trim(), k = pinForName(nm) || nm, hm = kanriHM_(r[2]);
+        if (!nm || !hm || kanriHM_(r[3])) return;      // 退勤した人は出さない
+        cin[k] = hm; bend[k] = kanriHM_(r[5]);
+      });
+    }
+  } catch (e2) {}
+  var nowHm = fmtJst_(new Date(nowMs), "HH:mm"), nowMin = Number(nowHm.slice(0, 2)) * 60 + Number(nowHm.slice(3, 5));
+  function mins(hm) { return hm && /^\d{1,2}:\d{2}/.test(hm) ? Number(hm.split(":")[0]) * 60 + Number(hm.split(":")[1]) : -1; }
+  live.forEach(function (o) {
+    if (!o || !o.pin || !FULL_NAME_MAP[o.pin]) return;
+    if (["勤務中", "オートコール中", "通話中"].indexOf(String(o.status)) < 0) return;
+    var ci = cin[o.pin] || cin[o.name] || "";
+    var base = Math.max(mins(o.lastCall), mins(ci), mins(bend[o.pin] || bend[o.name] || ""));
+    if (base < 0) return;                              // 出勤の時刻も発信も分からない人は、出さない
+    var gap = nowMin - base;
+    if (gap < cfg.idleMin) return;
+    out.push({ pin: o.pin, name: o.name, status: o.status, lastCall: o.lastCall || "", clockIn: ci, gapMin: gap, calls: o.resultCount || 0, hbStale: !!o.hbStale, device: o.device || "", appVersion: o.appVersion || "" });
+  });
+  out.sort(function (a, b) { return b.gapMin - a.gapMin; });
+  return out;
+}
+// 管理者：一覧（トラブル・音声チェックのいちばん新しい結果・発信が止まっている人・設定）／返事／解決
+function trouble119Admin_(d) {
+  var now = v118Now_();
+  if (d.action === "reply" || d.action === "resolve") {
+    var id = String(d.id || ""), text = v118S_(d.text, V119.LIMITS.text);
+    if (!id) return { ok: false, message: "知らせを選んでください" };
+    if (d.action === "reply" && !text) return { ok: false, message: "返事の内容を入れてください" };
+    var done = d.action === "resolve" || d.resolve === true;
+    var res = v111Lock_(function () {
+      var sh = ensureSheet(SpreadsheetApp.openById(SHEET_ID), V119.TROUBLE_SHEET, V119.TROUBLE_HEAD);
+      var t = null;
+      trouble119Read_(sh, 500).forEach(function (x) { if (x.id === id) t = x; });
+      if (!t) return { ok: false, message: "知らせが見つかりません（読み直してください）" };
+      if (d.action === "reply") {
+        var all = (t.reply ? t.reply + "\n" : "") + fmtJst_(new Date(now), "M/d HH:mm") + " " + text;
+        sh.getRange(t.row, 11, 1, 2).setValues([[v111Txt_(all.slice(0, 3000)), new Date(now)]]);
+      }
+      sh.getRange(t.row, 10).setValue(done ? "解決" : "対応中");
+      if (done) sh.getRange(t.row, 13, 1, 2).setValues([[new Date(now), "管理者"]]);
+      return { ok: true, t: t };
+    }, 15000);
+    if (!res || !res.ok) return res || { ok: false, message: "混み合っています。もう一度お試しください" };
+    var notice = "";
+    if (d.action === "reply" && res.t.pin && FULL_NAME_MAP[res.t.pin]) {
+      try {
+        var nr = notice117Add_(res.t.pin, "発信トラブル", "管理者からの返事（" + res.t.symptom + "）", text + (done ? "\n\n（この件は「解決」にしました。まだ直らないときは、もう一度知らせてください）" : ""), id, "管理者", false);
+        notice = nr && nr.id ? "sent" : "";
+      } catch (eN) { notice = "failed"; }
+    }
+    try { logAudit(d.action === "reply" ? "発信トラブルへの返事" : "発信トラブルを解決に", "管理者", res.t.name + "（" + res.t.symptom + "）", text.slice(0, 200)); } catch (eA) {}
+    return { ok: true, id: id, state: done ? "解決" : "対応中", notice: notice };
+  }
+  var cfg = v119Cfg_();
+  var sh2 = SpreadsheetApp.openById(SHEET_ID).getSheetByName(V119.TROUBLE_SHEET);
+  var list = trouble119Read_(sh2, 300);
+  var open = list.filter(function (t) { return t.state !== "解決"; }).sort(function (a, b) { return b.at - a.at; });
+  var closed = list.filter(function (t) { return t.state === "解決"; }).sort(function (a, b) { return b.at - a.at; }).slice(0, 20);
+  var audio = {};
+  try { audio = audio119Latest_(); } catch (eAu) {}
+  var roster = Object.keys(FULL_NAME_MAP).map(function (p) { return { pin: p, name: FULL_NAME_MAP[p] }; });
+  var idle = [];
+  try { idle = idle119_(cfg, now); } catch (eI) {}
+  return { ok: true, open: open, closed: closed, audio: roster.map(function (p) { return audio[p.pin] || { pin: p.pin, name: p.name, at: 0, today: 0 }; }),
+    idle: idle, cfg: cfg, roster: roster, symptoms: V119.SYMPTOMS, now: now, today: jstKey_(now) };
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// 同期・要求の入口・自己点検
+// ═══════════════════════════════════════════════════════════════════════
+function v119FetchExtras_(pin) {
+  var c = v119Cfg_();
+  return { v: 119, cfg: { audioCheck: c.audioCheck }, telOk: c.telPins.indexOf(rosterNormPin_(pin)) >= 0 };
+}
+function v119Handle_(d) {
+  var t = String((d && d.type) || "");
+  function J(o) { return jsonOut_(o); }
+  try {
+    switch (t) {
+      case "audio_check": return J({ status: "ok", handled: true, result: audio119Save_(d) });
+      case "trouble_report": return J({ status: "ok", handled: true, result: trouble119Report_(d) });
+      case "trouble_admin": return J({ status: "ok", handled: true, result: trouble119Admin_(d) });
+      case "v119_cfg": {
+        if (d.action === "set") return J({ status: "ok", handled: true, result: v119CfgSet_(d.values || {}) });
+        return J({ status: "ok", handled: true, result: { ok: true, cfg: v119Cfg_() } });
+      }
+      default: return null;
+    }
+  } catch (e) {
+    return J({ status: "error", handled: true, type: t, message: String(e && e.message || e) });
+  }
+}
+function v119SelfTest() {
+  var fails = [], n = 0;
+  function ok(name, cond) { n++; if (!cond) { fails.push(name); Logger.log("  NG " + name); } }
+  ok("版は v119 以降", Number(String(GAS_VERSION).replace(/\D/g, "")) >= 119);
+  ok("端末の名前：Windows の Chrome・Android・iPhone", /^Windows・Chrome 14\d/.test(v119Device_("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36")) &&
+    /^Android/.test(v119Device_("Mozilla/5.0 (Linux; Android 14; SM-A253Z) AppleWebKit/537.36 Chrome/141.0.0.0 Mobile Safari/537.36")) && /^iPhone/.test(v119Device_("Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) Version/18.1 Mobile/15E148 Safari/604.1")));
+  ok("発信の方法の名前", v119Route_("zoom-pc") === "Zoom Phone・パソコン" && v119Route_("tel-sp") === "電話・スマホ" && v119Route_("") === "");
+  ok("マイクの一覧を文字にする（音量・声あり・既定）", audio119DevText_([{ label: "マイク (USB)", peak: 41.6, cls: "voice", def: true }, { label: "マイク配列", peak: 0, cls: "zero" }]) === "「マイク (USB)」 42%（声あり） ★既定\n「マイク配列」 0%（無音）");
+  ok("回線を文字にする", audio119NetText_({ rtt: 44.6, jit: 7.2, down: 9.84 }) === "往復 45ms・ゆれ 7ms・下り 9.8Mbps" && audio119NetText_(null) === "");
+  ok("合格にする診断は「声が入っている」「声は入っている（既定は別）」「小さい」だけ", V119.PASS.join() === "ok,ok_other,weak" && V119.PASS.every(function (k) { return !!V119.DIAG[k]; }));
+  ok("管理者だけが使える要求に v119 の管理者の要求が入っている", ["trouble_admin", "v119_cfg"].every(function (x) { return ADMIN_ONLY_TYPES[x]; }));
+  ok("アポインターの要求（音声チェック・知らせ）は、管理者専用に入っていない", ["audio_check", "trouble_report"].every(function (x) { return !ADMIN_ONLY_TYPES[x]; }));
+  Logger.log("v119 自己点検: " + (n - fails.length) + " / " + n);
+  return { pass: n - fails.length, total: n, failed: fails };
+}
+function v119Summary_() {
+  var out = { cfg: v119Cfg_(), open: 0, audioToday: 0 };
+  try { var sh = SpreadsheetApp.openById(SHEET_ID).getSheetByName(V119.TROUBLE_SHEET); out.open = trouble119Read_(sh, 300).filter(function (t) { return t.state !== "解決"; }).length; } catch (e) {}
+  try { var a = audio119Latest_(); Object.keys(a).forEach(function (k) { if (a[k].today) out.audioToday++; }); } catch (e2) {}
   return out;
 }

@@ -85,6 +85,11 @@ kbd{display:inline-block;padding:1px 6px;border:1px solid #cbd5e1;border-bottom-
 /* ==========================================================================
    川嶋メソッド テレアポ管理 PWA  v32 (15分刻みシフト + 再架電保存バグ修正 + 管理者シフトExcel取得)
    ==========================================================================
+   v119 変更（2026-12-01。詳しくは README.md）:
+   - ⑴ 🎧 マイクのチェック：パソコンの Zoom Phone でかける人が、発信の前に「自分の声がマイクに入っているか」を約10秒で確かめる（音声は保存・送信しない）
+   - ⑵ 🛠 発信・音声で困ったとき：症状ごとの確かめ方 → 直らなければ、診断つきで管理者に知らせる（管理者は返事・解決・発信が止まっている人の一覧）
+   - ⑶ 📱 スマホでかける（QR）：パソコンの画面の QR をスマホで読んで発信（結果はパソコンで入力）
+   - 自動修正：録音フォルダは「Recordings」まで選べばよい（中の「Call」を自動で使う）／選ばずに閉じたときに直し方を出す
    v118 変更（2026-11-26。詳しくは README.md）:
    - ⑴ 実際のアポの取り込み（管理者）：表を貼り付け → 案件名・会社名のゆれをそろえ、重複を除いて入れる（報酬の集計には入れない）
    - ⑾ 成果報酬の案件（NKT・グルメ杵屋・RIG など）：契約書の回収まで、段階・次の確認の電話・履歴で追う（ホームの「📇」）
@@ -257,7 +262,7 @@ var SHIFT_NOTIFY_TO = CONFIG.NOTIFY.SHIFT_TO;
 var DAILY_REPORT_TO = CONFIG.NOTIFY.DAILY_REPORT_TO;  /* v14: 退勤レポート通知先 */
 
 /* v26: 起動時キャッシュクリア - 旧バージョンのキャッシュを強制削除 */
-var APP_VERSION="v118";
+var APP_VERSION="v119";
 /* v35: 会社ロゴ(スキマ) 埋め込み - オフラインでも表示 */
 var LOGO="data:image/png;base64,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";
 (function(){
@@ -3621,6 +3626,7 @@ function applyServerState(staff,d,opts,cb){
 
     if(d.v117){try{x117Extras(staff,d.v117)}catch(eX17x){}}   /* v117: お知らせ・きょうの架電指示・設定 */
     if(d.v118){try{x118Extras(staff,d.v118)}catch(eX18x){}}   /* v118: 案件の設定・成果報酬の案件の要対応・設定 */
+    if(d.v119){try{x119Extras(staff,d.v119)}catch(eX19x){}}   /* v119: マイクのチェックの設定・スマホの電話を使ってよいか */
     /* v28: NGリスト (全アポインター共有 - サーバーが正) */
     if(d.ngList!==undefined){
       ngList=d.ngList||[];
@@ -7945,6 +7951,7 @@ function admTopCards(){
     h+='<div style="font-size:10px;color:#94a3b8;margin-top:4px">「未接続」の人は、本人のスマホでこのアプリを開くと「はじめの設定」が自動で出ます（出ないときは、ホームの「🎙 はじめの設定を始める」）。赤い字は、録音が見つからない通話が続いている知らせです。</div></div>';
   }
   try{h+=x118AdminCards()}catch(eX18){h+='<div style="font-size:11px;color:#b91c1c;margin-bottom:10px">v118 のカードを表示できませんでした：'+htmlEsc(String(eX18&&eX18.message||eX18))+'</div>'}   /* v118: 取り込み・成果報酬の案件・案件の設定 */
+  try{h+=x119AdminCards()}catch(eX19){}   /* v119: 発信トラブル・音声チェック */
   try{h+=x117AdminCards()}catch(eX17){h+='<div style="font-size:11px;color:#b91c1c;margin-bottom:10px">v117 のカードを表示できませんでした：'+htmlEsc(String(eX17&&eX17.message||eX17))+'</div>'}   /* v117: アポ・架電指示・報酬・設定 */
   try{h+=x116AdminCards()}catch(eX16){h+='<div style="font-size:11px;color:#b91c1c;margin-bottom:10px">v116 のカードを表示できませんでした：'+htmlEsc(String(eX16&&eX16.message||eX16))+'</div>'}   /* v116: 再架電の約束 */
   try{h+=x115AdminCards()}catch(eX15){h+='<div style="font-size:11px;color:#b91c1c;margin-bottom:10px">v115 のカードを表示できませんでした：'+htmlEsc(String(eX15&&eX15.message||eX15))+'</div>'}   /* v115: スキップ・時間帯・Zoom */
@@ -8100,8 +8107,9 @@ function raOnClockIn(){
 }
 function raResume(){raPerm(true).then(function(p){render();if(p==="granted"){flash("✅ 自動送信を再開しました");raScan("resume")}else flash("⚠️ 許可されませんでした。もう一度押してください")})}
 function raListFiles(){
-  var out=[];if(!RA.handle||!RA.handle.values)return Promise.resolve(out);
-  var it=RA.handle.values();
+  var D119=x119RaDir();   /* v119: 「Recordings」を選んだときは、中の「Call」 */
+  var out=[];if(!D119||!D119.values)return Promise.resolve(out);
+  var it=D119.values();
   function step(){return it.next().then(function(r){
     if(r.done)return out;var e=r.value;
     if(e&&e.kind==="file"&&raIsAudio(e.name))return e.getFile().then(function(f){out.push(f);return step()},function(){return step()});
@@ -8167,7 +8175,7 @@ function raScan(reason){
         return p0.then(function(r){
           var m=raLedger();m[k]={t:Date.now(),done:true,del:false,already:!!(r&&r.already),lm:f.lastModified||0};raLedgerSave(m);   /* v111: 録音ができた時刻（lm）も控える */
           if(RA.mode!=="move")return;
-          return RA.handle.removeEntry(f.name).then(function(){var m2=raLedger();if(m2[k]){m2[k].del=true;raLedgerSave(m2)}})
+          return x119RaDir().removeEntry(f.name).then(function(){var m2=raLedger();if(m2[k]){m2[k].del=true;raLedgerSave(m2)}})
             .catch(function(e){RA.err="送信はできましたが、スマホから消せませんでした（"+(e&&e.message||e)+"）"});
         }).then(function(){okN++;RA.pending=Math.max(0,cand.length-i);render();return next()},
           function(e){ngN++;RA.err=f.name+"："+(e&&e.message||e);render();return next()});
@@ -8706,9 +8714,9 @@ function rwView(){
     h+='<button data-rw="next" style="'+btn+'">ON にしました　→ 次へ</button>';
   }else if(RW.step===2){
     h+='<div style="font-size:14px;font-weight:800;color:#0f172a;margin-bottom:2px">② 録音が入るフォルダを、このアプリにつなぐ</div>';
-    h+=li(1,'下の<b>「📂 録音フォルダをつなぐ」</b>を押す（フォルダを選ぶ画面が開きます）')+li(2,'<b>「Galaxy A25 5G」→「Recordings」→「Call」</b>を開く（機種によっては「内部ストレージ」。いちばん上で「このフォルダは使用できません」と出ても、そのまま「Recordings」→「Call」まで開けば使えます。「最近」が出たときは、左上の「≡」から「Galaxy A25 5G」を選ぶ）')+li(3,'下の<b>「このフォルダを使用」</b>→<b>「許可」</b>');
+    h+=li(1,'下の<b>「📂 録音フォルダをつなぐ」</b>を押す（フォルダを選ぶ画面が開きます）')+li(2,'<b>「Galaxy A25 5G」→「Recordings」</b>を開く（その中の「Call」まで開いても同じです。機種によっては「内部ストレージ」。いちばん上で「このフォルダは使用できません」と出ても、「Recordings」を開けば使えます。「最近」が出たときは、左上の「≡」から「Galaxy A25 5G」を選ぶ）')+li(3,'下の<b>「このフォルダを使用」</b>→<b>「許可」</b>');
     if(RA.handle&&RA.perm!=="granted")h+='<div style="font-size:11.5px;color:#92400e;margin-top:8px;line-height:1.6">フォルダ「'+htmlEsc(RA.folderName||"")+'」はつないでありますが、許可が外れています。下のボタンで許可し直してください。</div><button data-rw="resume" style="'+btn+';background:#f59e0b">🔓 許可し直す</button>';
-    else h+='<button data-rw="connect" style="'+btn+'">📂 録音フォルダをつなぐ</button>';
+    else h+=x119RwHelp()+'<button data-rw="connect" style="'+btn+'">📂 録音フォルダをつなぐ</button>';   /* v119: 選ばずに閉じたときの直し方 */
     h+='<button data-rw="back" style="display:block;width:100%;padding:10px;border:none;background:none;color:#64748b;font-size:12px;font-family:inherit;margin-top:4px">← ①に戻る</button>';
   }else{
     var S=RW.scan;
@@ -12080,6 +12088,983 @@ function x118ParseHist(text,opts){
   });
   return out;
 }
+
+/* ══════════ QR コード（外の部品を使わない。バイトモード・誤り訂正レベル M・型番 1〜6）══════════
+   パソコンの画面の番号を、スマホのカメラで読んで発信するために使う（最大 106 バイト） */
+var X119_QR_T=[null,[26,10,1],[44,16,1],[70,26,1],[100,18,2],[134,24,2],[172,16,4]];   /* [全体のコード語, 誤り訂正（1ブロック）, ブロック数] */
+var X119_QR_GF=(function(){var e=[],l=[],x=1,i;for(i=0;i<255;i++){e[i]=x;l[x]=i;x<<=1;if(x&256)x^=0x11d}for(i=255;i<512;i++)e[i]=e[i-255];return {e:e,l:l}})();
+function x119QrMul(a,b){return (a===0||b===0)?0:X119_QR_GF.e[X119_QR_GF.l[a]+X119_QR_GF.l[b]]}
+function x119QrEc(data,ec){
+  var g=[1],i,j,n;
+  for(i=0;i<ec;i++){n=[];for(j=0;j<=g.length;j++)n[j]=0;for(j=0;j<g.length;j++){n[j]^=g[j];n[j+1]^=x119QrMul(g[j],X119_QR_GF.e[i])}g=n}
+  var res=[];for(i=0;i<ec;i++)res[i]=0;
+  for(i=0;i<data.length;i++){var f=data[i]^res[0];res.shift();res.push(0);if(f)for(j=0;j<ec;j++)res[j]^=x119QrMul(g[j+1],f)}
+  return res;
+}
+function x119QrUtf8(s){
+  var out=[],i,c;s=String(s==null?"":s);
+  for(i=0;i<s.length;i++){
+    c=s.charCodeAt(i);
+    if(c>=0xD800&&c<=0xDBFF&&i+1<s.length){var d=s.charCodeAt(i+1);if(d>=0xDC00&&d<=0xDFFF){c=0x10000+((c-0xD800)<<10)+(d-0xDC00);i++}}
+    if(c<0x80)out.push(c);
+    else if(c<0x800)out.push(0xC0|(c>>6),0x80|(c&63));
+    else if(c<0x10000)out.push(0xE0|(c>>12),0x80|((c>>6)&63),0x80|(c&63));
+    else out.push(0xF0|(c>>18),0x80|((c>>12)&63),0x80|((c>>6)&63),0x80|(c&63));
+  }
+  return out;
+}
+/* 文字 → { n: 1辺の数, m: [行][列] の 0/1, ver: 型番 }。入りきらないときは null */
+function x119Qr(text,forceMask){
+  var bytes=x119QrUtf8(text),ver=0,v,T,dataLen;
+  for(v=1;v<=6;v++){T=X119_QR_T[v];dataLen=T[0]-T[1]*T[2];if(bytes.length+2<=dataLen){ver=v;break}}
+  if(!ver)return null;
+  T=X119_QR_T[ver];dataLen=T[0]-T[1]*T[2];
+  /* データのビット列：モード 0100・文字数 8ビット・本体・終端・埋め草 */
+  var bits=[],i,j,k;
+  function put(val,len){for(var b=len-1;b>=0;b--)bits.push((val>>b)&1)}
+  put(4,4);put(bytes.length,8);for(i=0;i<bytes.length;i++)put(bytes[i],8);
+  for(i=0;i<4&&bits.length<dataLen*8;i++)bits.push(0);
+  while(bits.length%8)bits.push(0);
+  var cw=[];for(i=0;i<bits.length;i+=8){var x=0;for(j=0;j<8;j++)x=(x<<1)|bits[i+j];cw.push(x)}
+  for(i=0;cw.length<dataLen;i++)cw.push(i%2?0x11:0xEC);
+  /* ブロックに分けて、誤り訂正を付け、交互に並べる */
+  var nb=T[2],bl=dataLen/nb,blocks=[],ecs=[];
+  for(i=0;i<nb;i++){var d=cw.slice(i*bl,(i+1)*bl);blocks.push(d);ecs.push(x119QrEc(d,T[1]))}
+  var all=[];
+  for(i=0;i<bl;i++)for(j=0;j<nb;j++)all.push(blocks[j][i]);
+  for(i=0;i<T[1];i++)for(j=0;j<nb;j++)all.push(ecs[j][i]);
+  /* 枠（位置の印・タイミング・位置合わせ・形式の場所） */
+  var n=17+4*ver,m=[],fn=[];
+  for(i=0;i<n;i++){m[i]=[];fn[i]=[];for(j=0;j<n;j++){m[i][j]=0;fn[i][j]=0}}
+  function setF(r,c,val){if(r<0||c<0||r>=n||c>=n)return;m[r][c]=val?1:0;fn[r][c]=1}
+  function finder(r0,c0){for(var r=-1;r<=7;r++)for(var c=-1;c<=7;c++){var inb=r>=0&&r<=6&&c>=0&&c<=6;var dark=inb&&(r===0||r===6||c===0||c===6||(r>=2&&r<=4&&c>=2&&c<=4));setF(r0+r,c0+c,dark)}}
+  finder(0,0);finder(0,n-7);finder(n-7,0);
+  for(i=8;i<n-8;i++){setF(6,i,i%2===0);setF(i,6,i%2===0)}
+  if(ver>=2){var a=n-7;for(i=-2;i<=2;i++)for(j=-2;j<=2;j++)setF(a+i,a+j,Math.max(Math.abs(i),Math.abs(j))!==1)}
+  for(i=0;i<9;i++){if(!fn[8][i])setF(8,i,0);if(!fn[i][8])setF(i,8,0)}
+  for(i=0;i<8;i++){setF(8,n-1-i,0);setF(n-1-i,8,0)}
+  setF(n-8,8,1);
+  /* データを右下から、2列ずつ、上下に折り返して置く */
+  var bi=0,total=all.length*8,up=true,col=n-1;
+  function bitAt(ix){return ix<total?(all[ix>>3]>>(7-(ix&7)))&1:0}
+  while(col>0){
+    if(col===6)col--;
+    for(k=0;k<n;k++){var r=up?n-1-k:k;for(j=0;j<2;j++){var c=col-j;if(!fn[r][c]){m[r][c]=bitAt(bi);bi++}}}
+    up=!up;col-=2;
+  }
+  /* マスク（8通り）から、読み取りやすいものを選ぶ */
+  function maskAt(t,r,c){switch(t){case 0:return (r+c)%2===0;case 1:return r%2===0;case 2:return c%3===0;case 3:return (r+c)%3===0;case 4:return (Math.floor(r/2)+Math.floor(c/3))%2===0;case 5:return (r*c)%2+(r*c)%3===0;case 6:return ((r*c)%2+(r*c)%3)%2===0;default:return ((r+c)%2+(r*c)%3)%2===0}}
+  function build(t){
+    var g=[],r,c;for(r=0;r<n;r++){g[r]=m[r].slice();for(c=0;c<n;c++)if(!fn[r][c]&&maskAt(t,r,c))g[r][c]^=1}
+    /* 形式の情報（誤り訂正 M＝00 ＋ マスク番号、BCH(15,5)） */
+    var data=t,rem=data;for(var q=0;q<10;q++)rem=(rem<<1)^((rem>>9)*0x537);
+    var f=((data<<10)|rem)^0x5412;
+    function fb(ix){return (f>>ix)&1}
+    for(q=0;q<=5;q++)g[q][8]=fb(q);
+    g[7][8]=fb(6);g[8][8]=fb(7);g[8][7]=fb(8);
+    for(q=9;q<15;q++)g[8][14-q]=fb(q);
+    for(q=0;q<8;q++)g[8][n-1-q]=fb(q);
+    for(q=8;q<15;q++)g[n-15+q][8]=fb(q);
+    g[n-8][8]=1;
+    return g;
+  }
+  function penalty(g){
+    var p=0,r,c,run,prev,dark=0;
+    for(r=0;r<n;r++){run=1;for(c=1;c<n;c++){if(g[r][c]===g[r][c-1]){run++;if(run===5)p+=3;else if(run>5)p++}else run=1}}
+    for(c=0;c<n;c++){run=1;for(r=1;r<n;r++){if(g[r][c]===g[r-1][c]){run++;if(run===5)p+=3;else if(run>5)p++}else run=1}}
+    for(r=0;r<n-1;r++)for(c=0;c<n-1;c++){prev=g[r][c];if(prev===g[r][c+1]&&prev===g[r+1][c]&&prev===g[r+1][c+1])p+=3}
+    var pat=[1,0,1,1,1,0,1],z;
+    function hit(get,len){for(var s=0;s+7<=len;s++){var ok=true;for(z=0;z<7;z++)if(get(s+z)!==pat[z]){ok=false;break}if(!ok)continue;var b4=true,af=true;for(z=1;z<=4;z++){if(s-z>=0&&get(s-z)!==0)b4=false;if(s+6+z<len&&get(s+6+z)!==0)af=false}if(b4||af)p+=40}}
+    for(r=0;r<n;r++)(function(rr){hit(function(ix){return g[rr][ix]},n)})(r);
+    for(c=0;c<n;c++)(function(cc){hit(function(ix){return g[ix][cc]},n)})(c);
+    for(r=0;r<n;r++)for(c=0;c<n;c++)dark+=g[r][c];
+    p+=Math.floor(Math.abs(dark*20-n*n*10)/(n*n))*10;
+    return p;
+  }
+  var best=null,bp=1e9,t;
+  if(forceMask!==undefined&&forceMask!==null)best=build(forceMask);
+  else for(t=0;t<8;t++){var g2=build(t),pp=penalty(g2);if(pp<bp){bp=pp;best=g2}}
+  return {n:n,m:best,ver:ver};
+}
+/* QR を SVG にする（まわりに 4 マスの余白） */
+function x119QrSvg(text,px){
+  var q=x119Qr(text);if(!q)return "";
+  var n=q.n,qz=4,d="",r,c;
+  for(r=0;r<n;r++)for(c=0;c<n;c++)if(q.m[r][c])d+="M"+(c+qz)+" "+(r+qz)+"h1v1h-1z";
+  var s=n+qz*2;
+  return '<svg class="x119Qr" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+s+' '+s+'" width="'+(px||220)+'" height="'+(px||220)+'" shape-rendering="crispEdges" role="img" aria-label="QR コード"><rect width="'+s+'" height="'+s+'" fill="#fff"/><path d="'+d+'" fill="#000"/></svg>';
+}
+/* ══════════════════════════════════════════════════════════════════════
+   v119（2026-12-01）
+   ⑴ 🎧 マイクのチェック：パソコンの Zoom Phone でかける人が、発信の前に「自分の声がマイクに入っているか」を約10秒で確かめる。
+      端末のマイクを1つずつ開いて音量を測り、「どのマイクに声が入ったか／入らない理由」と直し方を出す。音声は保存も送信もしない
+   ⑵ 🛠 発信・音声で困ったとき：症状を選ぶと、確かめる順番が出る。直らなければ、診断の結果つきで管理者に知らせる
+   ⑶ 📱 スマホでかける（QR）：パソコンの画面の QR をスマホで読むと、その番号にスマホからかけられる（結果はパソコンで入力）
+   ⑷ 自動修正：録音フォルダは「Recordings」まで選べばよい（中の「Call」を自動で使う）。選ばずに閉じたときは、直し方を出す
+   ══════════════════════════════════════════════════════════════════════ */
+var X119={uid:null,cfg:{audioCheck:"suggest"},telOk:false,ac:null,help:null,qr:null,gate:null,pass:0,raAbort:0,raErr:"",last:null,lastFull:null,inc:null,
+  adm:{data:null,busy:false,err:"",reply:{},ed:null,msg:"",closed:false,sending:""}};
+try{X117.v119=X119}catch(eX119){}
+var X119_TICK=50,X119_TICKS=52,X119_MAXDEV=6;
+var X119_SYM=[["mic","🎤","相手に自分の声が届かない"],["spk","🔈","相手の声が聞こえない"],["zoom","🟦","Zoom が開かない・発信しない"],["signin","🔑","スマホの Zoom にサインインできない"],
+  ["tel","📱","スマホの電話がかからない"],["rec","🎙","通話録音の設定ができない"],["other","❓","そのほか"]];
+var X119_DIAG={ok:"声が入っている",ok_other:"声は入っている（既定のマイクは別）",weak:"声が小さい",silent:"どのマイクにも声が入らない",no_device:"マイクが見つからない",denied:"マイクの許可がない",
+  busy:"マイクを開けない",unsupported:"このブラウザでは調べられない",engine:"調べられなかった",skipped:"チェックせずに発信"};
+var X119_BIG="display:block;width:100%;box-sizing:border-box;padding:13px;border:none;border-radius:11px;font-weight:800;font-size:14px;font-family:inherit;margin-top:8px;cursor:pointer;text-align:center";
+
+/* ── 小さな道具 ── */
+function x119Me(){return (U&&U!=="admin")?U:null}
+function x119Sync(){
+  var me=x119Me(),id=me?me.id:null;
+  if(X119.uid===id)return;
+  try{x119AcStop(X119.ac)}catch(e){}
+  X119.uid=id;X119.ac=null;X119.help=null;X119.qr=null;X119.gate=null;X119.lastFull=null;X119.raAbort=0;X119.raErr="";
+  var c=id?ld("cfg119-"+id):null;
+  X119.cfg=(c&&c.cfg)||{audioCheck:"suggest"};X119.telOk=!!(c&&c.telOk);
+  X119.last=id?(ld("ac119-"+id)||null):null;X119.inc=id?(ld("tr119-"+id)||null):null;
+}
+function x119Extras(staff,v){
+  if(!v||!U||U==="admin"||U.id!==staff.id)return;
+  x119Sync();
+  if(v.cfg)X119.cfg=v.cfg;
+  X119.telOk=!!v.telOk;
+  sv("cfg119-"+U.id,{cfg:X119.cfg,telOk:X119.telOk});
+}
+function x119Os(){var u=navigator.userAgent||"";return /Windows/.test(u)?"win":(/Android/.test(u)?"android":(/iPhone|iPad|iPod/.test(u)?"ios":(/CrOS/.test(u)?"cros":(/Mac OS X|Macintosh/.test(u)?"mac":"other"))))}
+function x119Zoom(){try{return !!(x115ZoomOn()&&X115.dial==="zoom")}catch(e){return false}}
+function x119Pc(){try{return !!x115IsPC()}catch(e){return false}}
+function x119Route(){return (x119Zoom()?"zoom":"tel")+"-"+(x119Pc()?"pc":"sp")}
+function x119Soft(){return x119Pc()&&x119Zoom()}   /* この端末のマイクで話す（パソコンの Zoom Phone） */
+function x119IsToday(o){return !!(o&&o.day===x117Today())}
+function x119PassedToday(){return x119IsToday(X119.last)&&!!X119.last.pass}
+function x119SkippedToday(){return x119IsToday(X119.last)&&!!X119.last.skip}
+/* 必須のとき、発信してよいか：きょう合格した／理由を送った／この端末では調べられなかった（調べられない端末を、止めたままにしない） */
+function x119GateOk(){var l=X119.last;return x119PassedToday()||x119SkippedToday()||(x119IsToday(l)&&(l.code==="unsupported"||l.code==="engine"))}
+function x119AudioBlock(){
+  try{x119Sync();return !!(x119Me()&&!asAppointer&&X119.cfg&&X119.cfg.audioCheck==="force"&&x119Soft()&&!x119GateOk())}catch(e){return false}
+}
+function x119Hm(ms){try{var d=new Date(ms);return ("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2)}catch(e){return ""}}
+function x119Wrap(id,inner,z){return '<div id="'+id+'" style="position:fixed;inset:0;background:rgba(15,23,42,.72);z-index:'+(z||330)+';display:flex;align-items:flex-start;justify-content:center;padding:12px;overflow:auto"><div style="background:#fff;border-radius:18px;padding:16px;max-width:460px;width:100%;margin:auto 0">'+inner+'</div></div>'}
+function x119B(act,label,style,v){return '<button data-x119="'+act+'"'+(v!==undefined&&v!==null?' data-v="'+htmlEsc(String(v))+'"':'')+' style="'+X119_BIG+';'+(style||"background:#f1f5f9;color:#475569")+'">'+label+'</button>'}
+function x119Li(n,t){return '<div style="display:flex;gap:9px;align-items:flex-start;padding:7px 0;border-top:1px solid #f1f5f9"><div style="min-width:22px;height:22px;line-height:22px;border-radius:50%;background:#eef2ff;color:#3730a3;font-size:12px;font-weight:800;text-align:center">'+n+'</div><div style="flex:1;font-size:13px;color:#0f172a;line-height:1.65">'+t+'</div></div>'}
+function x119Steps(list){var h="";list.forEach(function(t,i){h+=x119Li(i+1,t)});return h}
+var X119_T={
+  zoomMic:'Zoom の右上の<b>自分のアイコン</b>→<b>「設定」</b>→<b>「オーディオ」</b>→<b>「マイク」</b>で、いま付けているヘッドセットを選ぶ → となりの<b>「マイクのテスト」</b>で声が入るか確かめる',
+  zoomMute:'Zoom の通話の画面で、<b>マイクのアイコンに赤い斜線（ミュート）</b>が付いていないか見る。付いていたら、1回押して外す',
+  winPriv:'Windows の<b>「スタート」→「設定」→「プライバシーとセキュリティ」→「マイク」</b>で、<b>「マイクへのアクセス」</b>・<b>「アプリがマイクにアクセスできるようにする」</b>・下のほうの<b>「デスクトップ アプリからマイクにアクセスできるようにする」</b>を、3つとも ON にする（名前は Windows の版で少し違います）',
+  winIn:'Windows の<b>「設定」→「システム」→「サウンド」→「入力」</b>で、使うマイクを選び、<b>「入力音量」</b>を上げて、<b>「テストの開始」</b>で声が入るか見る',
+  macPriv:'Mac の<b>「システム設定」→「プライバシーとセキュリティ」→「マイク」</b>で、Zoom（zoom.us）と、このブラウザを ON にする。<b>「サウンド」→「入力」</b>で、使うマイクを選ぶ',
+  hsMute:'<b>ヘッドセットのミュート</b>を確かめる（コードの途中や耳元にあるスイッチ・ボタン。赤く光っていたらミュートです）',
+  plug:'<b>丸いプラグ（3.5mm）</b>のヘッドセットは、パソコンの穴が1つだけのとき、マイクが使えないことがあります（プラグが2本に分かれているもの・穴の種類が合わないもの）。<b>USB でつなぐヘッドセット</b>か、<b>USB の変換アダプタ</b>に変えると、ほぼ直ります',
+  usb:'USB のヘッドセットは、<b>別の差し込み口</b>に差し直す（USB ハブ・延長コードを通さない）。直らなければ、パソコンを再起動する',
+  selfCall:'<b>自分の携帯に1回かけて</b>、声が届くか確かめる',
+  qr:'直るまでのあいだは、通話の画面の<b>「📱 スマホでかける（QR）」</b>で、スマホからかける'
+};
+
+/* ══ ⑴ マイクのチェック ══ */
+function x119ErrCode(e){
+  var n=String(e&&e.name||"");
+  if(n==="NotAllowedError"||n==="SecurityError"||n==="PermissionDeniedError")return "denied";
+  if(n==="NotFoundError"||n==="DevicesNotFoundError"||n==="OverconstrainedError")return "no_device";
+  if(n==="NotReadableError"||n==="TrackStartError"||n==="AbortError")return "busy";
+  return "engine";
+}
+function x119AcOpen(from){
+  x119Sync();
+  try{x119AcStop(X119.ac)}catch(e){}
+  X119.ac={step:"intro",from:from||"",rid:"AC"+Date.now().toString(36)+Math.floor(Math.random()*1e6).toString(36),devs:[],cur:-1,left:0,code:"",best:"",def:"",peak:0,err:null,net:null,heard:"",echo:"",sent:false,dead:false};
+  x117Blur();render();
+}
+function x119AcStop(a){
+  if(!a)return;
+  a.dead=true;
+  try{clearInterval(a.tm)}catch(e){}
+  try{(a.stream?a.stream.getTracks():[]).forEach(function(t){t.stop()})}catch(e2){}
+  try{if(a.ctx&&a.ctx.close)a.ctx.close()}catch(e3){}
+  a.stream=null;a.ctx=null;
+}
+function x119AcClose(){var a=X119.ac;X119.ac=null;x119AcStop(a);render()}
+function x119NetCheck(){
+  var out={},c=navigator.connection||navigator.mozConnection||navigator.webkitConnection;
+  try{if(c){if(c.downlink)out.down=c.downlink;if(c.effectiveType)out.type=String(c.effectiveType)}}catch(e){}
+  if(!window.fetch||!navigator.onLine){out.fail=true;return Promise.resolve(out)}
+  var ts=[],i=0,P=window.performance;
+  function now(){return P&&P.now?P.now():Date.now()}
+  function one(){
+    if(i>=5)return Promise.resolve();
+    var t0=now(),ctl=("AbortController" in window)?new AbortController():null,to=ctl?setTimeout(function(){try{ctl.abort()}catch(e0){}},4000):null;
+    /* HEAD は、サービスワーカーのキャッシュを通らない（毎回ネットワークへ行く・キャッシュも増やさない） */
+    return fetch("./manifest.json?nc="+(i++)+"_"+Math.random().toString(36).slice(2,8),{method:"HEAD",cache:"no-store",signal:ctl?ctl.signal:undefined})
+      .then(function(){ts.push(now()-t0)},function(){ts.push(-1)}).then(function(){if(to)clearTimeout(to);return one()});
+  }
+  return one().then(function(){
+    if(ts.filter(function(x){return x<0}).length>=3){out.fail=true;return out}
+    var okT=ts.slice(1).filter(function(x){return x>0});
+    if(okT.length>=2){
+      var s=okT.slice().sort(function(x,y){return x-y});out.rtt=Math.round(s[Math.floor(s.length/2)]);
+      var j=0;for(var k=1;k<okT.length;k++)j+=Math.abs(okT[k]-okT[k-1]);out.jit=Math.round(j/(okT.length-1));
+    }
+    return out;
+  }).catch(function(){out.fail=true;return out});
+}
+function x119AcStart(){
+  var a=X119.ac;if(!a||a.step==="run")return;
+  var AC=window.AudioContext||window.webkitAudioContext,md=navigator.mediaDevices;
+  if(a.code)a.rid="AC"+Date.now().toString(36)+Math.floor(Math.random()*1e6).toString(36);   /* 調べ直しは、新しい記録にする */
+  a.devs=[];a.cur=-1;a.code="";a.err=null;a.heard="";a.echo="";a.best="";a.def="";a.peak=0;a.dead=false;a.net=null;
+  if(!AC||!md||!md.getUserMedia){x119AcFinish(a,"unsupported",null);return}
+  try{if(a.ctx&&a.ctx.close)a.ctx.close()}catch(e0){}
+  try{a.ctx=new AC();if(a.ctx.resume)a.ctx.resume()}catch(e1){x119AcFinish(a,"engine",e1);return}
+  a.step="run";render();
+  x119NetCheck().then(function(n){if(a.dead)return;a.net=n;if(a.step==="done"){x119AcSend(a);render()}});
+  md.getUserMedia({audio:true}).then(function(s){
+    var tr=s.getAudioTracks()[0],defLabel=(tr&&tr.label)||"",defGroup="";
+    try{var st=tr&&tr.getSettings?tr.getSettings():{};defGroup=st.groupId||""}catch(e2){}
+    try{s.getTracks().forEach(function(t){t.stop()})}catch(e3){}
+    return (md.enumerateDevices?md.enumerateDevices():Promise.resolve([])).then(function(all){
+      var ins=(all||[]).filter(function(d){return d.kind==="audioinput"});
+      var pseudo=ins.filter(function(d){return d.deviceId==="default"})[0];
+      if(pseudo){if(pseudo.label)defLabel=pseudo.label;if(pseudo.groupId)defGroup=pseudo.groupId}
+      var list=ins.filter(function(d){return d.deviceId&&d.deviceId!=="default"&&d.deviceId!=="communications"})
+        .map(function(d){return {id:d.deviceId,label:d.label||"マイク",group:d.groupId||"",def:false,peak:0,cls:"",err:"",run:false}});
+      if(!list.length)list=[{id:"",label:defLabel||"マイク",group:"",def:true,peak:0,cls:"",err:"",run:false}];
+      else{
+        /* 既定のマイク：名前（「既定 - ◯◯」の ◯◯）が合うもの。合わなければ、同じ機器のもの（1つだけのとき） */
+        var byName=list.filter(function(d){return defLabel&&d.label&&defLabel.indexOf(d.label)>=0}).sort(function(x,y){return y.label.length-x.label.length})[0];
+        var byGroup=defGroup?list.filter(function(d){return d.group===defGroup}):[];
+        var dd=byName||(byGroup.length===1?byGroup[0]:null);
+        if(dd)dd.def=true;
+        list.sort(function(x,y){return (y.def?1:0)-(x.def?1:0)});
+      }
+      a.devs=list.slice(0,X119_MAXDEV);
+      a.def=(a.devs.filter(function(d){return d.def})[0]||{}).label||"";
+      return x119AcScan(a,0);
+    });
+  }).then(function(){if(!a.dead)x119AcJudge(a)}).catch(function(e){if(!a.dead)x119AcFinish(a,x119ErrCode(e),e)});
+}
+function x119AcOpenDev(d){
+  var md=navigator.mediaDevices,c={echoCancellation:false,noiseSuppression:false,autoGainControl:false};
+  if(d.id)c.deviceId={exact:d.id};
+  return md.getUserMedia({audio:c}).catch(function(e){
+    if(x119ErrCode(e)!=="engine"&&String(e&&e.name)!=="OverconstrainedError")throw e;
+    return md.getUserMedia({audio:d.id?{deviceId:{exact:d.id}}:true});
+  });
+}
+function x119AcMeter(a,pk){
+  try{
+    var el=document.getElementById("x119Meter");if(el)el.style.width=Math.min(100,Math.round(Math.sqrt(pk)*100))+"%";
+    var t=document.getElementById("x119Left");if(t)t.textContent=String(Math.max(1,Math.ceil(a.left*X119_TICK/1000)));
+  }catch(e){}
+}
+function x119Cls(pk){return pk>=0.04?"voice":(pk>=0.008?"weak":(pk>1e-5?"noise":"zero"))}
+function x119AcScan(a,i){
+  if(a.dead||i>=a.devs.length)return Promise.resolve();
+  var d=a.devs[i];a.cur=i;a.left=X119_TICKS;render();
+  return x119AcOpenDev(d).then(function(s){
+    if(a.dead){try{s.getTracks().forEach(function(t){t.stop()})}catch(e0){}return}
+    a.stream=s;
+    return new Promise(function(res){
+      var src,an,mute,buf,n=0,hot=0;
+      function end(){
+        try{clearInterval(a.tm)}catch(e4){}a.tm=null;
+        try{src.disconnect();an.disconnect();mute.disconnect()}catch(e5){}
+        try{s.getTracks().forEach(function(t){t.stop()})}catch(e6){}
+        a.stream=null;res();
+      }
+      try{
+        src=a.ctx.createMediaStreamSource(s);an=a.ctx.createAnalyser();an.fftSize=1024;an.smoothingTimeConstant=0;
+        mute=a.ctx.createGain();mute.gain.value=0;src.connect(an);an.connect(mute);mute.connect(a.ctx.destination);   /* 音は出さない（ハウリングしない） */
+        buf=an.getFloatTimeDomainData?new Float32Array(an.fftSize):new Uint8Array(an.fftSize);
+      }catch(e1){d.cls="err";d.err=String(e1&&e1.name||"AudioError");try{s.getTracks().forEach(function(t){t.stop()})}catch(e2){}a.stream=null;res();return}
+      a.tm=setInterval(function(){
+        var pk=0,j,v;
+        try{
+          if(an.getFloatTimeDomainData){an.getFloatTimeDomainData(buf);for(j=0;j<buf.length;j++){v=buf[j]<0?-buf[j]:buf[j];if(v>pk)pk=v}}
+          else{an.getByteTimeDomainData(buf);for(j=0;j<buf.length;j++){v=Math.abs(buf[j]-128)/128;if(v>pk)pk=v}}
+        }catch(e3){}
+        if(pk>1)pk=1;
+        if(pk>d.peak)d.peak=pk;
+        if(pk>=0.04)hot++;
+        n++;a.left=X119_TICKS-n;
+        x119AcMeter(a,pk);
+        if(a.dead||n>=X119_TICKS||(hot>=6&&n>=24)){
+          d.cls=x119Cls(d.peak);d.run=!!(a.ctx&&a.ctx.state==="running");
+          end();
+        }
+      },X119_TICK);
+    });
+  },function(e){
+    if(i===0&&x119ErrCode(e)==="denied")throw e;
+    d.cls="err";d.err=String(e&&e.name||"Error");
+  }).then(function(){
+    if(a.dead)return;
+    if(d.cls==="voice"&&(d.def||!a.def))return;      /* 既定のマイクに声が入った（既定が分からないときは、最初に声が入ったもの）→ ほかは調べなくてよい */
+    return x119AcScan(a,i+1);
+  });
+}
+function x119AcJudge(a){
+  var ds=a.devs,ok=ds.filter(function(d){return d.cls&&d.cls!=="err"}),errs=ds.filter(function(d){return d.cls==="err"});
+  var by=function(c){return ok.filter(function(d){return d.cls===c}).sort(function(x,y){return y.peak-x.peak})};
+  var voice=by("voice"),weak=by("weak"),def=ds.filter(function(d){return d.def})[0]||null,code,top=null;
+  ok.forEach(function(d){if(!top||d.peak>top.peak)top=d});
+  a.peak=top?top.peak:0;
+  if(voice.length){
+    if(!def||def.cls==="voice"){a.best=(def&&def.cls==="voice")?def.label:voice[0].label;a.peak=(def&&def.cls==="voice")?def.peak:voice[0].peak;code="ok"}
+    else{a.best=voice[0].label;a.peak=voice[0].peak;code="ok_other"}
+  }else if(weak.length){a.best=weak[0].label;a.peak=weak[0].peak;code="weak"}
+  else if(!ok.length&&errs.length){code="busy";a.err={name:errs[0].err,message:""}}
+  else if(ok.length&&!ok.some(function(d){return d.run})){code="engine"}
+  else code="silent";
+  x119AcFinish(a,code,null);
+}
+function x119AcFinish(a,code,e){
+  if(!a||a.dead)return;
+  try{clearInterval(a.tm)}catch(e0){}
+  a.code=code;a.step="done";a.cur=-1;
+  if(e)a.err={name:String(e.name||"Error").slice(0,40),message:String(e.message||"").slice(0,200)};
+  var pass=["ok","ok_other","weak"].indexOf(code)>=0,me=x119Me();
+  X119.lastFull={code:a.code,rid:a.rid,best:a.best,def:a.def,peak:a.peak,err:a.err,net:a.net,heard:"",devs:(a.devs||[]).map(function(d){return {label:d.label,peak:d.peak,cls:d.cls,def:d.def,err:d.err}})};
+  if(me){X119.last={day:x117Today(),at:x117Now(),code:code,pass:pass,best:a.best||"",peak:Math.round((a.peak||0)*100)};sv("ac119-"+me.id,X119.last)}
+  try{vib(pass?[40,30,40]:[120,60,120])}catch(e1){}
+  x119AcSend(a);
+  render();
+}
+function x119AcBody(a){
+  return {code:a.code,rid:a.rid,best:a.best||"",def:a.def||"",peak:Math.round((a.peak||0)*1000)/10,heard:a.heard||"",net:a.net||null,route:x119Route(),ua:navigator.userAgent,app:APP_VERSION,
+    devs:(a.devs||[]).map(function(d){return {label:d.label,peak:Math.round((d.peak||0)*1000)/10,cls:d.cls||"",def:!!d.def,err:d.err||""}}),
+    errName:(a.err&&a.err.name)||"",errMsg:(a.err&&a.err.message)||""};
+}
+/* 結果を送る（音量・マイクの名前・エラーの名前だけ。音声は送らない） */
+function x119AcSend(a,extra){
+  var me=x119Me();if(!me||asAppointer||!a||!a.code)return;
+  var b=x119AcBody(a);b.type="audio_check";b.pin=me.pin;b.ah=x117Ah();
+  if(extra)Object.keys(extra).forEach(function(k){b[k]=extra[k]});
+  try{directGasPost(b,30000).then(function(r){a.sent=!!(r&&r.result&&r.result.ok)}).catch(function(){})}catch(e){}
+}
+/* 自分の声を3秒録って、すぐ流す（この端末の中だけ。どこにも送らない・残さない） */
+function x119AcEcho(){
+  var a=X119.ac,md=navigator.mediaDevices;if(!a||a.echo==="rec"||a.echo==="play")return;
+  if(!window.MediaRecorder||!md||!md.getUserMedia){flash("この端末では、録って聞く確認はできません");return}
+  var d=(a.devs||[]).filter(function(x){return x.label===a.best})[0]||(a.devs||[])[0]||{id:""};
+  a.echo="rec";a.heard="";render();
+  md.getUserMedia({audio:d.id?{deviceId:{exact:d.id}}:true}).then(function(s){
+    var chunks=[],mr,stop=function(){try{s.getTracks().forEach(function(t){t.stop()})}catch(e0){}};
+    try{mr=new MediaRecorder(s)}catch(e1){stop();a.echo="";flash("⚠️ 録音を始められませんでした");render();return}
+    mr.ondataavailable=function(ev){if(ev.data&&ev.data.size)chunks.push(ev.data)};
+    mr.onstop=function(){
+      stop();if(a.dead)return;
+      var fin=function(){if(a.dead||a.echo!=="play")return;a.echo="ask";render()};
+      try{
+        var url=URL.createObjectURL(new Blob(chunks,{type:mr.mimeType||"audio/webm"})),au=new Audio(url);
+        a.echo="play";render();
+        au.onended=function(){try{URL.revokeObjectURL(url)}catch(e2){}fin()};au.onerror=au.onended;
+        var p=au.play();if(p&&p.catch)p.catch(function(){fin()});
+        var k=0,tm2=setInterval(function(){k++;if(k>=120||a.dead||a.echo!=="play"){clearInterval(tm2);fin()}},X119_TICK);   /* 終わりの合図が来ないときの保険（6秒） */
+      }catch(e3){a.echo="ask";render()}
+    };
+    mr.start();
+    var n=0,tm=setInterval(function(){n++;if(a.dead||n>=60){clearInterval(tm);try{mr.stop()}catch(e4){stop()}}},X119_TICK);
+  }).catch(function(){a.echo="";flash("⚠️ マイクを開けませんでした");render()});
+}
+function x119Tone(){
+  try{
+    var AC=window.AudioContext||window.webkitAudioContext,c=new AC(),o=c.createOscillator(),g=c.createGain();
+    o.frequency.value=660;g.gain.value=0.15;o.connect(g);g.connect(c.destination);o.start();
+    var n=0,tm=setInterval(function(){n++;if(n>=20){clearInterval(tm);try{o.stop();c.close()}catch(e){}}},X119_TICK);
+    flash("🔔 テスト音を鳴らしています（約1秒）。聞こえないときは、音量と、音の出る先を確かめてください");
+  }catch(e2){flash("⚠️ 音を鳴らせませんでした")}
+}
+function x119NetNote(n){
+  if(!n)return "";
+  var v=(n.rtt?"往復 "+n.rtt+"ms":"")+(n.jit!==undefined&&n.rtt?"・ゆれ "+n.jit+"ms":"");
+  if(n.fail)return '<div class="x119Net" data-st="fail" style="font-size:11.5px;color:#92400e;background:#fffbeb;border-radius:8px;padding:7px 9px;margin-top:8px;line-height:1.6">📶 回線を測れませんでした。声が途切れるときは、Wi-Fi のそばに寄る・有線にする・スマホのテザリングに変えて試してください。</div>';
+  if((n.rtt||0)>300||(n.jit||0)>100)return '<div class="x119Net" data-st="bad" style="font-size:11.5px;color:#92400e;background:#fffbeb;border-radius:8px;padding:7px 9px;margin-top:8px;line-height:1.6">📶 回線が不安定かもしれません（'+v+'）。声が途切れる・片方だけ聞こえないときは、Wi-Fi のそばに寄る・有線にする・スマホのテザリングに変えて試してください。</div>';
+  if(n.rtt)return '<div class="x119Net" data-st="ok" style="font-size:11px;color:#64748b;margin-top:8px">📶 回線のめやす：'+v+'（問題なさそうです）</div>';
+  return "";
+}
+function x119DevTable(a){
+  var h='<div class="x119Devs" style="margin-top:8px;border:1px solid #e2e8f0;border-radius:10px;padding:6px 9px">';
+  var nm={voice:["声あり","#047857"],weak:["小さい","#b45309"],noise:["雑音だけ","#b91c1c"],zero:["無音","#b91c1c"],err:["開けない","#b91c1c"],"":["調べていません","#94a3b8"]};
+  (a.devs||[]).forEach(function(d){
+    var c=nm[d.cls||""]||nm[""],w=Math.min(100,Math.round(Math.sqrt(d.peak||0)*100));
+    h+='<div style="padding:4px 0"><div style="display:flex;gap:6px;font-size:11.5px;align-items:baseline"><span style="flex:1;color:#0f172a;word-break:break-all">'+(d.def?"★ ":"")+htmlEsc(d.label)+'</span><b style="color:'+c[1]+';white-space:nowrap">'+c[0]+(d.cls&&d.cls!=="err"?" "+Math.round((d.peak||0)*100)+"%":"")+'</b></div>';
+    h+='<div style="height:5px;background:#f1f5f9;border-radius:3px;overflow:hidden;margin-top:2px"><div style="height:100%;width:'+w+'%;background:'+c[1]+'"></div></div></div>';
+  });
+  return h+'<div style="font-size:10px;color:#94a3b8;margin-top:2px">★＝パソコンの「既定のマイク」</div></div>';
+}
+function x119AcAdvice(a){
+  var os=x119Os(),L=[],T=X119_T,c=a.code,best='「'+htmlEsc(a.best||"")+'」';
+  if(c==="ok"){
+    L.push('Zoom でも<b>同じマイク</b>を使っているか確かめる：'+T.zoomMic.replace("いま付けているヘッドセット",best));
+    L.push(T.zoomMute);L.push(T.selfCall);
+  }else if(c==="ok_other"){
+    L.push('声は '+best+' に入っています。Zoom のマイクを、これに変える：'+T.zoomMic.replace("いま付けているヘッドセット",best));
+    if(os==="win")L.push(T.winIn.replace("使うマイク",best));
+    if(os==="mac")L.push(T.macPriv);
+    L.push(T.selfCall);
+  }else if(c==="weak"){
+    L.push('マイクの先を、<b>口元（指2本ぶん）</b>に近づける。マイクの向き（穴のある面）を口に向ける');
+    if(os==="win")L.push(T.winIn);
+    if(os==="mac")L.push('Mac の「システム設定」→「サウンド」→「入力」で、<b>入力音量</b>を上げる');
+    L.push('Zoom の「設定」→「オーディオ」で、<b>「自動で音量を調整」</b>を ON にする');
+    L.push(T.selfCall);
+  }else if(c==="silent"){
+    var noise=(a.devs||[]).some(function(d){return d.cls==="noise"});
+    if(noise)L.push('マイクは動いていますが、<b>声を拾っていません</b>。マイクの先を口元に近づける。ちがうマイク（パソコンの内蔵マイクなど）が選ばれていないか見る');
+    L.push(T.hsMute);L.push(T.plug);
+    if(os==="win"){L.push(T.winPriv);L.push(T.winIn)}
+    if(os==="mac")L.push(T.macPriv);
+    L.push(T.usb);L.push(T.qr);
+  }else if(c==="no_device"){
+    L.push('ヘッドセットを<b>差し直す</b>（カチッと奥まで）。Bluetooth のものは、電源を入れて、パソコンとつなぎ直す');
+    L.push(T.plug);L.push(T.usb);
+    if(os==="win")L.push(T.winIn);
+    L.push(T.qr);
+  }else if(c==="denied"){
+    L.push('アドレスバーの左のアイコン（🔒 や ⚙）を押す →<b>「マイク」</b>を<b>「許可」</b>にする → ページを読み込み直して、もう一度調べる');
+    if(os==="win")L.push(T.winPriv);
+    if(os==="mac")L.push(T.macPriv);
+    L.push('これは<b>このアプリ（ブラウザ）</b>の許可です。Zoom の許可は別なので、Zoom でも確かめる：'+T.zoomMic);
+  }else if(c==="busy"){
+    L.push('ほかのアプリがマイクを使っています。<b>Zoom・Teams・Meet などの通話や会議を終える</b>（Zoom の「マイクのテスト」も止める）');
+    L.push('ヘッドセットを差し直す。直らなければ、パソコンを再起動する');
+    if(os==="win")L.push(T.winPriv);
+    L.push(T.qr);
+  }else{
+    L.push('このブラウザでは調べられませんでした。<b>Chrome</b> か <b>Edge</b> で開くと調べられます');
+    L.push('Zoom の中でも確かめられます：'+T.zoomMic);
+  }
+  return x119Steps(L);
+}
+function x119AcHtml(){
+  var a=X119.ac;if(!a||!x119Me())return "";
+  var h='<div style="display:flex;align-items:center;gap:6px"><b style="flex:1;font-size:16px;color:#1a237e">🎧 マイクのチェック</b><button data-x119="acClose" style="'+X117S.btn+'">✕ 閉じる</button></div>';
+  if(a.step==="intro"){
+    h+='<div style="font-size:12.5px;color:#334155;line-height:1.7;margin:6px 0 4px">このパソコン（端末）のマイクに、<b>あなたの声が入っているか</b>を約10秒で調べます。「相手に声が届かない」ときの原因が分かります。</div>';
+    h+=x119Steps(['ふだん使う<b>ヘッドセット（インカム）</b>を付ける','<b>「はじめる」</b>を押す →「マイクを使用しますか？」と出たら<b>「許可」</b>','ふつうの大きさの声で、<b>「テスト、テスト、本日は晴天なり」</b>と、数秒 話しつづける']);
+    h+='<div style="font-size:11px;color:#64748b;background:#f8fafc;border-radius:8px;padding:7px 9px;margin-top:8px;line-height:1.6">🔒 音声は<b>保存しません・送りません</b>。管理者に届くのは「どのマイクに、どのくらいの音量が入ったか」だけです。</div>';
+    h+=x119B("acStart","▶ はじめる","background:#1a237e;color:#fff;font-size:15px");
+  }else if(a.step==="run"){
+    var d=a.devs[a.cur];
+    h+='<div id="x119Run" style="text-align:center;padding:10px 0 4px"><div style="font-size:30px">🎤</div><div style="font-size:16px;font-weight:900;color:#0f172a;margin-top:2px">話しつづけてください</div><div style="font-size:13px;color:#475569;margin-top:2px">「テスト、テスト、本日は晴天なり」</div></div>';
+    h+='<div style="height:16px;background:#f1f5f9;border-radius:8px;overflow:hidden;margin-top:8px"><div id="x119Meter" style="height:100%;width:0%;background:linear-gradient(90deg,#10b981,#059669);transition:width .05s"></div></div>';
+    h+='<div style="font-size:11.5px;color:#64748b;margin-top:6px;text-align:center">'+(d?'調べているマイク（'+(a.cur+1)+'／'+a.devs.length+'）：<b style="color:#0f172a">'+htmlEsc(d.label)+'</b>　あと <span id="x119Left">'+Math.ceil(X119_TICKS*X119_TICK/1000)+'</span> 秒':'マイクを開いています…（「許可」を押してください）')+'</div>';
+  }else{
+    var c=a.code,pk=Math.round((a.peak||0)*100),best=htmlEsc(a.best||""),def=htmlEsc(a.def||"");
+    var HEAD={ok:["✅","#166534","マイクは正常です","「"+best+"」に声が入りました（音量 "+pk+"%）。"],
+      ok_other:["⚠️","#b45309","声は、別のマイクに入っています","声が入ったのは「"+best+"」です。でも、パソコンの既定のマイクは「"+def+"」で、こちらには声が入っていません。Zoom がこの既定のマイクを使っていると、相手に声が届きません。"],
+      weak:["🔉","#b45309","声が小さいです","「"+best+"」に入っていますが、音量が "+pk+"% しかありません。相手には、聞き取りにくい・聞こえないことがあります。"],
+      silent:["❌","#b91c1c","どのマイクにも、声が入っていません","このままだと、相手にあなたの声は届きません。上から順に確かめてください。"],
+      no_device:["❌","#b91c1c","マイクが見つかりません","パソコンが、マイクを見つけていません。"],
+      denied:["🔒","#b91c1c","このアプリに、マイクの許可がありません","マイクを使う許可が「ブロック」になっています（または、Windows がマイクを止めています）。"],
+      busy:["⚠️","#b91c1c","マイクを開けません","ほかのアプリが使っているか、マイクの調子が悪いようです。"],
+      unsupported:["ℹ️","#475569","このブラウザでは調べられません",""],engine:["ℹ️","#475569","うまく調べられませんでした","もう一度お試しください。"]}[c]||["ℹ️","#475569","",""];
+    h+='<div id="x119Res" data-code="'+c+'" style="text-align:center;padding:8px 0 2px"><div style="font-size:34px">'+HEAD[0]+'</div><div style="font-size:16px;font-weight:900;color:'+HEAD[1]+'">'+HEAD[2]+'</div></div>';
+    if(HEAD[3])h+='<div style="font-size:12.5px;color:#334155;line-height:1.7;margin-top:4px">'+HEAD[3]+'</div>';
+    if(a.err&&(c==="busy"||c==="engine"||c==="denied"))h+='<div style="font-size:10.5px;color:#94a3b8;margin-top:2px">（'+htmlEsc(a.err.name)+(a.err.message?"："+htmlEsc(a.err.message.slice(0,80)):"")+'）</div>';
+    if((a.devs||[]).length)h+=x119DevTable(a);
+    h+='<div style="font-size:12px;font-weight:800;color:#0f172a;margin-top:10px">'+(c==="ok"?"それでも相手に届かないときは":"直し方（上から順に）")+'</div>'+x119AcAdvice(a);
+    h+=x119NetNote(a.net);
+    /* 録って聞く（マイクとイヤホンの両方を確かめる） */
+    if(["ok","ok_other","weak"].indexOf(c)>=0){
+      h+='<div id="x119Echo" data-st="'+(a.echo||"")+'" style="margin-top:10px;border-top:1px dashed #cbd5e1;padding-top:8px">';
+      if(a.echo==="rec")h+='<div style="text-align:center;font-size:13px;font-weight:800;color:#b91c1c;padding:8px">⏺ 3秒 録っています… 話してください</div>';
+      else if(a.echo==="play")h+='<div style="text-align:center;font-size:13px;font-weight:800;color:#1d4ed8;padding:8px">▶ いまの声を流しています…</div>';
+      else if(a.echo==="ask")h+='<div style="font-size:13px;font-weight:800;color:#0f172a;text-align:center">いま流れた自分の声は、聞こえましたか？</div><div style="display:flex;gap:8px">'+x119B("acHeard","👂 聞こえた","background:#059669;color:#fff","yes")+x119B("acHeard","聞こえない","background:#fee2e2;color:#b91c1c","no")+'</div>';
+      else if(a.echo==="done")h+='<div style="font-size:12.5px;line-height:1.7;color:'+(a.heard==="yes"?"#166534":"#92400e")+'">'+(a.heard==="yes"?"✅ マイクも、イヤホン（スピーカー）も、このパソコンでは動いています。":"⚠️ 声は入っていますが、<b>音が出る先</b>がヘッドセットになっていないようです。Zoom の「設定」→「オーディオ」→<b>「スピーカー」</b>でヘッドセットを選び、パソコンの音量も確かめてください。")+'</div>';
+      else h+='<button data-x119="acEcho" style="'+X117S.btn+';width:100%;padding:10px">⏺ 自分の声を3秒録って、聞いてみる（イヤホンの確認）</button>';
+      h+='</div>';
+    }
+    if(X119.gate&&["ok","ok_other","weak","unsupported","engine"].indexOf(c)>=0)h+=x119B("acClose","✓ 閉じて、発信へ","background:#059669;color:#fff");
+    h+='<div style="display:flex;gap:8px">'+x119B("acStart","🔄 もう一度調べる","background:#eef2ff;color:#3730a3")+(c!=="ok"?x119B("helpOpen","📣 管理者に知らせる","background:#fff7ed;color:#9a3412","mic"):"")+'</div>';
+  }
+  return x119Wrap("x119Ac",h,330);
+}
+
+/* ══ ホームのカード・通話の画面のボタン ══ */
+function x119HomeTop(){
+  var me=x119Me();if(!me)return "";
+  x119Sync();
+  var h="",mode=(X119.cfg&&X119.cfg.audioCheck)||"suggest",card=x119Soft()&&mode!=="off",l=X119.last,today=x119IsToday(l);
+  var link='<button data-x119="helpOpen" style="border:none;background:none;color:#475569;font-size:11.5px;text-decoration:underline;font-family:inherit;padding:4px 2px;cursor:pointer">🛠 発信・音声で困ったとき</button>';
+  if(card){
+    if(today&&l.pass)h+='<div id="x119Home" data-st="ok" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;background:#f0fdf4;border:1.5px solid #86efac;border-radius:12px;padding:8px 11px;margin-bottom:10px;font-size:12px;color:#166534"><span style="flex:1;min-width:150px">🎧 <b>マイク OK</b>（'+x119Hm(l.at)+(l.best?'・'+htmlEsc(String(l.best).slice(0,28)):'')+'）</span><button data-x119="acOpen" data-v="home" style="'+X117S.btn+'">もう一度</button>'+link+'</div>';
+    else if(today&&!l.pass&&!l.skip)h+='<div id="x119Home" data-st="ng" style="background:#fef2f2;border:2px solid #fca5a5;border-radius:14px;padding:11px 12px;margin-bottom:10px"><div style="font-size:13.5px;font-weight:900;color:#b91c1c">🎧 マイクに問題があります：'+htmlEsc(X119_DIAG[l.code]||"")+'</div><div style="font-size:11.5px;color:#7f1d1d;margin-top:2px;line-height:1.6">このまま Zoom Phone でかけると、相手に声が届かないことがあります。</div><div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap"><button data-x119="acOpen" data-v="home" style="'+X117S.btn+';background:#b91c1c;color:#fff;border-color:#b91c1c">🔄 もう一度調べる</button><button data-x119="helpOpen" data-v="mic" style="'+X117S.btn+'">🛠 直し方・管理者に知らせる</button></div></div>';
+    else h+='<div id="x119Home" data-st="todo" style="background:#eef2ff;border:2px solid #a5b4fc;border-radius:14px;padding:11px 12px;margin-bottom:10px"><div style="font-size:13.5px;font-weight:900;color:#3730a3">🎧 発信の前に、マイクを調べましょう（約10秒）</div><div style="font-size:11.5px;color:#475569;margin-top:2px;line-height:1.6">パソコンの Zoom Phone は、マイクが入っていないと<b>相手に声が届きません</b>。'+(mode==="force"?"<b>きょうの最初の発信の前に、1回調べてください</b>（管理者の設定）。":"1日1回、発信の前に確かめておくと安心です。")+'</div><div style="display:flex;gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap"><button data-x119="acOpen" data-v="home" style="'+X117S.btn+';background:#3730a3;color:#fff;border-color:#3730a3;padding:8px 14px;font-size:12.5px">🎧 調べる</button>'+link+'</div></div>';
+  }
+  var inc=X119.inc;
+  if(inc&&inc.open&&x112Key(inc.at)===x117Today()){
+    var sn="";X119_SYM.forEach(function(s){if(s[0]===inc.sym)sn=s[2]});
+    h+='<div id="x119Inc" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;background:#fff7ed;border:1.5px solid #fdba74;border-radius:12px;padding:8px 11px;margin-bottom:10px;font-size:12px;color:#9a3412"><span style="flex:1;min-width:170px">📣 管理者に知らせました（'+x119Hm(inc.at)+'）：<b>'+htmlEsc(sn)+'</b><br><span style="font-size:11px;color:#b45309">返事は、この画面の「お知らせ」に届きます。</span></span><button data-x119="incDone" style="'+X117S.btn+';background:#059669;color:#fff;border-color:#059669">✓ 直りました</button></div>';
+  }
+  if(!card)h+='<div id="x119HelpLink" style="text-align:right;margin:-4px 0 8px">'+link+'</div>';
+  return h;
+}
+function x119DialExtra(){
+  if(!x119Me())return "";
+  var s="flex:1;padding:8px 6px;border:1.5px solid #cbd5e1;border-radius:8px;background:#fff;color:#334155;font-size:11.5px;font-weight:800;font-family:inherit;cursor:pointer";
+  return '<div class="x119Dx" style="display:flex;gap:6px;margin-top:6px">'+(x119Pc()?'<button data-x119="qrOpen" style="'+s+'">📱 スマホでかける（QR）</button>':'')+'<button data-x119="helpOpen" style="'+s+'">🛠 発信・音声で困ったとき</button></div>';
+}
+
+/* ══ 発信の前のチェックを「必須」にしたとき ══ */
+function x119GateHtml(){
+  var g=X119.gate;if(!g||!x119Me()||X119.ac)return "";
+  var h='<div style="font-size:34px;text-align:center">🎧</div>';
+  if(x119GateOk()){
+    h+=x119PassedToday()?'<div style="font-size:16px;font-weight:900;color:#166534;text-align:center">✅ マイクのチェックが済みました</div><div style="font-size:12px;color:#334155;margin-top:6px;text-align:center">このまま発信できます。</div>'
+      :'<div style="font-size:16px;font-weight:900;color:#475569;text-align:center">この端末では、調べられませんでした</div><div style="font-size:12px;color:#334155;margin-top:6px;line-height:1.7">このまま発信できます。はじめの通話で、相手に声が届いているかを確かめてください（Zoom の「設定」→「オーディオ」→「マイクのテスト」でも確かめられます）。</div>';
+    h+=x119B("gateGo","📞 発信する","background:#059669;color:#fff;font-size:15px");
+  }else{
+    h+='<div style="font-size:16px;font-weight:900;color:#3730a3;text-align:center">発信の前に、マイクを調べてください</div>';
+    h+='<div style="font-size:12px;color:#334155;margin-top:6px;line-height:1.7">パソコンの Zoom Phone は、マイクが入っていないと相手に声が届きません。約10秒で調べられます（1日1回）。</div>';
+    h+=x119B("acOpen","🎧 マイクを調べる（約10秒）","background:#3730a3;color:#fff;font-size:15px","gate");
+    h+='<div style="margin-top:12px;border-top:1px dashed #cbd5e1;padding-top:8px"><div style="font-size:11px;color:#64748b;line-height:1.6;margin-bottom:4px">調べずに発信するとき（スマホでかける など）は、理由を書いてください（管理者に届きます）</div>'+x117In("v119.gate.reason","例：きょうはスマホの Zoom でかけます")+x119B("gateSkip","理由を送って、調べずに発信する")+'</div>';
+  }
+  h+=x119B("gateClose","やめる");
+  return x119Wrap("x119Gate",h,325);
+}
+function x119Replay(g){
+  X119.gate=null;render();
+  if(!g)return;
+  X119.pass=1;   /* v117 の確認（NG・録音）は、もう一度ふつうに通す */
+  try{
+    if(g.kbd){var ph=rows[ci]&&gf(rows[ci],"ph");if(ph){onPhoneTap();x115Go(telPhone(ph))}return}
+    if(g.sel){
+      var el=x117Find(g.sel);
+      if(el)el.click();else flash("もう一度、発信のボタンを押してください");
+      return;
+    }
+    if(g.num){
+      if(g.pend){CALL_INIT_AT=Date.now();CALL_PENDING=!pcDialMode;if(g.cx){try{setCallCtx(g.cx)}catch(e){}}}
+      x119Go0(g.num);
+    }
+  }finally{X119.pass=0}
+}
+/* 発信のボタン・リンクを押したとき（v117 の NG・録音の確認のあとに動く） */
+window.addEventListener("click",function(e){
+  try{
+    if(!x119Me()||X119.pass||e.defaultPrevented)return;
+    var t=e.target&&e.target.closest?e.target.closest('a[href^="tel:"],#autoQuickStart,#manualDialBtn'):null;
+    if(!t||(t.closest&&t.closest("#x119Land")))return;
+    var href=t.getAttribute("href")||"",num=href.indexOf("tel:")===0?href.slice(4):"";
+    if(t.tagName==="A"&&num.replace(/\D/g,"").length<9)return;
+    if(x119AudioBlock()){e.preventDefault();e.stopPropagation();X119.gate={sel:x117Sel(t),reason:""};x117Blur();render()}
+  }catch(err){}
+},true);
+/* キーボード（Space・Enter）での発信：確認の画面を開いているあいだは発信しない／必須のときは、調べるまで止める（通話中の画面にもしない） */
+window.addEventListener("keydown",function(ev){
+  try{
+    if(!x119Me()||X119.pass||V!=="home")return;
+    if(ev.key!==" "&&ev.key!=="Enter")return;
+    var tag=ev.target&&ev.target.tagName;
+    if(tag==="INPUT"||tag==="TEXTAREA"||tag==="SELECT"||ev.ctrlKey||ev.metaKey||ev.altKey)return;
+    if(X119.ac||X119.help||X119.qr||X119.gate){ev.stopPropagation();return}   /* 画面の上のボタンを押しただけ（ボタンはそのまま動く） */
+    if(!(rows[ci]&&gf(rows[ci],"ph")))return;
+    if(x119AudioBlock()){ev.preventDefault();ev.stopPropagation();X119.gate={kbd:true,reason:""};x117Blur();render()}
+  }catch(e){}
+},true);
+/* プログラムからの発信（オートコール・キーボード） */
+var x119Go0=x115Go;
+x115Go=function(num){
+  try{
+    if(!X119.pass&&String(num||"").replace(/\D/g,"").length>=9&&x119AudioBlock()){
+      var cx=null;try{cx=callCtx?JSON.parse(JSON.stringify(callCtx)):null}catch(e0){}
+      var pend=!!CALL_PENDING;
+      if(pend){CALL_PENDING=false;CALL_INIT_AT=null;try{clearCallCtx()}catch(e1){}try{reconcileCallCount()}catch(e2){}}
+      X119.gate={num:String(num),cx:cx,pend:pend,reason:""};render();return;
+    }
+  }catch(e){}
+  return x119Go0(num);
+};
+
+/* ══ ⑵ 発信・音声で困ったとき ══ */
+function x119HelpOpen(sym){x119Sync();X119.help={sym:sym||"",text:"",busy:false,sent:null,err:""};x117Blur();render()}
+function x119HelpBody(sym){
+  var T=X119_T,os=x119Os(),pc=x119Pc(),zoom=x119Zoom(),L=[],top="";
+  var acBtn='<button data-x119="acOpen" data-v="help" style="'+X117S.btn+';background:#3730a3;color:#fff;border-color:#3730a3;padding:8px 12px;font-size:12.5px;margin-top:4px">🎧 マイクを調べる（約10秒）</button>';
+  if(sym==="mic"){
+    if(pc){
+      L.push('まず、このパソコンのマイクに声が入るかを確かめる<br>'+acBtn);
+      L.push(T.zoomMute);L.push(T.zoomMic);
+      if(os==="win")L.push(T.winPriv);if(os==="mac")L.push(T.macPriv);
+      L.push(T.selfCall);L.push(T.qr);
+    }else if(zoom){
+      L.push('Zoom の通話の画面で、<b>「ミュート」</b>になっていないか見る');
+      L.push(os==="ios"?'iPhone の<b>「設定」→「アプリ」→「Zoom」</b>で、<b>「マイク」</b>を ON にする':'スマホの<b>「設定」→「アプリ」→「Zoom」→「権限」→「マイク」</b>を<b>「許可」</b>にする');
+      L.push('Bluetooth のイヤホンを使っているときは、いったん<b>切って</b>、スマホだけで話してみる');
+      L.push(T.selfCall);
+    }else{
+      L.push('通話の画面で<b>「消音（ミュート）」</b>が ON になっていないか見る');
+      L.push('Bluetooth のイヤホンを使っているときは、いったん<b>切って</b>、スマホだけで話してみる');
+      L.push('スマホの下のマイクの穴を、指やケースでふさいでいないか見る。直らなければ、スマホを再起動する');
+      L.push(T.selfCall);
+    }
+  }else if(sym==="spk"){
+    L.push('音が出るかを確かめる<br><button data-x119="tone" style="'+X117S.btn+';padding:8px 12px;font-size:12.5px;margin-top:4px">🔔 テスト音を鳴らす</button><br>聞こえないときは、'+(pc?"パソコンの右下の 🔈 で、音量と、音の出る先（ヘッドセット）":"スマホの横の音量ボタン")+'を確かめる');
+    if(pc||zoom)L.push('Zoom の<b>「設定」→「オーディオ」→「スピーカー」</b>で、ヘッドセットを選ぶ →<b>「スピーカーのテスト」</b>');
+    L.push('ヘッドセットについている<b>音量のダイヤル・ボタン</b>を上げる。プラグを奥まで差し直す');
+    L.push('相手の声だけ小さいときは、相手の電波のことがあります。別の番号（自分の携帯）にかけて、聞こえるか確かめる');
+  }else if(sym==="zoom"){
+    L.push('先に <b>Zoom のアプリを開いて、案件の Zoom アカウントでサインイン</b>しておく（アカウントは商材資料にあります）');
+    L.push('Zoom に<b>「電話」</b>のタブ（📞）があるか見る。無いときは、<b>ちがうアカウント</b>（自分の Zoom）で入っています → サインアウトして、案件のアカウントで入り直す');
+    if(pc)L.push('発信ボタンのあと<b>「Zoom を開きますか？」</b>と出たら<b>「開く」</b>（「常に許可する」にチェックを入れると、次から出ません）');
+    L.push('通話の画面の<b>「発信のアプリ（この端末）」</b>が<b>「🟦 Zoom Phone」</b>になっているか見る');
+    L.push('Zoom をいちど終了して、開き直す。直らなければ、'+(pc?"パソコン":"スマホ")+'を再起動する');
+  }else if(sym==="signin"){
+    L.push('サインインの画面で、<b>メールアドレスとパスワード</b>を入れる（商材資料にあるもの）。「Google」「Apple」「SSO」のボタンは使わない');
+    L.push('<b>「確認コード（ワンタイム パスコード）」</b>を入れる画面が出たら：そのコードは、<b>Zoom アカウントのメールアドレス</b>に届いています（あなたには届きません）。下の<b>「管理者に知らせる」</b>を押すか、電話・LINE で「Zoom の確認コードを教えてください」と伝える。コードは短い時間で切れるので、<b>管理者とつながっているとき</b>にやり直す');
+    L.push('「パスワードが違います」と出たら、大文字・小文字・全角になっていないか見る。<b>3回まちがえたら、やめて</b>管理者に知らせる（続けるとロックされます）');
+    L.push('パソコンとスマホは、同じアカウントで<b>同時にサインインできます</b>（パソコンをサインアウトしなくて大丈夫です）');
+    L.push('サインインできたら：スマホでこのアプリを開く → 通話の画面の「発信のアプリ」を<b>「🟦 Zoom Phone」</b>にする。または、パソコンの<b>「📱 スマホでかける（QR）」</b>を使う');
+  }else if(sym==="tel"){
+    L.push('<b>機内モード・圏外</b>になっていないか見る。ほかの番号（自分の家など）にかかるか確かめる');
+    L.push('通話の画面の<b>「発信のアプリ（この端末）」</b>が<b>「📱 電話」</b>になっているか見る');
+    L.push('<b>「📋 番号をコピー」</b>を押して、電話アプリに貼り付けてかけてみる');
+    L.push('スマホを再起動する');
+  }else if(sym==="rec"){
+    L.push('下のボタンで、はじめの設定を開く<br><button data-x119="recOpen" style="'+X117S.btn+';padding:8px 12px;font-size:12.5px;margin-top:4px">🎙 通話録音の設定をひらく</button>');
+    L.push('フォルダを選ぶ画面では、<b>「Recordings」を開いてから</b>、いちばん下の<b>「このフォルダを使用」</b>→<b>「許可」</b>を押す（戻るボタンで閉じると、何も起きません）');
+    L.push('「Recordings」が見つからないときは、左上の<b>「≡」</b>からスマホの名前を選ぶ。それでも無いときは、電話アプリの「通話の自動録音」を ON にして、1回通話すると作られます');
+    L.push('<b>Chrome</b> で開いているか確かめる（Samsung Internet など、ほかのブラウザではつなげません）');
+  }else if(sym==="other"){
+    top='<div style="font-size:12.5px;color:#334155;line-height:1.7;margin-top:6px">下に、起きていることを書いて、管理者に知らせてください（いつから・どの画面で・何と出たか）。</div>';
+  }
+  return top+x119Steps(L);
+}
+function x119HelpHtml(){
+  var H=X119.help;if(!H||!x119Me())return "";
+  var h='<div style="display:flex;align-items:center;gap:6px"><b style="flex:1;font-size:16px;color:#9a3412">🛠 発信・音声で困ったとき</b><button data-x119="helpClose" style="'+X117S.btn+'">✕ 閉じる</button></div>';
+  if(H.sent){
+    h+='<div id="x119Sent" style="text-align:center;padding:14px 0 4px"><div style="font-size:34px">📣</div><div style="font-size:16px;font-weight:900;color:#166534">管理者に知らせました</div><div style="font-size:12.5px;color:#334155;line-height:1.7;margin-top:6px">返事は、ホームの<b>「お知らせ」</b>に届きます。'+(x119Pc()?'<br>直るまでのあいだは、通話の画面の<b>「📱 スマホでかける（QR）」</b>も使えます。':'')+'</div></div>';
+    return x119Wrap("x119Help",h+x119B("helpClose","閉じる"),328);
+  }
+  if(!H.sym){
+    h+='<div style="font-size:12.5px;color:#334155;line-height:1.7;margin:6px 0 8px">いま起きていることを選んでください。確かめる順番が出ます。</div>';
+    X119_SYM.forEach(function(s){h+='<button data-x119="helpSym" data-v="'+s[0]+'" style="display:flex;align-items:center;gap:10px;width:100%;box-sizing:border-box;padding:12px;border:1.5px solid #e2e8f0;border-radius:11px;background:#fff;margin-top:6px;font-family:inherit;font-size:14px;font-weight:800;color:#0f172a;text-align:left;cursor:pointer"><span style="font-size:20px">'+s[1]+'</span><span style="flex:1">'+s[2]+'</span><span style="color:#94a3b8">›</span></button>'});
+    return x119Wrap("x119Help",h,328);
+  }
+  var sn="";X119_SYM.forEach(function(s){if(s[0]===H.sym)sn=s[1]+" "+s[2]});
+  h+='<div style="display:flex;align-items:center;gap:6px;margin-top:8px"><b style="flex:1;font-size:14px;color:#0f172a">'+sn+'</b><button data-x119="helpSym" data-v="" style="border:none;background:none;color:#64748b;font-size:11.5px;text-decoration:underline;font-family:inherit;cursor:pointer">← 選び直す</button></div>';
+  h+='<div id="x119HelpBody" data-sym="'+H.sym+'">'+x119HelpBody(H.sym)+'</div>';
+  var l=X119.last;
+  h+='<div style="margin-top:12px;border-top:2px solid #fed7aa;padding-top:10px"><div style="font-size:13px;font-weight:900;color:#9a3412">📣 直らないときは、管理者に知らせる</div>';
+  h+='<div style="font-size:11px;color:#64748b;line-height:1.6;margin:2px 0 5px">症状'+(x119IsToday(l)&&!l.skip?"と、きょうのマイクのチェックの結果（"+htmlEsc(X119_DIAG[l.code]||"")+"）":"")+'が、管理者に届きます。</div>';
+  h+=x117Ta("v119.help.text","くわしい状況（書かなくても送れます）　例：インカムを買い替えても同じです",3);
+  if(H.err)h+='<div style="font-size:12px;color:#b91c1c;margin-top:5px;line-height:1.6">⚠️ '+htmlEsc(H.err)+'</div>';
+  h+=x119B("helpSend",H.busy?"送っています…":"📣 管理者に知らせる","background:#ea580c;color:#fff;font-size:15px"+(H.busy?";opacity:.6":""))+'</div>';
+  return x119Wrap("x119Help",h,328);
+}
+function x119HelpSend(){
+  var H=X119.help,me=x119Me();if(!H||!me||H.busy)return;
+  if(!H.sym){flash("症状を選んでください");return}
+  if(asAppointer){flash("管理者の確認の画面では、送れません");return}
+  var b={type:"trouble_report",pin:me.pin,ah:x117Ah(),symptom:H.sym,text:String(H.text||"").trim(),route:x119Route(),ua:navigator.userAgent,app:APP_VERSION};
+  var f=X119.lastFull,l=X119.last;
+  if(f&&f.code&&x119IsToday(l)){var ab=x119AcBody(f);b.code=ab.code;b.best=ab.best;b.devs=ab.devs;b.errName=ab.errName}
+  else if(x119IsToday(l)&&!l.skip){b.code=l.code;b.best=l.best}
+  H.busy=true;H.err="";x117Blur();render();
+  directGasPost(b,60000).then(function(r){
+    H.busy=false;var res=r&&r.result;
+    if(res&&res.ok){H.sent={id:res.id,merged:!!res.merged};X119.inc={id:res.id,sym:H.sym,at:x117Now(),open:true};sv("tr119-"+me.id,X119.inc);try{vib([40,30,40])}catch(e0){}}
+    else H.err=(res&&res.message)||(r&&r.handled?x117Msg(r,"送れませんでした"):"サーバーが古い版のため、送れませんでした。LINE などで管理者に知らせてください");
+    render();
+  }).catch(function(){H.busy=false;H.err="送れませんでした（通信）。もう一度お試しください";render()});
+}
+function x119IncDone(){
+  var me=x119Me();if(!me)return;
+  X119.inc=null;sv("tr119-"+me.id,null);render();
+  if(asAppointer)return;
+  try{directGasPost({type:"trouble_report",pin:me.pin,ah:x117Ah(),action:"resolve"},30000).then(function(r){if(r&&r.result&&r.result.ok)flash("✓ 「直りました」を管理者に伝えました")}).catch(function(){})}catch(e){}
+}
+
+/* ══ ⑶ スマホでかける（QR） ══ */
+function x119QrOpen(){
+  var a=document.getElementById("phLnk"),num=a?String(a.getAttribute("href")||"").replace(/^tel:/,""):"";
+  num=num.replace(/[^\d+]/g,"").replace(/(?!^)\+/g,"");
+  if(num.replace(/\D/g,"").length<9){flash("電話番号がありません");return}
+  X119.qr={num:num};x117Blur();render();
+}
+function x119QrUrl(num){
+  if(!x119Zoom())return "tel:"+num;
+  return location.origin+location.pathname+"#d="+num+"&r="+(X119.telOk?"zt":"z");
+}
+function x119QrHtml(){
+  var q=X119.qr;if(!q||!x119Me())return "";
+  var zoom=x119Zoom(),url=x119QrUrl(q.num),svg="";
+  try{svg=x119QrSvg(url,232)}catch(e){}
+  var h='<div style="display:flex;align-items:center;gap:6px"><b style="flex:1;font-size:16px;color:#0f172a">📱 スマホでかける</b><button data-x119="qrClose" style="'+X117S.btn+'">✕ 閉じる</button></div>';
+  h+='<div style="text-align:center;font-size:26px;font-weight:900;font-family:monospace;letter-spacing:1px;color:#0f172a;margin-top:8px">'+htmlEsc(fmtPhone(q.num))+'</div>';
+  h+='<div id="x119QrBox" data-url="'+htmlEsc(url)+'" style="display:flex;justify-content:center;margin:8px 0">'+(svg||'<div style="font-size:12px;color:#b91c1c;padding:20px">QR を作れませんでした。番号を見て、スマホでかけてください。</div>')+'</div>';
+  h+=x119Steps(zoom?['スマホの<b>カメラ</b>で、この QR を読む','開いたページの<b>「🟦 Zoom でかける」</b>を押す（スマホの Zoom に、案件のアカウントでサインインしておく）','通話が終わったら、下の<b>「結果を入力する」</b>を押す']
+    :['スマホの<b>カメラ</b>で、この QR を読む','出てきた番号を押して、<b>発信</b>する','通話が終わったら、下の<b>「結果を入力する」</b>を押す']);
+  if(zoom)h+='<div style="font-size:11px;color:#64748b;background:#f8fafc;border-radius:8px;padding:7px 9px;margin-top:8px;line-height:1.6">'+(X119.telOk?'開いたページには<b>「📞 スマホの電話でかける」</b>も出ます（管理者が、あなたに許可しています）。その場合、相手には<b>スマホの番号</b>が表示されます。':'この案件は <b>Zoom Phone の番号</b>でかけます（相手に出る番号と、通話の記録をそろえるため）。スマホの電話（自分の番号）でかけたいときは、管理者に相談してください。')+' <button data-x119="helpOpen" data-v="signin" style="border:none;background:none;color:#1d4ed8;font-size:11px;text-decoration:underline;font-family:inherit;padding:0;cursor:pointer">スマホの Zoom にサインインできないとき</button></div>';
+  h+=x119B("qrDone","✅ スマホで発信した → 結果を入力する","background:#059669;color:#fff;font-size:15px")+x119B("qrClose","かけずに閉じる");
+  return x119Wrap("x119Qr",h,326);
+}
+function x119QrDone(){
+  X119.qr=null;
+  /* パソコンの発信と同じ準備（発信の回数・架電先の固定・通話中の画面）。Zoom・電話のアプリは開かない */
+  try{var pm=pcDialMode;pcDialMode=true;try{onPhoneTap()}finally{pcDialMode=pm}}catch(e){render()}
+}
+/* QR を読んだスマホの画面（ログインしていなくても出る） */
+function x119Land(){
+  var m=String(location.hash||"").match(/^#d=(\+?\d{9,15})(?:&r=([zt]{1,2}))?$/);
+  if(!m)return false;
+  try{history.replaceState(null,"",location.pathname+location.search)}catch(e){}
+  var num=m[1],r=m[2]||"z",old=document.getElementById("x119Land");if(old&&old.parentNode)old.parentNode.removeChild(old);
+  var ios=/iPhone|iPad|iPod/.test(navigator.userAgent||""),el=document.createElement("div");el.id="x119Land";el.setAttribute("data-num",num);el.setAttribute("data-r",r);
+  el.setAttribute("style","position:fixed;inset:0;background:rgba(15,23,42,.88);z-index:400;display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto");
+  var h='<div style="background:#fff;border-radius:18px;padding:18px;max-width:380px;width:100%;text-align:center;font-family:inherit">';
+  h+='<div style="font-size:13px;color:#475569;font-weight:800">📱 パソコンから受け取った番号</div><div style="font-size:30px;font-weight:900;font-family:monospace;letter-spacing:1px;margin:8px 0;color:#0f172a">'+htmlEsc(fmtPhone(num))+'</div>';
+  if(r.indexOf("z")>=0)h+='<button data-x119="landZoom" data-v="'+htmlEsc(num)+'" style="'+X119_BIG+';background:#2563eb;color:#fff;font-size:16px;padding:16px">🟦 Zoom でかける</button><div style="font-size:11px;color:#64748b;margin-top:4px;line-height:1.6">'+(ios?"Zoom のアプリが開いて、そのまま発信します。":"番号をコピーして Zoom を開きます → Zoom の「電話」で貼り付けて発信してください。")+'<br>Zoom に、案件のアカウントでサインインしておいてください。サインインで「確認コード」を求められたら、管理者に聞いてください。</div>';
+  if(r.indexOf("t")>=0)h+='<a href="tel:'+htmlEsc(num)+'" data-x119="landTel" style="'+X119_BIG+';background:#059669;color:#fff;text-decoration:none;font-size:16px;padding:16px">📞 スマホの電話でかける</a><div style="font-size:11px;color:#92400e;margin-top:4px">相手には、このスマホの番号が表示されます。</div>';
+  h+='<div style="font-size:12px;color:#334155;margin-top:12px;line-height:1.7">通話が終わったら、<b>パソコンのアプリ</b>で「結果を入力する」を押してください。</div><button data-x119="landClose" style="'+X119_BIG+';background:#f1f5f9;color:#475569">閉じる</button></div>';
+  el.innerHTML=h;
+  (document.body||document.documentElement).appendChild(el);
+  return true;
+}
+setTimeout(function(){try{x119Land()}catch(e){}},0);   /* ほかの道具（番号の書式など）を読み終えてから */
+window.addEventListener("hashchange",function(){try{x119Land()}catch(e){}});
+
+/* ══ ⑷ 自動修正：録音フォルダ（「Recordings」まで選べばよい・選ばずに閉じたときの案内） ══ */
+function x119RaDir(){return (RA.dir119&&RA.dir119root===RA.handle)?RA.dir119:RA.handle}
+function x119RaDig(dir,names){
+  var p=Promise.reject(new Error("none"));
+  names.forEach(function(n){p=p.catch(function(){return dir.getDirectoryHandle(n)})});
+  return p;
+}
+/* 選んだフォルダの中から、通話録音のフォルダを探す（選んだものが Call なら、そのまま） */
+function x119RaSubOf(h){
+  var CALL=["Call","call","通話","通話録音"];
+  if(!h||!h.getDirectoryHandle||/^(call|通話|通話録音)$/i.test(String(h.name||"")))return Promise.resolve({dir:h,path:""});
+  return x119RaDig(h,CALL).then(function(d){return {dir:d,path:d.name}},function(){
+    return x119RaDig(h,["Recordings","Recording","録音"]).then(function(r){return x119RaDig(r,CALL).then(function(d){return {dir:d,path:r.name+"/"+d.name}})});
+  }).catch(function(){return {dir:h,path:""}});
+}
+function x119RaName(h,path){return path?String(h.name||"")+" › "+path.split("/").join(" › "):String(h.name||"")}
+function x119RaResolve(){
+  if(!RA.handle)return Promise.resolve(null);
+  if(RA.dir119&&RA.dir119root===RA.handle)return Promise.resolve(RA.dir119);
+  var sub=ld(raKey()+"-sub")||"",root=RA.handle;
+  if(!sub||!root.getDirectoryHandle){RA.dir119=root;RA.dir119root=root;return Promise.resolve(root)}
+  var p=Promise.resolve(root);
+  sub.split("/").forEach(function(n){p=p.then(function(d){return d.getDirectoryHandle(n)})});
+  return p.then(function(d){if(RA.handle!==root)return d;RA.dir119=d;RA.dir119root=root;RA.folderName=x119RaName(root,sub);return d},function(){return root});
+}
+var x119RaList0=raListFiles;
+raListFiles=function(){return x119RaResolve().then(function(){return x119RaList0()})};
+raConnect=function(){
+  if(!RA.supported){flash("⚠️ このブラウザはフォルダを読めません。Chrome で開いてください");return}
+  if(U&&U!=="admin"&&RA.pin!==U.pin){RA.pin=U.pin;RA.loaded=true;RA.mode=ld(raKey()+"-mode")||"move";RA.dest=ld(raKey()+"-dest")||""}
+  var pick;
+  try{pick=window.showDirectoryPicker({id:"kawashima-callrec",mode:"readwrite"})}catch(e0){pick=Promise.reject(e0)}
+  pick.then(function(h){
+    return x119RaSubOf(h).then(function(s){
+      RA.handle=h;RA.dir119=s.dir;RA.dir119root=h;sv(raKey()+"-sub",s.path||"");
+      RA.folderName=x119RaName(h,s.path);RA.perm="granted";RA.err="";RA.note="";X119.raAbort=0;X119.raErr="";
+      raIdbPut(raKey(),h).catch(function(){RA.note="この端末ではフォルダを記憶できないため、アプリを開き直したら「つなぐ」をもう一度押してください"});
+      var nm=String((s.dir&&s.dir.name)||h.name||"");
+      if(!/call|通話|record|録音/i.test(nm))flash("⚠️ 「"+nm+"」は通話録音のフォルダではないかもしれません（Recordings › Call）");
+      else{vib([40,30,40]);flash(s.path?"✅ 「"+h.name+"」の中の「"+s.dir.name+"」をつなぎました":"✅ 録音フォルダ「"+h.name+"」をつなぎました")}
+      render();
+      try{rwAfterConnect()}catch(eRw){}
+      setTimeout(function(){raScan("connect")},RW.open?1500:0);
+    });
+  }).catch(function(e){
+    X119.raAbort=(X119.raAbort||0)+1;
+    if(e&&e.name==="AbortError"){
+      /* フォルダを選ばずに閉じた（これまでは何も出なかった）→ 直し方を出す */
+      X119.raErr="";flash("📂 フォルダが、まだ選ばれていません。「Recordings」を開いて、いちばん下の「このフォルダを使用」を押してください");
+      try{if(!RW.open&&x118RecUi()){rwOpen(false);RW.step=2}}catch(e1){}
+    }else{X119.raErr=String(e&&e.name||"Error")+"："+String(e&&e.message||e).slice(0,120);flash("⚠️ フォルダを開けませんでした："+(e&&e.message||e))}
+    render();
+  });
+};
+function x119RwHelp(){
+  var n=X119.raAbort||0;if(!n)return "";
+  var h='<div id="x119RwHelp" data-n="'+n+'" style="background:#fffbeb;border:2px solid #f59e0b;border-radius:12px;padding:10px;margin-top:10px;font-size:12.5px;color:#78350f;line-height:1.7"><b>📂 フォルダが、まだ選ばれていません</b><br>フォルダを選ぶ画面では、フォルダを<b>開いてから</b>、いちばん下の<b>「このフォルダを使用」</b>を押します（戻るボタンで閉じると、何も起きません）。';
+  h+='<div style="background:#fff;border-radius:8px;padding:7px 9px;margin-top:6px;color:#0f172a">① 左上の<b>「≡」</b>→ スマホの名前（Galaxy A25 5G など）<br>② <b>「Recordings」</b>を押して開く<br>③ いちばん下の<b>「このフォルダを使用」</b>→<b>「許可」</b></div>';
+  h+='<div style="font-size:11.5px;color:#92400e;margin-top:5px">「Recordings」まで開けば大丈夫です（中の「Call」は、アプリが自動で使います）。「Recordings」が無いときは、①に戻って「通話の自動録音」を ON にし、1回通話すると作られます。</div>';
+  if(X119.raErr)h+='<div style="font-size:11px;margin-top:4px;color:#b91c1c">エラー：'+htmlEsc(X119.raErr)+'</div>';
+  if(n>=2)h+='<button data-x119="helpOpen" data-v="rec" style="'+X117S.btn+';margin-top:6px;background:#fff7ed;border-color:#fdba74;color:#9a3412">📣 うまくいかないので、管理者に知らせる</button>';
+  return h+'</div>';
+}
+
+/* ══ 重ねて出す画面・ボタン ══ */
+function x119Overlay(){
+  if(!x119Me())return "";
+  var h="";
+  try{h+=x119GateHtml()}catch(e1){}
+  try{h+=x119QrHtml()}catch(e2){}
+  try{h+=x119HelpHtml()}catch(e3){}
+  try{h+=x119AcHtml()}catch(e4){}
+  return h;
+}
+document.addEventListener("click",function(e){
+  var b=e.target&&e.target.closest?e.target.closest("[data-x119]"):null;if(!b)return;
+  var a=b.getAttribute("data-x119"),v=b.getAttribute("data-v")||"";
+  if(a==="landTel")return;                             /* tel: のリンクは、そのまま動かす */
+  e.preventDefault();
+  if(a==="landClose"){var el=document.getElementById("x119Land");if(el&&el.parentNode)el.parentNode.removeChild(el);return}
+  if(a==="landZoom"){try{if(x119Pc())window.location.href=x115ZoomUrl(v);else x115ZoomMobile(v)}catch(e0){}return}
+  if(U==="admin"){try{x119AdmClick(a,v)}catch(e1){}return}
+  if(!x119Me())return;
+  if(a==="acOpen"){if(v!=="gate"&&v!=="help")X119.help=null;x119AcOpen(v);return}
+  if(a==="acStart"){x119AcStart();return}
+  if(a==="acClose"){x119AcClose();return}
+  if(a==="acEcho"){x119AcEcho();return}
+  if(a==="acHeard"){var ac=X119.ac;if(!ac)return;ac.heard=v==="yes"?"yes":"no";ac.echo="done";if(X119.lastFull)X119.lastFull.heard=ac.heard;x119AcSend(ac);render();return}
+  if(a==="tone"){x119Tone();return}
+  if(a==="helpOpen"){var keepAc=X119.ac;X119.ac=null;x119AcStop(keepAc);X119.qr=null;x119HelpOpen(v);return}
+  if(a==="helpSym"){if(X119.help){X119.help.sym=v;X119.help.err="";x117Blur();render()}return}
+  if(a==="helpClose"){X119.help=null;x117Blur();render();return}
+  if(a==="helpSend"){x119HelpSend();return}
+  if(a==="incDone"){x119IncDone();return}
+  if(a==="recOpen"){X119.help=null;try{rwOpen(false)}catch(e2){try{raConnect()}catch(e3){}}return}
+  if(a==="qrOpen"){x119QrOpen();return}
+  if(a==="qrClose"){X119.qr=null;render();return}
+  if(a==="qrDone"){x119QrDone();return}
+  if(a==="gateClose"){X119.gate=null;x117Blur();render();return}
+  if(a==="gateGo"){x119Replay(X119.gate);return}
+  if(a==="gateSkip"){
+    var g=X119.gate||{},rs=String(g.reason||"").trim();
+    if(rs.length<2){flash("⚠️ 理由を書いてください");return}
+    var me=x119Me();
+    X119.last={day:x117Today(),at:x117Now(),code:"skipped",pass:false,skip:true,best:"",peak:0};sv("ac119-"+me.id,X119.last);
+    x119AcSend({code:"skipped",rid:"AC"+Date.now().toString(36)+"s",devs:[]},{reason:rs});
+    flash("📝 理由を管理者に送りました。きょうは、調べずに発信できます");
+    x117Blur();x119Replay(g);return;
+  }
+});
+/* ══ v119 管理者：🛠 発信トラブル・音声チェック ══ */
+var X119_TPL=[["マイクの選び直し","Zoom の右上の自分のアイコン →「設定」→「オーディオ」→「マイク」で、いま付けているヘッドセットを選んでください。選んだら、となりの「マイクのテスト」で声が入るか確かめてください。"],
+  ["確認コード","Zoom の確認コードを、いまからお伝えします。スマホの Zoom のサインインの画面を開いたまま、お待ちください。"],
+  ["スマホでかける","直るまでのあいだは、通話の画面の「📱 スマホでかける（QR）」から、スマホでかけてください。結果は、いつもどおりパソコンで入力できます。"]];
+function x119AdminCards(){
+  if(U!=="admin")return "";
+  try{return x119AdmCard()}catch(e){return x117Err("v119 発信トラブル・音声チェック",e)}
+}
+function x119AdmLoad(force,resetEd){
+  var A=X119.adm;
+  if(A.busy){if(force){A.again=true;A.againEd=A.againEd||!!resetEd}return}   /* 読み込みの途中で押された「読み直す」は、終わってからもう一度 */
+  if(A.data&&!force)return;
+  A.busy=true;A.err="";
+  x118Post({type:"trouble_admin"},120000).then(function(r){
+    A.busy=false;var res=r&&r.result;
+    if(res&&res.ok){
+      A.data=res;
+      if(!A.ed||resetEd){A.ed={audioCheck:res.cfg.audioCheck,idleMin:String(res.cfg.idleMin),mailOnTrouble:!!res.cfg.mailOnTrouble,tel:{}};(res.cfg.telPins||[]).forEach(function(p){A.ed.tel[p]=true})}
+    }else A.err="⚠️ "+(r&&r.handled?x117Msg(r,"読み込めませんでした"):"サーバーが v119 になっていません（GAS を新しい版にしてください）");
+    if(A.again){var ed=!!A.againEd;A.again=false;A.againEd=false;x119AdmLoad(true,ed)}
+    render();
+  }).catch(function(e){A.busy=false;A.again=false;A.againEd=false;A.err="⚠️ "+String(e&&e.message||e).slice(0,80);render()});
+}
+function x119When(ms,today){
+  if(!ms)return "";
+  var d=new Date(ms),hm=("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2);
+  try{if(x112Key(ms)===today)return hm}catch(e){}
+  return (d.getMonth()+1)+"/"+d.getDate()+" "+hm;
+}
+function x119AdmCard(){
+  var A=X119.adm,open=!!X117.adm.open.t119,D=A.data;
+  var nOpen=D?D.open.length:0,nIdle=D?D.idle.length:0;
+  var h='<div id="x119AdmCard" style="'+X117S.card+(nOpen?"#f97316":"#cbd5e1")+'">';
+  h+=x117Head("t119","🛠 発信トラブル・音声チェック（v119）"+(nOpen?' <span style="background:#ea580c;color:#fff;border-radius:9px;padding:1px 7px;font-size:11px">'+nOpen+'</span>':''),"#9a3412",open?"":"「相手に声が届かない」などの知らせに返事をする／マイクのチェックの結果／発信が止まっている人／スマホの電話を使ってよい人",null);
+  if(!open)return h+'</div>';
+  if(!D&&!A.busy&&!A.err)x119AdmLoad(false);
+  h+='<div style="display:flex;align-items:center;gap:6px;margin-top:6px"><span style="flex:1;font-size:11px;color:#64748b">'+(A.busy?"読み込んでいます…":(A.err?htmlEsc(A.err):(D?x119When(D.now,D.today)+" 時点":"")))+'</span><button data-x119="admReload" style="'+X117S.btn+'">🔄 読み直す</button></div>';
+  if(!D)return h+'</div>';
+  var SEC=function(t){return '<div style="font-size:12.5px;font-weight:900;color:#0f172a;margin-top:12px;padding-top:8px;border-top:1px solid #e2e8f0">'+t+'</div>'};
+  /* ── 対応していない知らせ ── */
+  h+=SEC("📣 対応していない知らせ（"+nOpen+"件）");
+  if(!nOpen)h+='<div style="font-size:11.5px;color:#64748b;margin-top:4px">ありません。</div>';
+  D.open.forEach(function(t){
+    h+='<div class="x119Tr" data-id="'+htmlEsc(t.id)+'" style="border:1.5px solid '+(t.state==="対応中"?"#93c5fd":"#fdba74")+';border-radius:11px;padding:9px 10px;margin-top:7px;background:'+(t.state==="対応中"?"#f8fafc":"#fff7ed")+'">';
+    h+='<div style="display:flex;gap:6px;align-items:baseline;flex-wrap:wrap"><b style="font-size:13.5px;color:#0f172a">'+htmlEsc(t.name)+'</b><span style="font-size:12px;font-weight:800;color:#9a3412">'+htmlEsc(t.symptom)+'</span><span style="flex:1"></span><span style="font-size:11px;color:#64748b">'+x119When(t.at,D.today)+'・'+htmlEsc(t.state)+'</span></div>';
+    h+='<div style="font-size:11px;color:#475569;margin-top:2px">'+htmlEsc(t.route||"—")+'／'+htmlEsc(String(t.device||"").split("\n")[0]||"—")+'</div>';
+    if(t.diag)h+='<div style="font-size:11.5px;color:#0f172a;background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:6px 8px;margin-top:5px;white-space:pre-wrap;word-break:break-all">🎧 '+htmlEsc(t.diag)+'</div>';
+    if(t.text)h+='<div style="font-size:12px;color:#0f172a;margin-top:5px;white-space:pre-wrap;word-break:break-all">💬 '+htmlEsc(t.text)+'</div>';
+    if(t.reply)h+='<div style="font-size:11.5px;color:#1e3a8a;background:#eff6ff;border-radius:8px;padding:6px 8px;margin-top:5px;white-space:pre-wrap">↩ '+htmlEsc(t.reply)+'</div>';
+    h+='<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:6px">';
+    X119_TPL.forEach(function(p,i){h+='<button data-x119="admTpl" data-v="'+htmlEsc(t.id)+'|'+i+'" style="'+X117S.btn+';font-size:10.5px;padding:4px 7px">＋'+p[0]+'</button>'});
+    h+='</div><div style="margin-top:4px">'+x117Ta("v119.adm.reply."+t.id,"返事（本人のアプリの「お知らせ」に届きます）",2)+'</div>';
+    var busy=A.sending===t.id;
+    h+='<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:5px"><button data-x119="admReply" data-v="'+htmlEsc(t.id)+'" style="'+X117S.btn+';background:#ea580c;color:#fff;border-color:#ea580c"'+(busy?" disabled":"")+'>↩ 返事を送る</button><button data-x119="admReplyDone" data-v="'+htmlEsc(t.id)+'" style="'+X117S.btn+'"'+(busy?" disabled":"")+'>↩ 返事を送って、解決にする</button><button data-x119="admResolve" data-v="'+htmlEsc(t.id)+'" style="'+X117S.btn+'"'+(busy?" disabled":"")+'>✓ 解決にする</button></div></div>';
+  });
+  if(A.msg)h+='<div style="font-size:11.5px;margin-top:6px;color:#0f172a">'+htmlEsc(A.msg)+'</div>';
+  /* ── 発信が止まっている人 ── */
+  h+=SEC("⏸ 出勤しているのに、発信が止まっている人（"+(D.cfg.idleMin?D.cfg.idleMin+"分以上":"出さない設定")+"）");
+  if(!D.cfg.idleMin)h+='<div style="font-size:11.5px;color:#64748b;margin-top:4px">下の設定で、目安の分を入れると出ます。</div>';
+  else if(!nIdle)h+='<div style="font-size:11.5px;color:#64748b;margin-top:4px">いません。</div>';
+  D.idle.forEach(function(x){
+    h+='<div class="x119Idle" data-pin="'+htmlEsc(x.pin)+'" style="display:flex;gap:6px;align-items:baseline;flex-wrap:wrap;font-size:12px;padding:5px 0;border-top:1px dashed #e2e8f0"><b style="color:#0f172a">'+htmlEsc(x.name)+'</b><span style="color:#b91c1c;font-weight:800">'+x.gapMin+'分</span><span style="color:#475569">'+(x.lastCall?"最後の発信 "+htmlEsc(x.lastCall):"きょうの発信なし")+(x.clockIn?"・出勤 "+htmlEsc(x.clockIn):"")+'・きょう '+x.calls+'件'+(x.hbStale?"・アプリが閉じているかもしれません":"")+'</span></div>';
+  });
+  if(nIdle)h+='<div style="font-size:10.5px;color:#94a3b8;margin-top:3px">電話がつながらない・声が届かない、などで止まっていることがあります。ひと声かけてください。</div>';
+  /* ── マイクのチェック ── */
+  h+=SEC("🎧 マイクのチェック（人ごとの、いちばん新しい結果）");
+  var done=D.audio.filter(function(a){return a.at});
+  if(!done.length)h+='<div style="font-size:11.5px;color:#64748b;margin-top:4px">まだ、だれも調べていません（パソコンの Zoom Phone でかける人のホームに、カードが出ます）。</div>';
+  done.sort(function(a,b){return b.at-a.at}).forEach(function(a){
+    var ok=a.result==="合格",sk=a.result==="チェックなし";
+    h+='<div class="x119Au" data-pin="'+htmlEsc(a.pin)+'" style="font-size:12px;padding:5px 0;border-top:1px dashed #e2e8f0"><div style="display:flex;gap:6px;align-items:baseline;flex-wrap:wrap"><b style="color:#0f172a">'+htmlEsc(a.name)+'</b><span style="font-weight:800;color:'+(ok?"#047857":(sk?"#b45309":"#b91c1c"))+'">'+(ok?"✅":(sk?"⏭":"❌"))+" "+htmlEsc(a.diag)+'</span><span style="flex:1"></span><span style="font-size:11px;color:#64748b">'+x119When(a.at,D.today)+(a.today>1?"・きょう "+a.today+"回":"")+'</span></div>';
+    h+='<div style="font-size:11px;color:#475569;margin-top:1px;word-break:break-all">'+htmlEsc([a.route,a.device,a.best?"声が入ったマイク「"+a.best+"」"+(a.peak?" "+a.peak+"%":""):"",a.heard?"再生："+a.heard:"",a.net,a.err].filter(function(x){return x}).join("／"))+'</div>';
+    if(!ok&&a.devs)h+='<div style="font-size:10.5px;color:#64748b;white-space:pre-wrap;word-break:break-all;margin-top:1px">'+htmlEsc(a.devs)+'</div>';
+    h+='</div>';
+  });
+  /* ── 設定 ── */
+  var E=A.ed;
+  if(E){
+    h+=SEC("⚙️ 設定");
+    h+='<div style="font-size:12px;color:#0f172a;margin-top:6px">🎧 マイクのチェック（パソコンの Zoom Phone でかける人）</div><div style="display:flex;gap:5px;margin-top:4px;flex-wrap:wrap">';
+    [["off","出さない"],["suggest","すすめる（ホームにカード）"],["force","必須（調べるまで発信できない・1日1回）"]].forEach(function(o){var on=E.audioCheck===o[0];h+='<button data-x119="admAc" data-v="'+o[0]+'" style="'+X117S.btn+(on?";background:#3730a3;color:#fff;border-color:#3730a3":"")+'">'+o[1]+'</button>'});
+    h+='</div><div style="font-size:12px;line-height:2;margin-top:6px">⏸ 発信が止まっている人を出す目安 '+x117In("v119.adm.ed.idleMin","30","number",";width:74px;display:inline-block;padding:4px")+' 分（0＝出さない）<br>';
+    h+='<label><input type="checkbox" data-x117f="v119.adm.ed.mailOnTrouble"'+(E.mailOnTrouble?" checked":"")+'> ✉️ 発信トラブルの知らせを、管理者のメールにも送る</label></div>';
+    h+='<div style="font-size:12px;color:#0f172a;margin-top:6px">📞 Zoom の案件でも、<b>スマホの電話（自分の番号）</b>でかけてよい人</div><div style="font-size:10.5px;color:#92400e;line-height:1.6;margin-top:2px">チェックを入れた人だけ、「📱 スマホでかける（QR）」に「スマホの電話でかける」が出ます。相手にはその人の番号が表示され、Zoom の通話の記録・録音には残りません。マイクが直るまでの、一時的な許可に使ってください。</div><div style="display:flex;gap:4px 12px;flex-wrap:wrap;margin-top:4px;font-size:12px">';
+    (D.roster||[]).forEach(function(p){h+='<label style="white-space:nowrap"><input type="checkbox" data-x117f="v119.adm.ed.tel.'+htmlEsc(p.pin)+'"'+(E.tel[p.pin]?" checked":"")+'> '+htmlEsc(p.name)+'</label>'});
+    h+='</div><div style="margin-top:8px"><button data-x119="admSave" style="'+X117S.btn+';background:#4f46e5;color:#fff;border-color:#4f46e5">✓ 設定を保存</button>'+(A.cfgMsg?'<span style="font-size:11px;margin-left:8px">'+htmlEsc(A.cfgMsg)+'</span>':'')+'</div>';
+  }
+  /* ── 解決ずみ ── */
+  if(D.closed.length){
+    h+='<div style="margin-top:12px;padding-top:8px;border-top:1px solid #e2e8f0"><button data-x119="admClosed" style="border:none;background:none;color:#475569;font-size:11.5px;font-weight:700;font-family:inherit;padding:0;cursor:pointer">'+(A.closed?"▲":"▼")+' 解決ずみ（新しい '+D.closed.length+'件）</button></div>';
+    if(A.closed)D.closed.forEach(function(t){h+='<div class="x119Cl" style="font-size:11.5px;color:#475569;padding:5px 0;border-top:1px dashed #e2e8f0;white-space:pre-wrap;word-break:break-all"><b style="color:#0f172a">'+htmlEsc(t.name)+'</b>　'+htmlEsc(t.symptom)+'　'+x119When(t.at,D.today)+' → '+x119When(t.doneAt,D.today)+'（'+htmlEsc(t.doneBy||"")+'）'+(t.text?"\n💬 "+htmlEsc(t.text):"")+(t.reply?"\n↩ "+htmlEsc(t.reply):"")+'</div>'});
+  }
+  return h+'</div>';
+}
+function x119AdmAct(body,okMsg){
+  var A=X119.adm;if(A.sending)return;
+  A.sending=body.id||"x";A.msg="";render();
+  x118Post(body,90000).then(function(r){
+    A.sending="";var res=r&&r.result;
+    if(res&&res.ok){A.msg="✓ "+okMsg+(body.action==="reply"&&res.notice!=="sent"?"（本人のお知らせへは届けられませんでした）":"");if(body.id)delete A.reply[body.id];x119AdmLoad(true,false)}
+    else A.msg="⚠️ "+((res&&res.message)||x117Msg(r,"できませんでした"));
+    render();
+  }).catch(function(e){A.sending="";A.msg="⚠️ "+String(e&&e.message||e).slice(0,80);render()});
+}
+function x119AdmClick(a,v){
+  var A=X119.adm;
+  if(a==="admReload"){A.msg="";A.cfgMsg="";x117Blur();x119AdmLoad(true,true);render();return}
+  if(a==="admClosed"){A.closed=!A.closed;render();return}
+  if(a==="admAc"){if(A.ed){A.ed.audioCheck=v;render()}return}
+  if(a==="admTpl"){var p=v.split("|"),id=p[0],t=X119_TPL[Number(p[1])];if(!t)return;var cur=String(A.reply[id]||"");A.reply[id]=cur?cur+"\n"+t[1]:t[1];x117Blur();render();return}
+  if(a==="admReply"||a==="admReplyDone"){
+    var text=String(A.reply[v]||"").trim();
+    if(!text){flash("⚠️ 返事の内容を入れてください");return}
+    x117Blur();x119AdmAct({type:"trouble_admin",action:"reply",id:v,text:text,resolve:a==="admReplyDone"},a==="admReplyDone"?"返事を送って、解決にしました":"返事を送りました");return;
+  }
+  if(a==="admResolve"){x117Blur();x119AdmAct({type:"trouble_admin",action:"resolve",id:v},"解決にしました");return}
+  if(a==="admSave"){
+    var E=A.ed;if(!E||A.cfgBusy)return;
+    var pins=Object.keys(E.tel||{}).filter(function(k){return E.tel[k]});
+    A.cfgBusy=true;A.cfgMsg="保存しています…";x117Blur();render();
+    x118Post({type:"v119_cfg",action:"set",values:{audioCheck:E.audioCheck,idleMin:String(E.idleMin===""?"0":E.idleMin),telPins:pins,mailOnTrouble:!!E.mailOnTrouble}},60000).then(function(r){
+      A.cfgBusy=false;var res=r&&r.result;
+      if(res&&res.ok){A.cfgMsg="✓ 保存しました"+(res.changed&&res.changed.length?"":"（変更なし）");x119AdmLoad(true,true)}
+      else A.cfgMsg="⚠️ "+((res&&res.message)||x117Msg(r,"保存できませんでした"));
+      render();
+    }).catch(function(e){A.cfgBusy=false;A.cfgMsg="⚠️ "+String(e&&e.message||e).slice(0,80);render()});
+    return;
+  }
+}
 var X111={apl:null,aplBusy:false,aplSyncBusy:false,rep:null,repBusy:false,opt:{preset:"month",from:"",to:"",project:"",showMemo:true,showCaller:false,detail:"all"},res:null,resBusy:false,pdf:null,pdfBusy:false,board:null,boardBusy:false,open:{},edit:{}};
 var X111_CARD='background:#fff;border-radius:14px;padding:12px;margin-bottom:12px;border:1.5px solid ';
 /* 知らせ（flash）は HTML として表示される。サーバー・台帳・入力欄から来た文字は、文字として出す */
@@ -12377,6 +13362,7 @@ if(isA&&X110.imp){try{h+=x110Modal()}catch(eXm){}}
 if(!isA&&RW.open&&U){try{h+=rwView()}catch(eRw){}}   /* v111: 通話録音のはじめの設定 */
 if(!isA){try{h+=x117Overlay()}catch(eX17o){}}   /* v117: 録音なしの発信・退勤、NG の番号への発信の確認 */
 if(!isA){try{h+=x118Overlay()}catch(eX18o){}}   /* v118: 成果報酬の案件の一覧・記録 */
+if(!isA){try{h+=x119Overlay()}catch(eX19o){}}   /* v119: マイクのチェック・発信で困ったとき・スマホでかける（QR） */
 
 /* 確認ダイアログ */
 if(showConfirm){
@@ -14507,6 +15493,7 @@ else if(V==="home"&&!isA){
   h+=syncBanner();   /* v110: サーバーと同期できていないときの警告（リストが古い可能性） */
   try{h+=x117HomeTop()}catch(eX17t){}   /* v117: 録音の警告・お知らせ・おいでん・本日の架電指示 */
   try{h+=x118HomeTop()}catch(eX18t){}   /* v118: 成果報酬の案件（確認の電話の予定） */
+  try{h+=x119HomeTop()}catch(eX19t){}   /* v119: マイクのチェック・発信で困ったとき */
 
   /* v62: 本日の稼働予定（士気を高める表示）*/
   (function(){
@@ -14833,6 +15820,7 @@ else if(V==="home"&&!isA){
       h+='<div style="font-size:10px;color:#a7f3d0;margin-top:6px">タップで発信開始 / 通話終了→自動で結果入力 <span class="pc-only">/ PC: <kbd style="background:rgba(255,255,255,.2);color:#fff;border-color:rgba(255,255,255,.4)">Space</kbd></span></div></a>';
       h+='<button id="cpPh" data-cpph="'+telPhone(phone)+'" style="display:block;width:100%;margin-top:6px;padding:9px;border:1px solid #e2e8f0;border-radius:8px;background:#fff;color:#475569;font-size:11px;font-weight:700">📋 番号をコピー（PCで手動ダイヤル用）</button>';
       try{h+=x115DialSel()}catch(eX15d){}   /* v115: 発信のアプリ（Zoom Phone） */
+      try{h+=x119DialExtra()}catch(eX19d){}   /* v119: スマホでかける（QR）・発信で困ったとき */
       } /* v28: NGチェック else 終端 */
     }
     if(!cSk)h+='<button id="sc" style="display:block;width:100%;padding:14px;border:none;border-radius:12px;color:#fff;font-size:15px;font-weight:800;background:linear-gradient(135deg,#10b981,#059669);margin-top:10px">📋 手動でチェックリスト・結果入力</button>';

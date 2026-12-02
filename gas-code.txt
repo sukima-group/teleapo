@@ -1,5 +1,9 @@
 // ==========================================
-// 川嶋メソッド テレアポ管理 — GAS完全版 v119
+// 川嶋メソッド テレアポ管理 — GAS完全版 v120
+// v120: ⑴ 架電リストの列の設定：全角（８・Ｈ）や「8列」も読む。読めない値・会社名や電話番号の列と重なる書き込み先は、理由を返して保存しない
+//       ⑵ 契約書回収のおいでん（oi_admin・oi_me・oi_log）：管理者がアポインターごとに、かける先と話すこと・期限を指示。
+//          反応（不在・届いていない・返送予定・回収 など）から、回数・次の電話・要相談を自動で決め、成果報酬の履歴に「いつ・だれが・どんな反応」を残す
+//       ⑶ 録音：録音なしで退勤・発信したときの知らせを詳しく（状態・きょうの未送信・機種・Chrome の版・診断）。自動送信の状態に診断を足す
 // v119: ⑴ 音声チェック（audio_check）：発信の前に、アプリが端末のマイクを1つずつ調べた結果を「音声チェック」シートに残す（音声そのものは送らない）
 //       ⑵ 発信トラブル（trouble_report・trouble_admin）：「相手に声が届かない」などを診断つきで管理者に知らせる。「発信トラブル」シート・メール・返事・解決。
 //          出勤しているのに発信が止まっている人も、管理者の画面に出す
@@ -262,7 +266,7 @@ var CONFIG = {
 var SHEET_ID = CONFIG.SHEET_ID;
 var ADMIN_SHEET_ID = CONFIG.ADMIN_SHEET_ID;
 // v95: この GAS がどの版で、どの機能に対応しているか
-var GAS_VERSION = "v119";
+var GAS_VERSION = "v120";
 var GAS_FEATURES = ["ping","ext_bulk_configure","ext_config_audit","ext_spread_setup",
   "ext_run_everyone","rec_upload_session","rec_collect","kanri_wb_install","nightly_run",
   "ext_prepare","pl_dashboard","pl_ledger","pl_projects","pl_bank","pl_quality","pl_bank_drive","jp_holidays",   // v105-107: 収支・損益・銀行明細
@@ -277,7 +281,8 @@ var GAS_FEATURES = ["ping","ext_bulk_configure","ext_config_audit","ext_spread_s
   "roster_v116", "cb_v116",   // v116
   "apo_v117", "oiden_v117", "brief_v117", "pay_v117", "rec_v117", "recall_v117",   // v117
   "import_v118", "crm_v118", "proj_v118", "mail_v118",   // v118
-  "audio_v119", "trouble_v119", "handoff_v119"];   // v119
+  "audio_v119", "trouble_v119", "handoff_v119",   // v119
+  "extcol_v120", "oiden_v120", "rec_v120"];   // v120
 // 名簿（稼働中）→ PIN・氏名・姓・メール。起動時に「アポインター名簿」シートの内容で置き換わる（rosterApply_）
 var PIN_MAP = {}, FULL_NAME_MAP = {}, STAFF_EMAILS = {};
 (function () {
@@ -547,6 +552,9 @@ function doPostRoute_(d) {
     // v115: スキップの理由・時間帯の接続率・Zoom Phone
     // v116: 再架電の約束（callback・cb_done・cb_admin。架電の結果が届いたら前の予定を完了に）
     // v118: 実際のアポの取り込み・成果報酬の案件（契約書の回収まで）・案件の設定・アポ報告メール
+    // v120: 契約書回収のおいでん・録音の知らせ（詳しく）・自動送信の診断
+    var v120Res = v120Handle_(d);
+    if (v120Res) return v120Res;
     var v118Res = v118Handle_(d);
     if (v118Res) return v118Res;
     // v119: 音声チェックの結果・発信トラブルの知らせ・設定
@@ -714,6 +722,8 @@ function doPostRoute_(d) {
       try { result.v118 = v118FetchExtras_(d.pin); } catch (e118) { result.v118 = { v: 118, error: String(e118) }; }
       // v119: 音声チェックの設定（出さない・すすめる・必須）・Zoom の案件でスマホの電話を使ってよいか
       try { result.v119 = v119FetchExtras_(d.pin); } catch (e119) { result.v119 = { v: 119, error: String(e119) }; }
+      // v120: 契約書回収のおいでん（本人の要対応）
+      try { result.v120 = v120FetchExtras_(d.pin); } catch (e120) { result.v120 = { v: 120, error: String(e120) }; }
 
       // v28: NGリスト (全アポインター共有) - 最新2000件
       try {
@@ -1431,6 +1441,7 @@ function doPostRoute_(d) {
     }
     if (d.type === "ext_config_set") {
       try {
+        ext120ValidateReq_(d);   // v120: 列の値を確かめて、列の文字にそろえる（読めない値は、理由を返して保存しない）
         writeExtConfig_({
           pin: d.pin, ssId: d.ssId, sheetName: d.sheetName, headerRow: d.headerRow, gid: d.gid || "",   // v104
           colCompany: d.colCompany, colPhone: d.colPhone,
@@ -1443,7 +1454,7 @@ function doPostRoute_(d) {
         // v110: 実際に保存されたタブ（名前と GID をそろえた結果）を返す
         var esSaved = null;
         readExtConfigs_().forEach(function (c) { if (c.pin === rosterNormPin_(d.pin)) esSaved = c; });
-        return ContentService.createTextOutput(JSON.stringify({ status: "ok", sheetName: esSaved ? esSaved.sheetName : "", gid: esSaved ? esSaved.gid : "" }))
+        return ContentService.createTextOutput(JSON.stringify({ status: "ok", sheetName: esSaved ? esSaved.sheetName : "", gid: esSaved ? esSaved.gid : "", cols: esSaved ? ext120Cols_(esSaved) : null }))
           .setMimeType(ContentService.MimeType.JSON);
       } catch (esErr) {
         return ContentService.createTextOutput(JSON.stringify({ status: "error", message: String(esErr) }))
@@ -2732,17 +2743,8 @@ function normPhone_(s) {
 }
 // 列指定 "A"/"AB"/3 → 1始まりの列番号（0=未設定）
 function colToIndex_(col) {
-  if (col === null || col === undefined || col === "") return 0;
-  if (typeof col === "number") return col;
-  var s = String(col).trim().toUpperCase();
-  if (/^[0-9]+$/.test(s)) return parseInt(s, 10);
-  var n = 0;
-  for (var i = 0; i < s.length; i++) {
-    var c = s.charCodeAt(i) - 64;
-    if (c < 1 || c > 26) return 0;
-    n = n * 26 + c;
-  }
-  return n;
+  // v120: 全角（８・Ｈ）・小文字・「H列」「8列目」も読む。読めない値は 0（v119 までは全角を 0 にしていたため、保存した列が消えて見えた）
+  return ext120ColNum_(col);
 }
 // URL or ID から スプレッドシートIDを取り出す
 function extractSsId_(v) {
@@ -11360,7 +11362,9 @@ var ADMIN_ONLY_TYPES = (function () {
    // v118
    "apo_import crm_admin proj_admin v118_cfg " +
    // v119
-   "trouble_admin v119_cfg ").split(" ").forEach(function (t) { if (t) o[t] = true; });
+   "trouble_admin v119_cfg " +
+   // v120
+   "oi_admin rec_status_v120 ").split(" ").forEach(function (t) { if (t) o[t] = true; });
   return o;
 })();
 
@@ -16767,6 +16771,9 @@ function v112SetupCheck() {
   var t119 = v119SelfTest();
   Logger.log("⑲ v119 の自己点検（音声チェック・発信トラブル・設定）: " + (t119.pass === t119.total ? "すべて合格" : "不合格 " + t119.failed.join("・")));
   try { var s119 = v119Summary_(); Logger.log("⑳ 音声チェック：" + ({ off: "出さない", suggest: "すすめる", force: "必須" })[s119.cfg.audioCheck] + "・発信が止まった目安 " + (s119.cfg.idleMin ? s119.cfg.idleMin + "分" : "出さない") + "・きょう調べた人 " + s119.audioToday + "人・対応していない発信トラブル " + s119.open + "件"); } catch (eS9) {}
+  var t120 = v120SelfTest();
+  Logger.log("㉑ v120 の自己点検（列の設定・契約書回収のおいでん・録音）: " + (t120.pass === t120.total ? "すべて合格" : "不合格 " + t120.failed.join("・")));
+  try { var s120 = v120Summary_(); Logger.log("㉒ 契約書回収のおいでん：対応中 " + s120.open + "件（要相談 " + s120.esc + "件）・つながらないときに管理者へ回す回数 " + s120.cfg.maxAttempts + "回・電話する時間帯 " + s120.cfg.window); } catch (eS20) {}
 }
 
 
@@ -19901,5 +19908,672 @@ function v119Summary_() {
   var out = { cfg: v119Cfg_(), open: 0, audioToday: 0 };
   try { var sh = SpreadsheetApp.openById(SHEET_ID).getSheetByName(V119.TROUBLE_SHEET); out.open = trouble119Read_(sh, 300).filter(function (t) { return t.state !== "解決"; }).length; } catch (e) {}
   try { var a = audio119Latest_(); Object.keys(a).forEach(function (k) { if (a[k].today) out.audioToday++; }); } catch (e2) {}
+  return out;
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// v120（2026-12-02）
+//   ⑴ 架電リストの列の設定（元スプレッドシート連携）：全角の数字・文字（「８」「Ｈ」）、「8列」「H列目」も読む。
+//      読めない値は、黙って空にせず、どの欄の値が読めないかを返す。書き込み先の列が、会社名・電話番号の列と重なるときは保存しない
+//   ⑵ 契約書回収のおいでん：管理者が、成果報酬の案件から、アポインターごとに「だれに・どの先へ・何を話すか・いつまでに」を指示する。
+//      アポインターは、電話のあとに反応（不在・届いていない・返送予定 など）を選ぶだけ。回数・つながった回数・次の電話を自動で決め、
+//      案件の履歴（成果報酬の履歴）に「いつ・だれが・どんな反応だったか」を残す。かけてもつながらないときは「要相談」にして管理者へ
+//   ⑶ 録音：録音なしで退勤・発信したときの知らせに、つながり方・きょうの未送信・端末の機種・Chrome の版・診断を入れる。
+//      録音の自動送信の状態に「診断」を足す（フォルダの録音の数・確かめにかかった時間・許可の取り直しの結果 など）
+// ═══════════════════════════════════════════════════════════════════════
+var V120 = {
+  CFG_KEY: "V120_CFG",
+  OI_SHEET: "回収のおいでん",
+  OI_HEAD: ["指示ID", "案件ID", "案件名", "法人名", "先方の担当者", "電話番号", "担当PIN", "担当（アポインター）", "指示（話すこと）", "期限", "時間帯",
+    "状態", "回数", "つながった回数", "最後の電話", "最後の反応", "次の電話", "作成日時", "作成者", "更新日時", "完了日時", "完了の理由"],
+  STATES: ["未着手", "対応中", "要相談", "完了", "取消"],
+  OPEN: ["未着手", "対応中", "要相談"],
+  MARK: "【回収のおいでん】",
+  // 反応：kind＝成果報酬の履歴の種類／conn＝先方とつながった／days＝次の電話までの営業日／stage＝案件の段階を変える／done＝おいでんを完了（理由）／esc＝要相談（理由）
+  REACT: [
+    { code: "nr", label: "不在・出ない", kind: "不在", conn: false, days: 1 },
+    { code: "msg", label: "担当者不在（伝言した）", kind: "電話", conn: true, days: 1 },
+    { code: "notyet", label: "まだ届いていない", kind: "電話", conn: true, days: 3, esc: "契約書がまだ届いていない（再送するか、管理者が確かめる）" },
+    { code: "recv", label: "届いた（これから記入）", kind: "電話", conn: true, days: 3 },
+    { code: "plan", label: "記入済み・返送する予定", kind: "電話", conn: true, days: 2, needDate: true },
+    { code: "sent", label: "返送した（と聞いた）", kind: "電話", conn: true, days: 3, todo: "返送された契約書の到着を確かめる（管理者）" },
+    { code: "got", label: "回収できた（受け取った）", kind: "電話", conn: true, stage: "成約（契約書回収）", done: "回収" },
+    { code: "wait", label: "検討中・待ってほしい", kind: "電話", conn: true, days: 7, stage: "時期待ち" },
+    { code: "no", label: "見送り（断られた）", kind: "電話", conn: true, stage: "見送り", done: "見送り", needMemo: true },
+    { code: "bad", label: "番号違い・連絡先が違う", kind: "不在", conn: false, esc: "番号違い・連絡先が違う" },
+    { code: "other", label: "そのほか", kind: "電話", conn: true, days: 3, needMemo: true }
+  ],
+  TEMPLATES: [
+    ["到着の確認", "契約書がお手元に届いているかを確かめてください。届いていなければ、送り先（部署・ご担当者）を聞き直してください。"],
+    ["記入・返送のお願い", "契約書のご記入・ご捺印と、返送のお願いをしてください。返送の予定日を必ず聞いてください。"],
+    ["返送日の確認", "返送のご予定日を過ぎています。返送が済んだか、いつ頃になるかを確かめてください。"],
+    ["お礼と次の流れ", "契約書の受け取りのお礼と、今後の流れ（開始日・ご担当）をお伝えしてください。"]
+  ],
+  LIMITS: { text: 800, memo: 600, create: 200, feed: 80, logs: 60 }
+};
+var V120_CFG_DEFAULT = { maxAttempts: 6, window: "10:00-17:00" };
+
+function v120Now_() { return new Date().getTime(); }
+function v120Cfg_() {
+  var o = {};
+  try { o = JSON.parse(PropertiesService.getScriptProperties().getProperty(V120.CFG_KEY) || "{}") || {}; } catch (e) { o = {}; }
+  var n = Math.round(Number(o.maxAttempts));
+  return { maxAttempts: (isNaN(n) || n < 2 || n > 20) ? V120_CFG_DEFAULT.maxAttempts : n,
+    window: oi120Window_(o.window) || V120_CFG_DEFAULT.window };
+}
+function v120CfgSet_(vals) {
+  var cur = v120Cfg_(), changed = [];
+  vals = vals || {};
+  if (vals.maxAttempts !== undefined && vals.maxAttempts !== null && vals.maxAttempts !== "") {
+    var n = Math.round(Number(vals.maxAttempts));
+    if (isNaN(n) || n < 2 || n > 20) throw new Error("つながらないときに管理者へ回すまでの回数は 2〜20 回で入れてください");
+    if (n !== cur.maxAttempts) { cur.maxAttempts = n; changed.push("maxAttempts=" + n); }
+  }
+  if (vals.window !== undefined && vals.window !== null && vals.window !== "") {
+    var w = oi120Window_(vals.window);
+    if (!w) throw new Error("電話する時間帯は「10:00-17:00」のように入れてください");
+    if (w !== cur.window) { cur.window = w; changed.push("window=" + w); }
+  }
+  PropertiesService.getScriptProperties().setProperty(V120.CFG_KEY, JSON.stringify(cur));
+  if (changed.length) { try { logAudit("v120 の設定", "管理者", "契約書回収のおいでん", changed.join("／")); } catch (e) {} }
+  return { ok: true, cfg: cur, changed: changed };
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// ⑴ 架電リストの列（元スプレッドシート連携）
+// ═══════════════════════════════════════════════════════════════════════
+var EXT120_COLS = [["colCompany", "会社名列"], ["colPhone", "電話番号列"], ["colPerson", "担当者列"], ["colAddress", "住所列"],
+  ["colName", "名前（書き込み先）"], ["colStep", "終話ステップ（書き込み先）"], ["colDate", "日付（書き込み先）"], ["colTime", "時刻（書き込み先）"],
+  ["colResult", "結果（書き込み先）"], ["colMemo", "メモ（書き込み先）"]];
+var EXT120_KEYS = ["colCompany", "colPhone", "colPerson", "colAddress"];
+var EXT120_WRITES = ["colName", "colStep", "colDate", "colTime", "colResult", "colMemo"];
+// 列の値を「列の番号」にする。A・B…AA、1・2…、全角（Ａ・１）、「H列」「8列目」「 8 」も読む。読めないときは 0
+function ext120ColNum_(col) {
+  if (col === null || col === undefined || col === "") return 0;
+  if (typeof col === "number") return (col >= 1 && col <= 18278 && Math.floor(col) === col) ? col : 0;
+  var s = String(col);
+  try { s = s.normalize("NFKC"); } catch (e) {}
+  s = s.replace(/[\s　]+/g, "").replace(/(列目|列|番目|番)$/, "").toUpperCase();
+  if (!s) return 0;
+  if (/^[0-9]+$/.test(s)) { var n = parseInt(s, 10); return (n >= 1 && n <= 18278) ? n : 0; }
+  if (!/^[A-Z]{1,3}$/.test(s)) return 0;
+  var v = 0;
+  for (var i = 0; i < s.length; i++) v = v * 26 + (s.charCodeAt(i) - 64);
+  return v <= 18278 ? v : 0;
+}
+function ext120Letter_(n) {
+  var s = ""; n = Number(n) || 0;
+  while (n > 0) { var r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); }
+  return s;
+}
+// 保存の前に確かめる：読めない値・書き込み先と照合の列の重なり・書き込み先どうしの重なり。直した値（列の文字）を c に入れる
+function ext120Validate_(c) {
+  var bad = [], num = {};
+  EXT120_COLS.forEach(function (p) {
+    var raw = c[p[0]];
+    if (raw === null || raw === undefined || String(raw).trim() === "") { num[p[0]] = 0; c[p[0]] = ""; return; }
+    var n = ext120ColNum_(raw);
+    if (!n) { bad.push("「" + p[1] + "」の「" + String(raw).slice(0, 12) + "」"); return; }
+    num[p[0]] = n; c[p[0]] = ext120Letter_(n);
+  });
+  if (bad.length) throw new Error("列を読めません：" + bad.join("・") + "。列は A・B・C…（または 1・2・3…の列の番号）で入れてください");
+  if (!num.colCompany) throw new Error("会社名の列は必須です");
+  var names = {}; EXT120_COLS.forEach(function (p) { names[p[0]] = p[1]; });
+  var clash = [];
+  EXT120_WRITES.forEach(function (w) {
+    if (!num[w]) return;
+    EXT120_KEYS.forEach(function (k) { if (num[k] && num[k] === num[w]) clash.push("「" + names[w] + "」と「" + names[k] + "」が同じ " + ext120Letter_(num[w]) + "列（" + num[w] + "）"); });
+  });
+  var seen = {};
+  EXT120_WRITES.forEach(function (w) {
+    if (!num[w]) return;
+    if (seen[num[w]]) clash.push("「" + names[w] + "」と「" + names[seen[num[w]]] + "」が同じ " + ext120Letter_(num[w]) + "列（" + num[w] + "）");
+    else seen[num[w]] = w;
+  });
+  if (clash.length) throw new Error("列が重なっています：" + clash.join("・") + "。書き込み先の列を変えてください（会社名・電話番号の列に書き込むと、元のデータが消えるため保存しません）");
+  return num;
+}
+// 管理者の「💾 保存」（ext_config_set）：要求の列の値を確かめて、列の文字（H・AE など）にそろえる
+function ext120ValidateReq_(d) {
+  var c = {};
+  EXT120_COLS.forEach(function (p) { c[p[0]] = d[p[0]]; });
+  ext120Validate_(c);
+  EXT120_COLS.forEach(function (p) { d[p[0]] = c[p[0]]; });
+  return d;
+}
+function ext120Cols_(cfg) {
+  var o = {};
+  EXT120_COLS.forEach(function (p) { o[p[0]] = Number(cfg && cfg[p[0]]) || 0; });
+  return o;
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// ⑵ 契約書回収のおいでん
+// ═══════════════════════════════════════════════════════════════════════
+function oi120Window_(w) {
+  var s = zen2han_(String(w === null || w === undefined ? "" : w)).replace(/[：]/g, ":").replace(/[〜～ー－−]/g, "-").replace(/\s+/g, "");
+  var m = s.match(/^(\d{1,2})(?::(\d{2}))?-(\d{1,2})(?::(\d{2}))?$/);
+  if (!m) return "";
+  var a = Number(m[1]) * 60 + Number(m[2] || 0), b = Number(m[3]) * 60 + Number(m[4] || 0);
+  if (a < 6 * 60 || b > 22 * 60 || b - a < 30) return "";
+  function hm(x) { return ("0" + Math.floor(x / 60)).slice(-2) + ":" + ("0" + (x % 60)).slice(-2); }
+  return hm(a) + "-" + hm(b);
+}
+function oi120React_(code) {
+  for (var i = 0; i < V120.REACT.length; i++) if (V120.REACT[i].code === code) return V120.REACT[i];
+  return null;
+}
+function oi120IsBiz_(dk) {
+  var w = new Date(Date.parse(dk + "T12:00:00+09:00")).getUTCDay();
+  if (w === 0 || w === 6) return false;
+  try { if (plHoliday_(dk)) return false; } catch (e) {}
+  return true;
+}
+// dk から n 営業日あと（n=0 は、その日が営業日ならその日、休みなら次の営業日）
+function oi120AddBiz_(dk, n) {
+  var d = dk, k = 0, guard = 0;
+  if (!n) { while (!oi120IsBiz_(d) && guard++ < 20) d = v111AddDays_(d, 1); return d; }
+  while (k < n && guard++ < 60) { d = v111AddDays_(d, 1); if (oi120IsBiz_(d)) k++; }
+  return d;
+}
+function oi120Cols_(hdr) {
+  var h = (hdr || []).map(function (x) { return String(x === null || x === undefined ? "" : x).trim(); }), m = {};
+  V120.OI_HEAD.forEach(function (n) { m[n] = h.indexOf(n); });
+  return m;
+}
+function oi120Sheet_(write) {
+  var ss = SpreadsheetApp.openById(SHEET_ID), sh = ss.getSheetByName(V120.OI_SHEET);
+  if (!sh && write) sh = ensureSheet(ss, V120.OI_SHEET, V120.OI_HEAD);
+  return sh;
+}
+function oi120Read_(sh) {
+  var out = { list: [], byId: {}, cols: {}, width: V120.OI_HEAD.length };
+  if (!sh || sh.getLastRow() < 1) return out;
+  var w = Math.max(sh.getLastColumn(), V120.OI_HEAD.length), vals = sh.getRange(1, 1, sh.getLastRow(), w).getValues();
+  var c = oi120Cols_(vals[0]);
+  out.cols = c; out.width = w;
+  function g(r, n) { var i = c[n]; return i >= 0 ? r[i] : ""; }
+  function s(v) { return String(v === null || v === undefined ? "" : v).replace(/^'/, "").trim(); }
+  function ms(v) { return isDate_(v) ? v.getTime() : (Date.parse(String(v || "")) || 0); }
+  for (var i = 1; i < vals.length; i++) {
+    var r = vals[i], id = s(g(r, "指示ID"));
+    if (!id) continue;
+    var st = s(g(r, "状態"));
+    var t = { row: i + 1, id: id, dealId: s(g(r, "案件ID")), project: s(g(r, "案件名")), company: s(g(r, "法人名")), person: s(g(r, "先方の担当者")),
+      phone: s(g(r, "電話番号")), owner: rosterNormPin_(g(r, "担当PIN")), ownerName: s(g(r, "担当（アポインター）")), text: s(g(r, "指示（話すこと）")),
+      due: v111DateKey_(g(r, "期限"), "Asia/Tokyo") || "", window: oi120Window_(g(r, "時間帯")) || "", state: V120.STATES.indexOf(st) >= 0 ? st : "未着手",
+      attempts: Number(g(r, "回数")) || 0, conn: Number(g(r, "つながった回数")) || 0, lastCall: ms(g(r, "最後の電話")), lastReact: s(g(r, "最後の反応")),
+      next: crm118When_(g(r, "次の電話")), created: ms(g(r, "作成日時")), by: s(g(r, "作成者")), updated: ms(g(r, "更新日時")), doneAt: ms(g(r, "完了日時")),
+      doneWhy: s(g(r, "完了の理由")) };
+    out.list.push(t); out.byId[id] = t;
+  }
+  return out;
+}
+function oi120RowVals_(t, width, cols) {
+  var row = new Array(width);
+  for (var i = 0; i < width; i++) row[i] = "";
+  function put(n, v) { var i2 = cols[n]; if (i2 >= 0) row[i2] = v; }
+  put("指示ID", asText_(t.id)); put("案件ID", asText_(t.dealId)); put("案件名", v111Txt_(t.project)); put("法人名", v111Txt_(t.company));
+  put("先方の担当者", v111Txt_(t.person)); put("電話番号", asText_(t.phone)); put("担当PIN", t.owner ? asText_(t.owner) : ""); put("担当（アポインター）", v111Txt_(t.ownerName));
+  put("指示（話すこと）", v111Txt_(t.text)); put("期限", t.due ? asText_(t.due) : ""); put("時間帯", t.window ? asText_(t.window) : ""); put("状態", t.state);
+  put("回数", t.attempts || 0); put("つながった回数", t.conn || 0); put("最後の電話", t.lastCall ? new Date(t.lastCall) : ""); put("最後の反応", v111Txt_(t.lastReact));
+  put("次の電話", t.next ? asText_(t.next) : ""); put("作成日時", t.created ? new Date(t.created) : new Date()); put("作成者", v111Txt_(t.by)); put("更新日時", new Date());
+  put("完了日時", t.doneAt ? new Date(t.doneAt) : ""); put("完了の理由", v111Txt_(t.doneWhy));
+  return row;
+}
+function oi120Write_(sh, R, t) {
+  var cols = R.cols && R.cols["指示ID"] >= 0 ? R.cols : ensureCols_(sh, V120.OI_HEAD);
+  var width = Math.max(sh.getLastColumn(), V120.OI_HEAD.length);
+  if (!R.cols || R.cols["指示ID"] < 0) { R.cols = oi120Cols_(sh.getRange(1, 1, 1, width).getValues()[0]); cols = R.cols; }
+  var vals = oi120RowVals_(t, width, cols);
+  if (t.row) sh.getRange(t.row, 1, 1, width).setValues([vals]);
+  else { var at = sh.getLastRow() + 1; gridEnsure_(sh, at, width); sh.getRange(at, 1, 1, width).setValues([vals]); t.row = at; }
+}
+// いまの「要対応」：overdue（次の電話・期限を過ぎた）／today／later／closed
+function oi120Due_(t, nowMs) {
+  if (V120.OPEN.indexOf(t.state) < 0) return "closed";
+  var today = jstKey_(nowMs), dk = t.next ? t.next.slice(0, 10) : (t.due || today);
+  if (t.state === "未着手" && !t.next) dk = today;          // 指示を受けたら、まず1回かける
+  if (t.next && t.next.length > 10 && dk === today) {
+    var at = Date.parse(t.next.slice(0, 10) + "T" + t.next.slice(11, 16) + ":00+09:00");
+    return at <= nowMs ? "today" : "later_today";
+  }
+  return dk < today ? "overdue" : (dk === today ? "today" : "later");
+}
+var OI120_DUE_ORDER = { overdue: 0, today: 1, later_today: 2, later: 3, closed: 4 };
+function oi120Client_(t, nowMs, deal, logs) {
+  var o = { id: t.id, dealId: t.dealId, project: t.project, company: t.company, person: t.person, phone: t.phone, owner: t.owner,
+    ownerName: t.owner ? (FULL_NAME_MAP[t.owner] || t.ownerName) : t.ownerName, text: t.text, due: t.due, window: t.window, state: t.state,
+    attempts: t.attempts, conn: t.conn, lastCall: t.lastCall, lastReact: t.lastReact, next: t.next, created: t.created, by: t.by,
+    doneAt: t.doneAt, doneWhy: t.doneWhy, dueState: oi120Due_(t, nowMs), overDue: !!(t.due && t.due < jstKey_(nowMs) && V120.OPEN.indexOf(t.state) >= 0) };
+  if (deal) { o.stage = deal.eff || deal.stage; o.email = deal.email || ""; o.meetingDate = deal.meetingDate || ""; o.dealOwner = deal.ownerName || ""; o.memo = deal.memo || ""; }
+  if (logs) o.logs = logs;
+  return o;
+}
+function oi120Sort_(a, b) {
+  var x = OI120_DUE_ORDER[a.dueState] - OI120_DUE_ORDER[b.dueState];
+  if (x) return x;
+  var an = a.next || a.due || "9999", bn = b.next || b.due || "9999";
+  if (an !== bn) return an < bn ? -1 : 1;
+  return (a.created || 0) - (b.created || 0);
+}
+// 案件（成果報酬の案件）の読み込み。案件ID → 案件
+function oi120Deals_(nowMs) {
+  var R = apo117Read_(), S = crm118Sync_(R, nowMs), am = crm118ApoMap_(R), by = {};
+  S.D.list.forEach(function (dl) { by[dl.id] = crm118Client_(dl, am[dl.apoId], null, nowMs); by[dl.id]._row = dl; });
+  return { S: S, by: by, am: am };
+}
+// 成果報酬の履歴に書く（案件の段階・次の確認・最後の連絡も直す）。案件の担当でなくても書ける（おいでんの担当として）
+function oi120DealLog_(O, D, dl, who, kind, text, stage, next, todo, nowMs) {
+  if (stage && V118.STAGES.indexOf(stage) >= 0 && stage !== dl.stage) dl.stage = stage;
+  if (next) dl.next = next;
+  if (todo !== null && todo !== undefined) dl.todo = todo;
+  if (["電話", "メール", "先方から"].indexOf(kind) >= 0) dl.lastContact = jstKey_(nowMs);
+  dl.lastLog = fmtJst_(new Date(nowMs), "M/d HH:mm") + " " + kind + "：" + String(text || "").slice(0, 200);
+  dl.by = who.name;
+  var vals = crm118RowVals_(dl, D.width, D.cols), ci = D.cols["作成日時"];
+  if (ci >= 0) { try { vals[ci] = O.sh.getRange(dl.row, ci + 1).getValue() || vals[ci]; } catch (eC) {} }
+  O.sh.getRange(dl.row, 1, 1, D.width).setValues([vals]);
+  O.lg.appendRow([asText_("G" + nowMs + Math.floor(Math.random() * 1000)), new Date(nowMs), asText_(dl.id), asText_(dl.apoId), v111Txt_(dl.project), v111Txt_(dl.company),
+    who.pin ? asText_(who.pin) : "", who.name, kind, v111Txt_(text), dl.stage, dl.next ? asText_(dl.next) : "", ""]);
+}
+// 案件の履歴（時刻つき・新しい順）
+function oi120Logs_(lg, dealId, max) {
+  var all = crm118ReadLogs_(lg, max || V120.LIMITS.logs)[dealId] || [];
+  return all.map(function (l) { return { at: l.at, by: l.by, kind: l.kind, text: l.text, stage: l.stage, next: l.next, oi: String(l.text || "").indexOf(V120.MARK) === 0 }; });
+}
+
+// 管理者：おいでんを出す（案件を選んで、担当・指示・期限・時間帯）
+function oi120Create_(d) {
+  var owner = rosterNormPin_(d.owner), ids = (d.ids || []).map(String).filter(function (x) { return x; });
+  if (!owner || !FULL_NAME_MAP[owner]) return { ok: false, message: "担当のアポインターを選んでください" };
+  if (!ids.length) return { ok: false, message: "案件を選んでください" };
+  if (ids.length > V120.LIMITS.create) return { ok: false, message: "一度に出せるのは " + V120.LIMITS.create + "件までです" };
+  var text = v118S_(d.text, V120.LIMITS.text);
+  if (!text) return { ok: false, message: "指示（電話で話すこと）を入れてください" };
+  var due = d.due ? v111DateKey_(d.due) : "";
+  if (d.due && !due) return { ok: false, message: "期限の日付が読めません" };
+  var win = d.window ? oi120Window_(d.window) : "";
+  if (d.window && !win) return { ok: false, message: "時間帯は「10:00-17:00」のように入れてください" };
+  var now = v120Now_(), DL = oi120Deals_(now);
+  var res = v111Lock_(function () {
+    var sh = oi120Sheet_(true), R = oi120Read_(sh), created = [], skipped = [];
+    var openBy = {};
+    R.list.forEach(function (t) { if (V120.OPEN.indexOf(t.state) >= 0) openBy[t.dealId] = t; });
+    ids.forEach(function (id, i) {
+      var x = DL.by[id];
+      if (!x) { skipped.push(id + "（案件が見つかりません）"); return; }
+      if (x.due === "closed") { skipped.push(x.company + "（" + x.eff + "）"); return; }
+      var cur = openBy[id];
+      if (cur && !d.replace) { skipped.push(x.company + "（指示が出ています：" + (FULL_NAME_MAP[cur.owner] || cur.ownerName) + "）"); return; }
+      if (cur && d.replace) { cur.state = "取消"; cur.doneAt = now; cur.doneWhy = "新しい指示に置き換え"; oi120Write_(sh, R, cur); }
+      var t = { id: "OI" + now + "-" + i, dealId: id, project: x.project, company: x.company, person: x.person, phone: x.phone, owner: owner, ownerName: FULL_NAME_MAP[owner],
+        text: text, due: due, window: win, state: "未着手", attempts: 0, conn: 0, lastCall: 0, lastReact: "", next: "", created: now, by: "管理者", doneAt: 0, doneWhy: "" };
+      oi120Write_(sh, R, t);
+      created.push(t);
+    });
+    // 成果報酬の履歴にも「指示」を残す
+    if (created.length) {
+      var O = crm118Open_(true), D = crm118ReadDeals_(O.sh);
+      created.forEach(function (t) {
+        var dl = D.byId[t.dealId];
+        if (!dl) return;
+        O.lg.appendRow([asText_("G" + now + Math.floor(Math.random() * 100000)), new Date(now), asText_(dl.id), asText_(dl.apoId), v111Txt_(dl.project), v111Txt_(dl.company),
+          "", "管理者", "割り当て", v111Txt_(V120.MARK + "指示を出した（担当：" + t.ownerName + (t.due ? "・期限 " + t.due : "") + "）：" + t.text), dl.stage, dl.next ? asText_(dl.next) : "", ""]);
+      });
+    }
+    return { ok: true, created: created, skipped: skipped };
+  }, 30000);
+  if (!res || !res.ok) return res || { ok: false, message: "混み合っています。もう一度押してください" };
+  var notified = 0;
+  if (res.created.length) {
+    try {
+      var first = res.created.slice(0, 8).map(function (t) { return "・" + t.company + "（" + t.project + "）" + (t.phone ? " " + t.phone : ""); }).join("\n");
+      var nr = notice117Add_(owner, "回収のおいでん", "契約書回収のおいでん：" + res.created.length + "件の指示が来ました",
+        "管理者から、契約書回収のおいでん（確認の電話）の指示です。\n\n【話すこと】\n" + text + (due ? "\n\n【期限】" + due : "") + (win ? "\n【電話する時間帯】" + win : "") +
+        "\n\n【かける先】\n" + first + (res.created.length > 8 ? "\n…ほか " + (res.created.length - 8) + "件" : "") +
+        "\n\nホームの「📮 契約書回収のおいでん」から電話して、反応を選んでください。", "oiden:" + res.created[0].id, "管理者", false);
+      notified = nr && nr.id ? 1 : 0;
+    } catch (eN) {}
+    try { logAudit("契約書回収のおいでん：指示", "管理者", FULL_NAME_MAP[owner] + "（" + res.created.length + "件）", text.slice(0, 200)); } catch (eA) {}
+  }
+  return { ok: true, created: res.created.length, skipped: res.skipped, notified: notified };
+}
+// 管理者：指示を変える（担当・指示・期限・時間帯・状態）
+function oi120Set_(d) {
+  var id = String(d.id || "");
+  if (!id) return { ok: false, message: "指示を選んでください" };
+  var now = v120Now_();
+  var res = v111Lock_(function () {
+    var sh = oi120Sheet_(false), R = oi120Read_(sh), t = R.byId[id];
+    if (!t) return { ok: false, message: "指示が見つかりません（読み直してください）" };
+    var changes = [], ownerChanged = false;
+    if (d.owner !== undefined && d.owner !== null && d.owner !== "") {
+      var p = rosterNormPin_(d.owner);
+      if (!p || !FULL_NAME_MAP[p]) return { ok: false, message: "名簿にない PIN です" };
+      if (p !== t.owner) { changes.push("担当：" + (t.ownerName || "なし") + " → " + FULL_NAME_MAP[p]); t.owner = p; t.ownerName = FULL_NAME_MAP[p]; ownerChanged = true; }
+    }
+    if (d.text !== undefined && d.text !== null) {
+      var tx = v118S_(d.text, V120.LIMITS.text);
+      if (!tx) return { ok: false, message: "指示が空です" };
+      if (tx !== t.text) { changes.push("指示を変えた"); t.text = tx; }
+    }
+    if (d.due !== undefined && d.due !== null) {
+      var du = d.due === "" ? "" : v111DateKey_(d.due);
+      if (d.due !== "" && !du) return { ok: false, message: "期限の日付が読めません" };
+      if (du !== t.due) { changes.push("期限：" + (du || "なし")); t.due = du; }
+    }
+    if (d.window !== undefined && d.window !== null) {
+      var w = d.window === "" ? "" : oi120Window_(d.window);
+      if (d.window !== "" && !w) return { ok: false, message: "時間帯は「10:00-17:00」のように入れてください" };
+      if (w !== t.window) { changes.push("時間帯：" + (w || "なし")); t.window = w; }
+    }
+    if (d.next !== undefined && d.next !== null) {
+      var nx = d.next === "" ? "" : crm118When_(d.next);
+      if (d.next !== "" && !nx) return { ok: false, message: "次の電話の日時が読めません" };
+      if (nx !== t.next) { changes.push("次の電話：" + (nx || "なし")); t.next = nx; }
+    }
+    if (d.state) {
+      if (V120.STATES.indexOf(d.state) < 0) return { ok: false, message: "状態の名前が正しくありません" };
+      if (d.state !== t.state) {
+        changes.push("状態：" + t.state + " → " + d.state);
+        t.state = d.state;
+        if (V120.OPEN.indexOf(d.state) < 0) { t.doneAt = now; t.doneWhy = v118S_(d.reason, 100) || (d.state === "取消" ? "管理者が取り消し" : "管理者が完了"); }
+        else { t.doneAt = 0; t.doneWhy = ""; }
+      }
+    }
+    if (!changes.length) return { ok: true, t: t, changes: [] };
+    oi120Write_(sh, R, t);
+    try {
+      var O = crm118Open_(true), D = crm118ReadDeals_(O.sh), dl = D.byId[t.dealId];
+      if (dl) O.lg.appendRow([asText_("G" + now + Math.floor(Math.random() * 1000)), new Date(now), asText_(dl.id), asText_(dl.apoId), v111Txt_(dl.project), v111Txt_(dl.company),
+        "", "管理者", "割り当て", v111Txt_(V120.MARK + changes.join("／")), dl.stage, dl.next ? asText_(dl.next) : "", ""]);
+    } catch (eL) {}
+    return { ok: true, t: t, changes: changes, ownerChanged: ownerChanged };
+  }, 20000);
+  if (!res || !res.ok) return res || { ok: false, message: "混み合っています。もう一度押してください" };
+  if (res.ownerChanged) {
+    try { notice117Add_(res.t.owner, "回収のおいでん", "契約書回収のおいでん：" + res.t.company + " の担当になりました", "【話すこと】\n" + res.t.text + (res.t.due ? "\n\n【期限】" + res.t.due : ""), "oiden:" + res.t.id, "管理者", false); } catch (eN) {}
+  }
+  return { ok: true, task: oi120Client_(res.t, now), changes: res.changes };
+}
+// 反応を記録する（アポインター本人・管理者）
+function oi120Log_(d, who) {
+  var id = String(d.id || ""), rc = oi120React_(String(d.react || ""));
+  if (!id) return { ok: false, message: "指示を選んでください" };
+  if (!rc) return { ok: false, message: "反応を選んでください" };
+  var memo = v118S_(d.memo, V120.LIMITS.memo);
+  if (rc.needMemo && !memo) return { ok: false, message: "「" + rc.label + "」のときは、内容をひとこと書いてください" };
+  var ret = "";
+  if (rc.needDate) { ret = v111DateKey_(d.ret); if (!ret) return { ok: false, message: "返送の予定日を選んでください" }; }
+  var nextIn = String(d.next === null || d.next === undefined ? "" : d.next).trim();
+  var nextOver = nextIn ? crm118When_(nextIn) : "";
+  if (nextIn && !nextOver) return { ok: false, message: "次の電話の日時が読めません" };
+  var now = v120Now_(), cfg = v120Cfg_();
+  var dialAt = Number(d.dialAt) || 0;
+  if (!dialAt || dialAt > now || now - dialAt > 6 * 3600000) dialAt = now;
+  var dur = Math.max(0, Math.min(7200, Math.round(Number(d.durSec) || 0)));
+  var res = v111Lock_(function () {
+    var sh = oi120Sheet_(false), R = oi120Read_(sh), t = R.byId[id];
+    if (!t) return { ok: false, message: "指示が見つかりません（読み直してください）" };
+    if (!who.admin && t.owner !== who.pin) return { ok: false, message: "この指示の担当ではありません" };
+    if (V120.OPEN.indexOf(t.state) < 0) return { ok: false, message: "この指示は「" + t.state + "」です（管理者に確かめてください）" };
+    var O = crm118Open_(true), D = crm118ReadDeals_(O.sh), dl = D.byId[t.dealId];
+    t.attempts = (t.attempts || 0) + 1;
+    if (rc.conn) t.conn = (t.conn || 0) + 1;
+    t.lastCall = dialAt;
+    t.lastReact = rc.label + (ret ? "（返送予定 " + ret + "）" : "") + (memo ? "：" + memo.slice(0, 80) : "");
+    var win = (t.window || cfg.window), startHm = win.slice(0, 5);
+    var today = jstKey_(now), next = "";
+    if (nextOver) next = nextOver;
+    else if (!rc.done && !rc.esc) {
+      var base = rc.needDate ? ret : today;
+      var dk = oi120AddBiz_(base, rc.days || 1);
+      next = dk + " " + startHm;
+    }
+    var stage = rc.stage || "", todo = rc.todo !== undefined ? rc.todo : null;
+    if (rc.code === "plan" && !stage && dl && dl.stage !== "契約書の送付") stage = "契約書の送付";
+    if (rc.done) { t.state = "完了"; t.doneAt = now; t.doneWhy = rc.done; t.next = ""; }
+    else if (rc.esc) { t.state = "要相談"; t.doneWhy = rc.esc; t.next = next; }
+    else {
+      t.state = "対応中"; t.next = next;
+      if (!rc.conn && (t.conn || 0) === 0 && t.attempts >= cfg.maxAttempts) { t.state = "要相談"; t.doneWhy = t.attempts + "回かけても、つながらない"; }
+    }
+    oi120Write_(sh, R, t);
+    var whoName = who.admin ? "管理者" : (FULL_NAME_MAP[who.pin] || who.pin);
+    var line = V120.MARK + rc.label + (ret ? "（返送予定 " + ret + "）" : "") + (memo ? "：" + memo : "") + "（" + t.attempts + "回目" + (dur >= 5 ? "・通話 約" + Math.max(1, Math.round(dur / 60)) + "分" : "") +
+      "・" + fmtJst_(new Date(dialAt), "HH:mm") + "に発信）" + (t.state === "要相談" ? "→ 要相談：" + t.doneWhy : "");
+    if (dl) oi120DealLog_(O, D, dl, { pin: who.pin || "", name: whoName }, rc.kind, line, stage, rc.done ? "" : t.next, todo, now);
+    if (dl && rc.done) { dl.next = ""; var vals = crm118RowVals_(dl, D.width, D.cols), ci = D.cols["作成日時"]; if (ci >= 0) { try { vals[ci] = O.sh.getRange(dl.row, ci + 1).getValue() || vals[ci]; } catch (eC) {} } O.sh.getRange(dl.row, 1, 1, D.width).setValues([vals]); }
+    return { ok: true, t: t, esc: t.state === "要相談", line: line };
+  }, 20000);
+  if (!res || !res.ok) return res || { ok: false, message: "混み合っています。もう一度押してください" };
+  if (res.esc) {
+    try {
+      admMail_("【テレアポ】回収のおいでん：要相談（" + res.t.company + "）",
+        "テレアポ業務管理アプリからの知らせ（自動送信）\n\n契約書回収のおいでんが「要相談」になりました。\n\n法人名: " + res.t.company + "（" + res.t.project + "）\n電話番号: " + res.t.phone +
+        "\n担当: " + (FULL_NAME_MAP[res.t.owner] || res.t.ownerName) + "\n理由: " + res.t.doneWhy + "\n最後の反応: " + res.t.lastReact + "\n回数: " + res.t.attempts + "回（つながった " + res.t.conn + "回）" +
+        "\n\n管理者の画面の「📮 契約書回収のおいでん（v120）」で、指示を変えるか、完了・取消にしてください。");
+    } catch (eM) {}
+  }
+  var O2 = crm118Open_(false);
+  return { ok: true, task: oi120Client_(res.t, v120Now_(), null, oi120Logs_(O2.lg, res.t.dealId, 15)), line: res.line };
+}
+// アポインター本人：担当のおいでん
+function oi120Me_(d) {
+  var pin = rosterNormPin_(d.pin);
+  if (!v117AuthOk_(pin, d.ah)) return { ok: false, code: "auth", message: "暗証番号の確認ができませんでした。いったんログアウトして、もう一度ログインしてください" };
+  var now = v120Now_(), sh = oi120Sheet_(false), R = oi120Read_(sh);
+  var mine = R.list.filter(function (t) { return t.owner === pin && (V120.OPEN.indexOf(t.state) >= 0 || (t.doneAt && now - t.doneAt < 3 * 86400000)); });
+  var lg = crm118Open_(false).lg, deals = {};
+  if (mine.length) { try { var DL = oi120Deals_(now); deals = DL.by; } catch (eD) { deals = {}; } }
+  var logsBy = lg ? crm118ReadLogs_(lg, 15) : {};
+  var tasks = mine.map(function (t) {
+    var logs = (logsBy[t.dealId] || []).map(function (l) { return { at: l.at, by: l.by, kind: l.kind, text: l.text, stage: l.stage, next: l.next }; });
+    return oi120Client_(t, now, deals[t.dealId], logs);
+  }).sort(oi120Sort_);
+  return { ok: true, tasks: tasks, reacts: V120.REACT.map(function (r) { return { code: r.code, label: r.label, needDate: !!r.needDate, needMemo: !!r.needMemo, conn: !!r.conn, done: !!r.done }; }),
+    today: jstKey_(now), cfg: v120Cfg_() };
+}
+// 同期に付ける本人の要対応（シートだけを読む。軽く）
+function oi120ForPin_(pin, nowMs) {
+  var sh = oi120Sheet_(false);
+  var out = { n: 0, due: 0, items: [] };
+  if (!sh) return out;
+  var R = oi120Read_(sh), list = [];
+  R.list.forEach(function (t) {
+    if (t.owner !== pin || V120.OPEN.indexOf(t.state) < 0) return;
+    out.n++;
+    var x = oi120Client_(t, nowMs);
+    if (x.dueState === "overdue" || x.dueState === "today") { out.due++; list.push(x); }
+  });
+  out.items = list.sort(oi120Sort_).slice(0, 5).map(function (x) { return { id: x.id, company: x.company, project: x.project, person: x.person, phone: x.phone, text: String(x.text || "").slice(0, 300), next: x.next, due: x.due, window: x.window, attempts: x.attempts, conn: x.conn, lastReact: x.lastReact, dueState: x.dueState, state: x.state }; });
+  return out;
+}
+// 管理者：一覧・指示を出せる案件・人ごとの進み具合・きょうの電話
+function oi120Admin_(d) {
+  var now = v120Now_(), today = jstKey_(now), DL = oi120Deals_(now), sh = oi120Sheet_(false), R = oi120Read_(sh);
+  var lg = DL.S.O.lg, logsBy = lg ? crm118ReadLogs_(lg, 8) : {};
+  var openBy = {};
+  R.list.forEach(function (t) { if (V120.OPEN.indexOf(t.state) >= 0) openBy[t.dealId] = t.id; });
+  var tasks = R.list.filter(function (t) { return V120.OPEN.indexOf(t.state) >= 0 || (t.doneAt && now - t.doneAt < 30 * 86400000); })
+    .map(function (t) { return oi120Client_(t, now, DL.by[t.dealId], (logsBy[t.dealId] || []).map(function (l) { return { at: l.at, by: l.by, kind: l.kind, text: l.text }; })); }).sort(oi120Sort_);
+  var deals = Object.keys(DL.by).map(function (k) { return DL.by[k]; }).filter(function (x) { return x.due !== "closed"; }).map(function (x) {
+    return { id: x.id, project: x.project, company: x.company, person: x.person, phone: x.phone, stage: x.eff, ownerName: x.ownerName, owner: x.owner, next: x.next, lastLog: x.lastLog,
+      meetingDate: x.meetingDate, task: openBy[x.id] || "" };
+  }).sort(function (a, b) { var o = ["契約書の送付", "検討中", "時期待ち", "商談前"]; var x = o.indexOf(a.stage) - o.indexOf(b.stage); if (x) return x; return String(b.meetingDate || "").localeCompare(String(a.meetingDate || "")); });
+  // 人ごと
+  var board = {};
+  Object.keys(FULL_NAME_MAP).forEach(function (p) { board[p] = { pin: p, name: FULL_NAME_MAP[p], open: 0, due: 0, overdue: 0, esc: 0, callsToday: 0, connToday: 0, doneMonth: 0, got: 0 }; });
+  var ym = today.slice(0, 7);
+  R.list.forEach(function (t) {
+    var b = board[t.owner]; if (!b) return;
+    var x = oi120Client_(t, now);
+    if (V120.OPEN.indexOf(t.state) >= 0) { b.open++; if (x.dueState === "today") b.due++; if (x.dueState === "overdue") b.overdue++; if (t.state === "要相談") b.esc++; }
+    if (t.doneAt && jstKey_(t.doneAt).slice(0, 7) === ym && t.state === "完了") { b.doneMonth++; if (t.doneWhy === "回収") b.got++; }
+  });
+  // きょうの電話（おいでんの記録から）
+  var feed = [];
+  if (lg && lg.getLastRow() >= 2) {
+    var last = lg.getLastRow(), from = Math.max(2, last - 799), vals = lg.getRange(from, 1, last - from + 1, V118.LOG_HEAD.length).getValues();
+    for (var i = vals.length - 1; i >= 0 && feed.length < V120.LIMITS.feed; i--) {
+      var r = vals[i], tx = String(r[9] || "");
+      if (tx.indexOf(V120.MARK) !== 0) continue;
+      var at = isDate_(r[1]) ? r[1].getTime() : (Date.parse(r[1]) || 0);
+      if (now - at > 14 * 86400000) break;
+      var pin = rosterNormPin_(r[6]);
+      feed.push({ at: at, by: String(r[7] || ""), pin: pin, kind: String(r[8] || ""), company: String(r[5] || ""), project: String(r[4] || ""), text: tx.slice(V120.MARK.length, V120.MARK.length + 300), dealId: String(r[2] || "").replace(/^'/, "") });
+      if (jstKey_(at) === today && pin && board[pin] && String(r[8]) !== "割り当て") { board[pin].callsToday++; if (String(r[8]) === "電話") board[pin].connToday++; }
+    }
+  }
+  var roster = Object.keys(FULL_NAME_MAP).map(function (p) { return { pin: p, name: FULL_NAME_MAP[p] }; });
+  return { ok: true, tasks: tasks, deals: deals, board: Object.keys(board).map(function (k) { return board[k]; }), feed: feed, roster: roster,
+    reacts: V120.REACT.map(function (r) { return { code: r.code, label: r.label, needDate: !!r.needDate, needMemo: !!r.needMemo }; }), templates: V120.TEMPLATES, states: V120.STATES,
+    cfg: v120Cfg_(), today: today, now: now };
+}
+// 管理者：1件の履歴（すべて・時刻つき）
+function oi120Timeline_(d) {
+  var dealId = String(d.dealId || ""), now = v120Now_();
+  if (!dealId && d.id) { var R = oi120Read_(oi120Sheet_(false)), t = R.byId[String(d.id)]; if (t) dealId = t.dealId; }
+  if (!dealId) return { ok: false, message: "案件が見つかりません" };
+  var O = crm118Open_(false);
+  return { ok: true, dealId: dealId, logs: O.lg ? oi120Logs_(O.lg, dealId, 200) : [], now: now };
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// ⑶ 録音：録音なしで退勤・発信したときの知らせ（中身を詳しく）・自動送信の診断
+// ═══════════════════════════════════════════════════════════════════════
+function rec120Bypass_(d) {
+  var pin = rosterNormPin_(d.pin), nm = FULL_NAME_MAP[pin] || "";
+  if (!nm) return { ok: false, message: "名簿にない PIN です" };
+  var st = d.st && typeof d.st === "object" ? d.st : {};
+  var co = d.kind === "clockout";
+  var why = st.connected === false ? "録音フォルダがつながっていない" : (st.perm && st.perm !== "granted" ? "フォルダの許可が外れている（" + v117Esc_(st.perm, 20) + "）" : "");
+  var hasSt = !!(d.st && typeof d.st === "object" && d.st.pendingToday !== undefined);
+  var pendToday = Number(st.pendingToday) || 0, pendOld = Number(st.pendingOld) || 0, pendAll = Number(d.pending) || (pendToday + pendOld);
+  var kind = co ? (hasSt ? (pendToday ? "退勤（きょうの録音で、送れていないものが " + pendToday + "件）" : "退勤（" + (why || (pendAll ? "前の日の録音が残っている" : "録音の自動保存が止まっている")) + "）")
+      : (pendAll ? "退勤（送れていない録音あり）" : "退勤（" + (why || "録音の自動保存が止まっている") + "）"))
+    : "発信（" + (why || "録音の保存がつながっていない") + "）";
+  var reason = v117Esc_(d.reason, 300).replace(/\n/g, " ") || "（理由なし）";
+  try { logAudit("録音なしで" + (co ? "退勤" : "発信"), nm, kind, reason + (pendAll ? "／送れていない録音 " + pendAll + "件" : "")); } catch (e) {}
+  var today = jstKey_(v117NowMs_());
+  var L = ["アポインター：" + nm + "（" + pin + "）", "内容：" + kind, "理由（本人が書いたもの）：" + reason];
+  if (why) L.push("状態：" + why);
+  if (co && pendAll) L.push("送れていない録音：" + pendAll + "件" + (hasSt && pendToday + pendOld === pendAll ? "（きょう " + pendToday + "件・前の日 " + pendOld + "件。前の日の分は、次にアプリを開いたときに続けて送ります）" : ""));
+  if (st.sentToday !== undefined) L.push("きょう送れた録音：" + (Number(st.sentToday) || 0) + "件");
+  var dev = v117Esc_(d.device, 80), chv = st.chrome ? v117Esc_(st.chrome, 12) : "";
+  L.push("端末：" + dev + (chv && dev.indexOf("Chrome " + chv) < 0 ? "（Chrome " + chv + "）" : ""));   // 機種名に版が入っているときは重ねない
+  if (st.diag) L.push("診断：" + v117Esc_(st.diag, 300));
+  if (st.lastError) L.push("最後のエラー：" + v117Esc_(st.lastError, 200));
+  L.push("", "直し方：本人のスマホでアプリのホームの「🎙 通話録音の自動保存」を開き、表示に沿って「つなぎ直す」か「📤 録音を選んで送る」を押してください。",
+    "管理者の画面の「🎙 録音の自動保存の点検（v120）」で、人ごとの状態と診断を見られます。");
+  try {
+    notifyDispatch_("録音の保存", [DAILY_REPORT_TO], "【録音】" + nm + "：録音の自動保存をせずに" + (co ? "退勤" : "発信"), L.join("\n"),
+      nm + " / " + today, "RECBP-" + pin + "-" + today + "-" + (co ? "co" : "dial"));
+  } catch (e2) {}
+  return { ok: true };
+}
+var REC120_DIAG_COL = "診断（v120）";
+function rec120Report_(d) {
+  var r = recAutoReport_(d);
+  var s = d.state || {}, pin = rosterNormPin_(d.pin);
+  if (!r || !r.ok || !FULL_NAME_MAP[pin]) return r;
+  var diag = [];
+  if (s.files !== undefined && s.files !== null) diag.push("フォルダの録音 " + Number(s.files) + "件");
+  if (s.scanMs) diag.push("確かめるのに " + Math.round(Number(s.scanMs) / 1000) + "秒");
+  if (s.pendingToday !== undefined) diag.push("きょうの未送信 " + Number(s.pendingToday) + "件");
+  if (s.pendingOld) diag.push("前の日の未送信 " + Number(s.pendingOld) + "件");
+  if (s.manualToday) diag.push("選んで送った " + Number(s.manualToday) + "件");
+  if (s.chrome && String(s.device || "").indexOf("Chrome " + String(s.chrome).slice(0, 12)) < 0) diag.push("Chrome " + String(s.chrome).slice(0, 12));
+  if (s.diag) diag.push(String(s.diag).slice(0, 300));
+  if (!diag.length) return r;
+  try {
+    var sh = SpreadsheetApp.openById(SHEET_ID).getSheetByName(REC_AUTO_SHEET);
+    if (sh) {
+      var cols = ensureCols_(sh, REC_AUTO_HEADER.concat([REC120_DIAG_COL])), ci = cols[REC120_DIAG_COL];
+      var v = sh.getRange(1, 1, sh.getLastRow(), 1).getValues();
+      for (var i = 1; i < v.length; i++) if (rosterNormPin_(v[i][0]) === pin) { sh.getRange(i + 1, ci).setValue(v111Txt_(diag.join("・"))); break; }   // ensureCols_ は 1 から数える
+    }
+  } catch (e) {}
+  return r;
+}
+function rec120Status_() {
+  var res = recAutoStatus_();
+  try {
+    var sh = SpreadsheetApp.openById(SHEET_ID).getSheetByName(REC_AUTO_SHEET);
+    if (sh && sh.getLastRow() > 1) {
+      var w = sh.getLastColumn(), vals = sh.getRange(1, 1, sh.getLastRow(), w).getValues(), ci = vals[0].map(function (x) { return String(x).trim(); }).indexOf(REC120_DIAG_COL), by = {};
+      if (ci >= 0) vals.slice(1).forEach(function (r) { var p = rosterNormPin_(r[0]); if (p) by[p] = String(r[ci] || ""); });
+      (res.members || []).forEach(function (m) { m.diag = by[m.pin] || ""; });
+    }
+  } catch (e) {}
+  return res;
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// 同期・要求の入口・自己点検
+// ═══════════════════════════════════════════════════════════════════════
+function v120FetchExtras_(pin) {
+  var out = { v: 120 };
+  try { out.oi = oi120ForPin_(rosterNormPin_(pin), v120Now_()); } catch (e) { out.oi = null; out.oiError = String(e); }
+  return out;
+}
+function v120Handle_(d) {
+  var t = String((d && d.type) || "");
+  function J(o) { return jsonOut_(o); }
+  try {
+    switch (t) {
+      case "oi_me": return J({ status: "ok", handled: true, result: oi120Me_(d) });
+      case "oi_log": {
+        if (ADM_REQ_OK_ && d.admin) return J({ status: "ok", handled: true, result: oi120Log_(d, { admin: true }) });
+        var pin = rosterNormPin_(d.pin);
+        if (!v117AuthOk_(pin, d.ah)) return J({ status: "ok", handled: true, result: { ok: false, code: "auth", message: "暗証番号の確認ができませんでした。いったんログアウトして、もう一度ログインしてください" } });
+        return J({ status: "ok", handled: true, result: oi120Log_(d, { pin: pin }) });
+      }
+      case "oi_admin": {
+        if (d.action === "create") return J({ status: "ok", handled: true, result: oi120Create_(d) });
+        if (d.action === "set") return J({ status: "ok", handled: true, result: oi120Set_(d) });
+        if (d.action === "timeline") return J({ status: "ok", handled: true, result: oi120Timeline_(d) });
+        if (d.action === "cfg") return J({ status: "ok", handled: true, result: v120CfgSet_(d.values || {}) });
+        return J({ status: "ok", handled: true, result: oi120Admin_(d) });
+      }
+      case "rec_bypass": return J({ status: "ok", handled: true, result: rec120Bypass_(d) });
+      case "rec_auto_report": return J({ status: "ok", handled: true, result: rec120Report_(d) });
+      case "rec_status_v120": return J({ status: "ok", handled: true, result: rec120Status_() });
+      default: return null;
+    }
+  } catch (e) {
+    return J({ status: "error", handled: true, type: t, message: String(e && e.message || e) });
+  }
+}
+function v120SelfTest() {
+  var fails = [], n = 0;
+  function ok(name, cond) { n++; if (!cond) { fails.push(name); Logger.log("  NG " + name); } }
+  ok("版は v120 以降", Number(String(GAS_VERSION).replace(/\D/g, "")) >= 120);
+  ok("列：数字・文字・全角・「列」つきを読む", ext120ColNum_("8") === 8 && ext120ColNum_("８") === 8 && ext120ColNum_("H") === 8 && ext120ColNum_("ｈ") === 8 && ext120ColNum_("Ｈ列") === 8 &&
+    ext120ColNum_("8列目") === 8 && ext120ColNum_(" AE ") === 31 && ext120ColNum_(31) === 31 && ext120ColNum_("AH") === 34);
+  ok("列：読めない値は 0", ext120ColNum_("会社") === 0 && ext120ColNum_("8.5") === 0 && ext120ColNum_("ABCD") === 0 && ext120ColNum_("0") === 0 && ext120ColNum_("") === 0);
+  ok("列：番号を文字に（1→A・31→AE・702→ZZ）", ext120Letter_(1) === "A" && ext120Letter_(31) === "AE" && ext120Letter_(702) === "ZZ" && ext120Letter_(703) === "AAA");
+  ok("列の確認：読めない値・重なり・会社名なしは保存しない", (function () {
+    var a = 0;
+    try { ext120Validate_({ colCompany: "8", colName: "会社" }); } catch (e) { a += /「名前（書き込み先）」の「会社」/.test(String(e)) ? 1 : 0; }
+    try { ext120Validate_({ colCompany: "8", colPhone: "11", colResult: "11" }); } catch (e2) { a += /同じ K列（11）/.test(String(e2)) ? 1 : 0; }
+    try { ext120Validate_({ colCompany: "8", colDate: "32", colTime: "AF" }); } catch (e3) { a += /同じ AF列（32）/.test(String(e3)) ? 1 : 0; }
+    try { ext120Validate_({ colPhone: "11" }); } catch (e4) { a += /会社名の列は必須/.test(String(e4)) ? 1 : 0; }
+    var c = { colCompany: "８", colPhone: "11", colPerson: "16", colAddress: "20", colName: "31", colStep: "F", colDate: "32", colTime: "33", colResult: "34", colMemo: "" };
+    var num = ext120Validate_(c);
+    return a === 4 && num.colCompany === 8 && num.colStep === 6 && num.colResult === 34 && c.colCompany === "H" && c.colName === "AE" && c.colStep === "F" && c.colMemo === "";
+  })());
+  ok("時間帯の読み取り", oi120Window_("10:00-17:00") === "10:00-17:00" && oi120Window_("１０時〜１７時".replace(/時/g, "")) === "10:00-17:00" && oi120Window_("9-12") === "09:00-12:00" && oi120Window_("25-26") === "");
+  ok("営業日の足し算（土日を飛ばす）", oi120AddBiz_("2026-12-04", 1) === "2026-12-07" && oi120AddBiz_("2026-12-05", 0) === "2026-12-07" && oi120AddBiz_("2026-12-01", 3) === "2026-12-04");
+  ok("反応の決まり（完了・要相談・返送予定日）", oi120React_("got").done === "回収" && !!oi120React_("bad").esc && oi120React_("plan").needDate === true && oi120React_("zzz") === null);
+  ok("管理者だけが使える要求に、おいでんの管理が入っている", !!ADMIN_ONLY_TYPES["oi_admin"] && !!ADMIN_ONLY_TYPES["rec_status_v120"]);
+  ok("アポインターの要求（おいでん・記録）は管理者専用に入っていない", !ADMIN_ONLY_TYPES["oi_me"] && !ADMIN_ONLY_TYPES["oi_log"]);
+  Logger.log("v120 自己点検: " + (n - fails.length) + " / " + n);
+  return { pass: n - fails.length, total: n, failed: fails };
+}
+function v120Summary_() {
+  var out = { cfg: v120Cfg_(), open: 0, esc: 0 };
+  try { oi120Read_(oi120Sheet_(false)).list.forEach(function (t) { if (V120.OPEN.indexOf(t.state) >= 0) { out.open++; if (t.state === "要相談") out.esc++; } }); } catch (e) {}
   return out;
 }

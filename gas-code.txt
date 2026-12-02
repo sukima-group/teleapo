@@ -1,5 +1,8 @@
 // ==========================================
 // 川嶋メソッド テレアポ管理 — GAS完全版 v120
+// v121: ⑴ 録音の自動保存の点検：送れた割合（きょうの録音÷架電）・アプリの版・発信のしかた・許可・退勤・未送信（きょう／前の日）。直し方を本人のアプリへ知らせる
+//       ⑵ 報酬：時給の時間をコール数で数える（例：15コール＝1時間）・介護のアポの単価・きょうの分・次の1件。初期値は公開版では伏せる（PAY121_SEED）
+//       ⑶ 架電の流れ（コールセンター式）：接続率・アポ率・1時間のコール数・通話の長さ・終話ステップ・時間帯ごとの接続率（管理者）
 // v120: ⑴ 架電リストの列の設定：全角（８・Ｈ）や「8列」も読む。読めない値・会社名や電話番号の列と重なる書き込み先は、理由を返して保存しない
 //       ⑵ 契約書回収のおいでん（oi_admin・oi_me・oi_log）：管理者がアポインターごとに、かける先と話すこと・期限を指示。
 //          反応（不在・届いていない・返送予定・回収 など）から、回数・次の電話・要相談を自動で決め、成果報酬の履歴に「いつ・だれが・どんな反応」を残す
@@ -266,7 +269,7 @@ var CONFIG = {
 var SHEET_ID = CONFIG.SHEET_ID;
 var ADMIN_SHEET_ID = CONFIG.ADMIN_SHEET_ID;
 // v95: この GAS がどの版で、どの機能に対応しているか
-var GAS_VERSION = "v120";
+var GAS_VERSION = "v121";
 var GAS_FEATURES = ["ping","ext_bulk_configure","ext_config_audit","ext_spread_setup",
   "ext_run_everyone","rec_upload_session","rec_collect","kanri_wb_install","nightly_run",
   "ext_prepare","pl_dashboard","pl_ledger","pl_projects","pl_bank","pl_quality","pl_bank_drive","jp_holidays",   // v105-107: 収支・損益・銀行明細
@@ -282,7 +285,8 @@ var GAS_FEATURES = ["ping","ext_bulk_configure","ext_config_audit","ext_spread_s
   "apo_v117", "oiden_v117", "brief_v117", "pay_v117", "rec_v117", "recall_v117",   // v117
   "import_v118", "crm_v118", "proj_v118", "mail_v118",   // v118
   "audio_v119", "trouble_v119", "handoff_v119",   // v119
-  "extcol_v120", "oiden_v120", "rec_v120"];   // v120
+  "extcol_v120", "oiden_v120", "rec_v120",   // v120
+  "rec_v121", "pay_v121", "ops_v121"];   // v121
 // 名簿（稼働中）→ PIN・氏名・姓・メール。起動時に「アポインター名簿」シートの内容で置き換わる（rosterApply_）
 var PIN_MAP = {}, FULL_NAME_MAP = {}, STAFF_EMAILS = {};
 (function () {
@@ -553,6 +557,9 @@ function doPostRoute_(d) {
     // v116: 再架電の約束（callback・cb_done・cb_admin。架電の結果が届いたら前の予定を完了に）
     // v118: 実際のアポの取り込み・成果報酬の案件（契約書の回収まで）・案件の設定・アポ報告メール
     // v120: 契約書回収のおいでん・録音の知らせ（詳しく）・自動送信の診断
+    // v121: 録音の点検（版・発信のしかた・未送信）・報酬（コール数で時間・介護の単価・きょうの分）
+    var v121Res = v121Handle_(d);
+    if (v121Res) return v121Res;
     var v120Res = v120Handle_(d);
     if (v120Res) return v120Res;
     var v118Res = v118Handle_(d);
@@ -8585,13 +8592,17 @@ function plMatchProject_(raw, projects) {
 // アポ1件 → 売上の扱い
 function plClassifyAppo_(a, projects, settings) {
   var unit = plNum_(settings.unitPrice) || 36000;
-  var p = plMatchProject_(a.project, projects);
+  var p = plMatchProject_(a.project, projects), out;
   if (p) {
-    if (!p.revenue) return { pid: p.id, pname: p.name, counted: false, revenue: 0, registered: true };
-    return { pid: p.id, pname: p.name, counted: true, revenue: p.price > 0 ? p.price : unit, registered: true };
+    if (!p.revenue) out = { pid: p.id, pname: p.name, counted: false, revenue: 0, registered: true };
+    else out = { pid: p.id, pname: p.name, counted: true, revenue: p.price > 0 ? p.price : unit, registered: true };
+  } else {
+    var label = String(a.project || "").trim() || "(案件名なし)";
+    out = { pid: "", pname: label, counted: true, revenue: unit, registered: false };
   }
-  var label = String(a.project || "").trim() || "(案件名なし)";
-  return { pid: "", pname: label, counted: true, revenue: unit, registered: false };
+  // v121: 介護のアポか（管理者の指定 → 案件の設定 → 法人名 → 案件名 → リスト名）
+  try { var cr = pay121Care_(a, p); out.care = cr.care; out.careWhy = cr.why; } catch (eCr) { out.care = false; out.careWhy = ""; }
+  return out;
 }
 
 // ─────────────────────────────────────────────
@@ -8622,14 +8633,23 @@ function plNormCalls_(vals) {
 function plNormAppos_(vals) {
   var out = [];
   if (!vals || !vals.length) return out;
-  var head = vals[0] || [], cancelCol = -1;
-  for (var c = 0; c < head.length; c++) { if (/取消|キャンセル/.test(String(head[c] || ""))) { cancelCol = c; break; } }
+  var head = vals[0] || [], cancelCol = -1, lidCol = -1, pcCol = -1, idCol = -1, pinCol = -1;
+  for (var c = 0; c < head.length; c++) {
+    var hh = String(head[c] || "").trim();
+    if (cancelCol < 0 && /取消|キャンセル/.test(hh)) cancelCol = c;
+    if (hh === "リストID") lidCol = c;           // v121: リスト名で介護かどうかを見る
+    if (hh === V121.APO_PAY_COL) pcCol = c;      // v121: 管理者が決めた報酬の区分（介護／その他）
+    if (hh === "アポID") idCol = c;
+    if (hh === "PIN") pinCol = c;
+  }
   for (var i = 1; i < vals.length; i++) {
     var r = vals[i], d = plDateKey_(r[0]), rep = plPersonKey_(r[1]);
     if (!d) continue;
     var cx = cancelCol >= 0 ? String(r[cancelCol] || "").trim() : "";
     out.push({ row: i + 1, d: d, reporter: rep, project: String(r[2] || "").trim(), company: String(r[5] || "").trim(),
-      cancelled: !!cx && !/^(no|いいえ|なし|false|0)$/i.test(cx), cancelNote: cx });
+      cancelled: !!cx && !/^(no|いいえ|なし|false|0)$/i.test(cx), cancelNote: cx,
+      lid: lidCol >= 0 ? String(r[lidCol] || "").trim() : "", payCls: pcCol >= 0 ? String(r[pcCol] || "").trim() : "",
+      apoId: idCol >= 0 ? String(r[idCol] || "").trim() : "", pin: pinCol >= 0 ? rosterNormPin_(r[pinCol]) : "" });
   }
   return out;
 }
@@ -8725,7 +8745,8 @@ function plSessions_(ctx) {
     var s = slots[k], ym = s.d.slice(0, 7);
     var pay = s.pin ? plPayFor_(ctx.pays, s.pin, ym) : { monthly: 0, hourly: 0, perAppo: 0, plannedDays: 0, missing: true };
     var hours, src;
-    if (s.attMin !== null && s.attMin > 0) { hours = s.attMin / 60; src = "打刻"; }
+    if (pay.basis === "コール数" && pay.cph > 0) { hours = s.calls / pay.cph; src = "コール数"; }   // v121: コール数で時間を数える（例：15コール＝1時間）
+    else if (s.attMin !== null && s.attMin > 0) { hours = s.attMin / 60; src = "打刻"; }
     else if (s.tmin !== null && s.tmax !== null && s.tmax > s.tmin) { hours = (s.tmax - s.tmin) / 60; src = "推定"; }
     else { hours = 0; src = "なし"; }
     hours = Math.round(hours * 100) / 100;
@@ -8738,8 +8759,15 @@ function plSessions_(ctx) {
     var commissionAppos = payExcluded ? apposAll : revAppos;
     var info = ctx.shiftIdx ? ctx.shiftIdx[s.pin + "|" + ym] : null;
     var planned = plPlannedDays_(pay, info, ym);
-    var costHourly = Math.round((pay.hourly || 0) * hours);
-    var costCommission = (pay.perAppo || 0) * commissionAppos;
+    var costHourly = Math.round((pay.hourly || 0) * (src === "コール数" ? s.calls / pay.cph : hours));   // v121: コール数のときは、丸める前の時間で（1コール＝時給÷コール数）
+    // v121: 介護のアポの単価（介護とそれ以外で、アポ1件の金額を分ける）。介護の単価が空なら、ふつうの単価
+    var careAppos = 0, costCommission = 0;
+    s.appos.forEach(function (a) {
+      if (!payExcluded && !(a.cls && a.cls.counted)) return;
+      var care = !!(a.cls && a.cls.care);
+      if (care) careAppos++;
+      costCommission += (care && pay.perAppoCare > 0) ? pay.perAppoCare : (pay.perAppo || 0);
+    });
     var costFixed = pay.monthly > 0 ? Math.round(pay.monthly / planned) : 0;
     var cost = costHourly + costCommission + costFixed;
     var margin = unit - (pay.perAppo || 0);
@@ -8752,7 +8780,7 @@ function plSessions_(ctx) {
     if (unreg.length) flags.push("未登録の案件名: " + unreg.join("・"));
     out.push({
       d: s.d, pin: s.pin, name: s.name, hours: hours, hoursSrc: src, calls: s.calls, connects: s.connects,
-      callAppos: s.callAppos, appos: apposAll, revAppos: revAppos, nonRevAppos: nonRev, cancelled: s.cancelled,
+      callAppos: s.callAppos, appos: apposAll, revAppos: revAppos, nonRevAppos: nonRev, cancelled: s.cancelled, careAppos: careAppos,
       revenue: revenue, costHourly: costHourly, costCommission: costCommission, costFixed: costFixed, cost: cost,
       profit: revenue - cost, roi: cost > 0 ? Math.round(revenue / cost * 1000) / 10 : null,
       bepAppos: margin > 0 ? Math.round(((costHourly + costFixed) / margin) * 10) / 10 : null,
@@ -8796,12 +8824,12 @@ function plMemberMonth_(member, sessions, ym, asOf, ctx) {
   var info = ctx.shiftIdx ? ctx.shiftIdx[member.pin + "|" + ym] : null;
   var planned = plPlannedDays_(pay, info, ym);
   var mine = sessions.filter(function (s) { return s.pin === member.pin && s.d.slice(0, 7) === ym; });
-  var t = { days: 0, hours: 0, calls: 0, connects: 0, callAppos: 0, appos: 0, revAppos: 0, nonRevAppos: 0, revenue: 0,
+  var t = { days: 0, hours: 0, calls: 0, connects: 0, callAppos: 0, appos: 0, revAppos: 0, nonRevAppos: 0, revenue: 0, careAppos: 0,
     costHourly: 0, costCommission: 0, costFixedAlloc: 0 };
   var flags = {};
   mine.forEach(function (s) {
     t.days++; t.hours += s.hours; t.calls += s.calls; t.connects += s.connects; t.callAppos += s.callAppos;
-    t.appos += s.appos; t.revAppos += s.revAppos; t.nonRevAppos += s.nonRevAppos; t.revenue += s.revenue;
+    t.appos += s.appos; t.revAppos += s.revAppos; t.nonRevAppos += s.nonRevAppos; t.revenue += s.revenue; t.careAppos += s.careAppos || 0;
     t.costHourly += s.costHourly; t.costCommission += s.costCommission; t.costFixedAlloc += s.costFixed;
     s.flags.forEach(function (f) { flags[f.replace(/\d+件/g, "◯件")] = true; });
   });
@@ -8815,7 +8843,7 @@ function plMemberMonth_(member, sessions, ym, asOf, ctx) {
   // 時給の見込み：シフトがあれば「残りのシフト時間」、なければペースで延長
   var fHourly = t.costHourly;
   if (!prog.done) {
-    if (info && info.min > 0 && pay.hourly > 0) {
+    if (info && info.min > 0 && pay.hourly > 0 && pay.basis !== "コール数") {   // v121: コール数で数える人は、ペースで延ばす
       var remainMin = 0;
       Object.keys(info.byDay).forEach(function (d) { if (d > asOf) remainMin += info.byDay[d]; });
       fHourly = t.costHourly + Math.round(pay.hourly * remainMin / 60);
@@ -8853,9 +8881,9 @@ function plMemberMonth_(member, sessions, ym, asOf, ctx) {
   return {
     pin: member.pin, name: member.name, ym: ym,
     pay: { monthly: pay.monthly || 0, hourly: pay.hourly || 0, perAppo: pay.perAppo || 0, from: pay.from || "", missing: !!pay.missing,
-      plannedDays: pay.plannedDays || 0 },
+      plannedDays: pay.plannedDays || 0, basis: pay.basis || "", cph: pay.cph || 0, perAppoCare: pay.perAppoCare || 0 },
     plannedDays: planned, days: t.days, hours: t.hours, calls: t.calls, connects: t.connects, callAppos: t.callAppos,
-    appos: t.appos, revAppos: t.revAppos, nonRevAppos: t.nonRevAppos, revenue: t.revenue,
+    appos: t.appos, revAppos: t.revAppos, nonRevAppos: t.nonRevAppos, revenue: t.revenue, careAppos: t.careAppos,
     costHourly: t.costHourly, costCommission: t.costCommission, costFixed: costFixed, fixedIdle: fixedIdle, cost: cost,
     profit: t.revenue - cost, roi: roi, roiTarget: roiTarget,
     cpa: t.appos > 0 ? Math.round(cost / t.appos) : null,
@@ -9204,26 +9232,32 @@ function plReadSettings_(ss) {
   return o;
 }
 function plReadPays_(ss) {
-  var out = [];
-  plSheetVals_(ss, PL_SHEET.pay).forEach(function (r, i) {
+  var out = [], vals = plSheetVals_(ss, PL_SHEET.pay);
+  // v121: 右の列（時間の数え方・1時間とみなすコール数・介護のアポ1件）を見出しで読む
+  var hdr = (vals[0] || []).map(function (h) { return String(h || "").trim(); });
+  var cB = hdr.indexOf(V121_PAY_COLS[0]), cC = hdr.indexOf(V121_PAY_COLS[1]), cK = hdr.indexOf(V121_PAY_COLS[2]);
+  vals.forEach(function (r, i) {
     if (!i) return;
     var pin = rosterNormPin_(r[0]); if (!pin) return;
     if (!pinOwnerOk_(pin, r[1])) return;   // v108: 同じPINの別人（以前の在籍者）の報酬は使わない
     out.push({ pin: pin, name: String(r[1] || ""), from: plMonthKey_(r[2]), monthly: plNum_(r[3]), hourly: plNum_(r[4]),
-      perAppo: plNum_(r[5]), plannedDays: plNum_(r[6]), note: String(r[7] || ""), row: i + 1 });
+      perAppo: plNum_(r[5]), plannedDays: plNum_(r[6]), note: String(r[7] || ""), row: i + 1,
+      basis: cB >= 0 ? pay121Basis_(r[cB]) : "", cph: cC >= 0 ? plNum_(r[cC]) : 0, perAppoCare: cK >= 0 ? plNum_(r[cK]) : 0 });
   });
   return out;
 }
 function plReadProjects_(ss) {
-  var out = [];
-  plSheetVals_(ss, PL_SHEET.project).forEach(function (r, i) {
+  var out = [], vals = plSheetVals_(ss, PL_SHEET.project);
+  var pcI = (vals[0] || []).map(function (h) { return String(h || "").trim(); }).indexOf(V121.PROJ_PAY_COL);   // v121: 報酬の区分（介護／その他）
+  vals.forEach(function (r, i) {
     if (!i) return;
     var name = String(r[1] || "").trim(); if (!name) return;
     var rv = String(r[3] == null ? "" : r[3]).trim();
     out.push({ id: String(r[0] || "").trim() || ("P-" + (i + 1)), name: name, aliases: String(r[2] || ""),
       revenue: !/^(しない|いいえ|no|false|0|×|対象外)$/i.test(rv), price: plNum_(r[4]), required: Math.round(plNum_(r[5])),
       scope: /毎月|月/.test(String(r[6] || "")) ? "毎月" : "総数", start: plDateKey_(r[7]), end: plDateKey_(r[8]),
-      status: String(r[9] || "進行中").trim() || "進行中", note: String(r[10] || ""), row: i + 1 });
+      status: String(r[9] || "進行中").trim() || "進行中", note: String(r[10] || ""), row: i + 1,
+      payCls: pcI >= 0 ? String(r[pcI] || "").trim() : "" });
   });
   return plPrepareProjects_(out);
 }
@@ -11364,7 +11398,9 @@ var ADMIN_ONLY_TYPES = (function () {
    // v119
    "trouble_admin v119_cfg " +
    // v120
-   "oi_admin rec_status_v120 ").split(" ").forEach(function (t) { if (t) o[t] = true; });
+   "oi_admin rec_status_v120 " +
+   // v121
+   "rec_status_v121 rec121_notify ops121_board ").split(" ").forEach(function (t) { if (t) o[t] = true; });
   return o;
 })();
 
@@ -16774,6 +16810,9 @@ function v112SetupCheck() {
   var t120 = v120SelfTest();
   Logger.log("㉑ v120 の自己点検（列の設定・契約書回収のおいでん・録音）: " + (t120.pass === t120.total ? "すべて合格" : "不合格 " + t120.failed.join("・")));
   try { var s120 = v120Summary_(); Logger.log("㉒ 契約書回収のおいでん：対応中 " + s120.open + "件（要相談 " + s120.esc + "件）・つながらないときに管理者へ回す回数 " + s120.cfg.maxAttempts + "回・電話する時間帯 " + s120.cfg.window); } catch (eS20) {}
+  var t121 = v121SelfTest();
+  Logger.log("㉓ v121 の自己点検（録音の点検・報酬）: " + (t121.pass === t121.total ? "すべて合格" : "不合格 " + t121.failed.join("・")));
+  try { var s121 = pay121Seed_(false); Logger.log("㉔ 報酬の初期値（v121 のご依頼）：" + (s121.none ? "なし（公開版）" : (s121.skipped ? "入れてある" : (s121.rows || []).join("／")))); } catch (eS21) { Logger.log("㉔ 報酬の初期値：" + eS21); }
 }
 
 
@@ -20576,4 +20615,577 @@ function v120Summary_() {
   var out = { cfg: v120Cfg_(), open: 0, esc: 0 };
   try { oi120Read_(oi120Sheet_(false)).list.forEach(function (t) { if (V120.OPEN.indexOf(t.state) >= 0) { out.open++; if (t.state === "要相談") out.esc++; } }); } catch (e) {}
   return out;
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// v121（2026-12-02）
+//   ⑴ 録音の自動保存の点検：きょう架電した人ごとに「送れた割合（きょうの録音÷架電）」・アプリの版・発信のしかた・
+//      許可・退勤・きょう／前の日の未送信。状態に合わせた直し方を、管理者から本人のアプリへ知らせる（rec121_notify）
+//   ⑵ 報酬：時給の「時間」をコール数で数える（例：15コール＝1時間）・介護のアポの単価（介護とそれ以外で、アポ1件の金額を分ける）・
+//      きょうの分・次の1件でいくら増えるか。介護かどうかは「管理者の指定 → 案件の設定 → 法人名 → 案件名 → リスト名」の順に決める
+//      初期値（v121 のご依頼の報酬）は、公開している gas-code.txt では伏せる（PAY121_SEED）
+//   ⑶ 架電の流れ（コールセンター式の指標）：きょうの人ごとの接続率・アポ率・1時間のコール数・通話の長さ・終話ステップ、
+//      時間帯ごとの接続率（直近14日）。管理者だけ（ops121_board）
+// ═══════════════════════════════════════════════════════════════════════
+var V121 = {
+  REC_COLS: ["アプリの版", "発信のしかた", "きょうの未送信", "前の日の未送信", "通信", "退勤"],
+  PAY_COLS: ["時間の数え方（勤怠／コール数）", "1時間とみなすコール数", "介護のアポ1件（円）"],
+  APO_PAY_COL: "報酬の区分",
+  PROJ_PAY_COL: "報酬の区分",
+  CARE_RE: /介護|福祉|老人|高齢者|デイサービス|デイケア|特養|老健|グループホーム|ヘルパー|サ高住|有料老人|訪問看護|ケアセンター|ケアハウス|ケアホーム|ケアサービス|ケアプラン|障がい者|障害者|療養型/,
+  NOT_CARE_RE: /保育|幼稚園|こども園|児童|学童/,
+  STALE_MS: 30 * 60000,
+  MIN_VER: 121,
+  STATES: ["送れている", "送っている", "退勤（送り終わり）", "Zoom Phone", "パソコン発信", "許可待ち", "アプリが古い", "止まっている", "退勤（未送信あり）", "未接続", "きょうは架電なし"],
+  // 管理者の一覧の並び（困っている人が先。きょう架電していない人は最後）
+  SORT: ["未接続", "退勤（未送信あり）", "止まっている", "アプリが古い", "許可待ち", "送っている", "送れている", "退勤（送り終わり）", "Zoom Phone", "パソコン発信", "きょうは架電なし"]
+};
+var V121_PAY_COLS = V121.PAY_COLS;   // 報酬設定を読むとき（plReadPays_）に使う
+// 非公開：公開している gas-code.txt では文字列のまま。Apps Script のエディタでは、v121 のご依頼の報酬の配列
+//   [{ name, from: "yyyy-MM", type, monthly, hourly, perAppo, perAppoCare, basis: "コール数"|"", cph }]
+var PAY121_SEED = "PAY121_SEED_HERE";
+
+function v121NowMs_() { return (typeof v117NowMs_ === "function") ? v117NowMs_() : new Date().getTime(); }
+function v121VerNum_(v) { var m = String(v || "").match(/v?(\d{2,4})/); return m ? Number(m[1]) : 0; }
+
+// ───────── ⑴ 録音の自動保存の点検 ─────────
+function rec121Report_(d) {
+  if (d && d.state && d.state.dialOnly) return rec121DialOnly_(d);
+  var r = rec120Report_(d);
+  var s = (d && d.state) || {}, pin = rosterNormPin_(d && d.pin);
+  if (!r || !r.ok || !FULL_NAME_MAP[pin] || s.ver === undefined) return r;
+  try {
+    var sh = SpreadsheetApp.openById(SHEET_ID).getSheetByName(REC_AUTO_SHEET);
+    if (!sh) return r;
+    var cols = ensureCols_(sh, REC_AUTO_HEADER.concat([REC120_DIAG_COL]).concat(V121.REC_COLS));   // 1 から数える
+    var v = sh.getRange(1, 1, sh.getLastRow(), 1).getValues(), row = 0;
+    for (var i = 1; i < v.length; i++) if (rosterNormPin_(v[i][0]) === pin) { row = i + 1; break; }
+    if (!row) return r;
+    var vals = [String(s.ver || "").slice(0, 12), v121Dial_(s.dial), Number(s.pendingToday) || 0, Number(s.pendingOld) || 0, String(s.net || "").slice(0, 20), s.clockedOut ? "退勤" : ""];
+    var c0 = cols[V121.REC_COLS[0]], seq = V121.REC_COLS.every(function (c, k) { return cols[c] === c0 + k; });
+    if (seq) sh.getRange(row, c0, 1, vals.length).setValues([vals]);
+    else V121.REC_COLS.forEach(function (c, k) { sh.getRange(row, cols[c]).setValue(vals[k]); });
+  } catch (e) {}
+  return r;
+}
+// Zoom Phone・パソコンで発信する端末からの報告（スマホの録音フォルダは使わない）：アプリの版・発信のしかただけを書く。
+//   同じ人のスマホが30分以内に「つないだ」で報告していれば、スマホの報告を優先する（書かない）
+function rec121DialOnly_(d) {
+  var pin = rosterNormPin_(d && d.pin), s = (d && d.state) || {};
+  if (!FULL_NAME_MAP[pin]) return { ok: false, message: "名簿にない担当者です" };
+  var sh = ensureSheet(SpreadsheetApp.openById(SHEET_ID), REC_AUTO_SHEET, REC_AUTO_HEADER);
+  var find = function () { var v = sh.getDataRange().getValues(); for (var i = 1; i < v.length; i++) if (rosterNormPin_(v[i][0]) === pin) return { row: i + 1, r: v[i] }; return null; };
+  var f = find();
+  if (!f) { recAutoReport_({ pin: pin, state: { connected: false, perm: "", mode: "copy", device: String(s.device || "") } }); f = find(); if (!f) return { ok: false }; }
+  else {
+    var upd = isDate_(f.r[10]) ? f.r[10].getTime() : 0;
+    if (f.r[2] === "つないだ" && upd && v121NowMs_() - upd < V121.STALE_MS) return { ok: true, skipped: "phone" };
+  }
+  var cols = ensureCols_(sh, REC_AUTO_HEADER.concat([REC120_DIAG_COL]).concat(V121.REC_COLS));
+  sh.getRange(f.row, cols[V121.REC_COLS[0]]).setValue(String(s.ver || "").slice(0, 12));
+  sh.getRange(f.row, cols[V121.REC_COLS[1]]).setValue(v121Dial_(s.dial));
+  return { ok: true };
+}
+function v121Dial_(x) { var s = String(x || ""); return s === "zoom" ? "Zoom Phone" : (s === "pc" ? "パソコン" : (s ? "電話アプリ" : "")); }
+// きょう取り込んだ録音を、録音の日付で分ける（ファイル名の日時。分からないものは、きょうの録音として数える）
+function rec121UploadedToday_() {
+  var out = {}, today = jstKey_(v121NowMs_()), seen = {};
+  var sh = SpreadsheetApp.openById(SHEET_ID).getSheetByName(REC_INBOX_SHEET);
+  if (!sh || sh.getLastRow() < 2) return out;
+  var last = sh.getLastRow(), n = Math.min(last - 1, 6000), v = sh.getRange(last - n + 1, 1, n, 8).getValues();
+  for (var i = v.length - 1; i >= 0; i--) {
+    var at = v[i][0], day = isDate_(at) ? jstKey_(at.getTime()) : normalizeYMD(at);
+    if (day && day < today) break;
+    if (day !== today) continue;
+    var p = rosterNormPin_(v[i][2]); if (!p) continue;
+    var k = String(v[i][7] || "");
+    if (k.indexOf(REC_ARCHIVED_PREFIX) === 0) k = k.slice(REC_ARCHIVED_PREFIX.length);
+    k = k.replace(/^\d+\|/, p + "|");
+    if (k && seen[k]) continue;
+    if (k) seen[k] = true;
+    var o = out[p] || (out[p] = { all: 0, rec: 0, old: 0 });
+    o.all++;
+    var ms = recParseStamp_(v[i][4], 0);
+    if (!ms || jstKey_(ms) === today) o.rec++; else o.old++;
+  }
+  return out;
+}
+// きょうの出勤・退勤（勤怠の最後の 400 行）
+function rec121Attendance_() {
+  var out = {}, sh = SpreadsheetApp.openById(SHEET_ID).getSheetByName("勤怠");
+  if (!sh || sh.getLastRow() < 2) return out;
+  var today = jstKey_(v121NowMs_()), last = sh.getLastRow(), n = Math.min(last - 1, 400), v = sh.getRange(last - n + 1, 1, n, 4).getValues();
+  var byName = {};
+  Object.keys(FULL_NAME_MAP).forEach(function (p) { byName[plPersonKey_(FULL_NAME_MAP[p])] = p; });
+  Object.keys(PIN_MAP || {}).forEach(function (p) { var k = plPersonKey_(PIN_MAP[p]); if (k && !byName[k] && FULL_NAME_MAP[p]) byName[k] = p; });
+  v.forEach(function (r) {
+    if (plDateKey_(r[1]) !== today) return;
+    var p = byName[plPersonKey_(r[0])]; if (!p) return;
+    var o = out[p] || (out[p] = { ci: false, co: false });
+    if (plMinutes_(r[2]) !== null) o.ci = true;
+    if (plMinutes_(r[3]) !== null) o.co = true;
+  });
+  return out;
+}
+function rec121State_(x) {
+  if (x.dial === "Zoom Phone") return x.callsToday ? "Zoom Phone" : "きょうは架電なし";
+  if (x.dial === "パソコン") return x.callsToday ? "パソコン発信" : "きょうは架電なし";
+  if (!x.callsToday && !x.reportToday) return "きょうは架電なし";
+  if (!x.connected) return x.callsToday ? "未接続" : "きょうは架電なし";
+  if (x.verNum < V121.MIN_VER) return "アプリが古い";
+  if (x.perm !== "granted") return "許可待ち";
+  var behind = x.callsToday > 0 && x.recToday < Math.ceil(x.callsToday * 0.5);
+  if (x.clockedOut) return (x.pendingToday > 0 || behind) ? "退勤（未送信あり）" : "退勤（送り終わり）";
+  if (x.callsToday && x.lastScanMs && x.now - x.lastScanMs > V121.STALE_MS) return "止まっている";
+  return (x.pendingToday > 0 || behind) ? "送っている" : "送れている";
+}
+var REC121_FIX = {
+  "許可待ち": "アプリを開いて、画面のどこかを1回タップすると、録音フォルダの許可の確認が出ます。「許可」を押してください（1回だけ）。出ないときは、ホームの上の「🔓 許可」の帯を押してください。",
+  "アプリが古い": "アプリをいったん閉じて、開き直してください。新しい版（録音の許可が1回で済む版）になります。",
+  "未接続": "ホームの「🎙 はじめの設定」で、録音のフォルダ（Recordings › Call）をつないでください。",
+  "止まっている": "アプリを開いたままにすると、たまっている録音を送ります。急ぐときは、ホームの「📤 録音を選んで送る」で、きょうの録音を選んでください。",
+  "退勤（未送信あり）": "あすアプリを開くと、続けて送ります。急ぐときは、ホームの「📤 録音を選んで送る」で、きょうの録音を選んでください。",
+  "送っている": "そのままで大丈夫です（アプリを開いているあいだに送ります）。"
+};
+function rec121Status_() {
+  var base = rec120Status_(), now = v121NowMs_(), today = jstKey_(now);
+  var ext = {}, up = {}, att = {};
+  try {
+    var sh = SpreadsheetApp.openById(SHEET_ID).getSheetByName(REC_AUTO_SHEET);
+    if (sh && sh.getLastRow() > 1) {
+      var w = sh.getLastColumn(), vals = sh.getRange(1, 1, sh.getLastRow(), w).getValues(), hdr = vals[0].map(function (x) { return String(x).trim(); });
+      var ci = V121.REC_COLS.map(function (c) { return hdr.indexOf(c); });
+      vals.slice(1).forEach(function (r) {
+        var p = rosterNormPin_(r[0]); if (!p) return;
+        ext[p] = { ver: ci[0] >= 0 ? String(r[ci[0]] || "") : "", dial: ci[1] >= 0 ? String(r[ci[1]] || "") : "", pendingToday: ci[2] >= 0 ? Number(r[ci[2]]) || 0 : 0,
+          pendingOld: ci[3] >= 0 ? Number(r[ci[3]]) || 0 : 0, net: ci[4] >= 0 ? String(r[ci[4]] || "") : "", reportMs: isDate_(r[10]) ? r[10].getTime() : 0 };
+      });
+    }
+  } catch (e) {}
+  try { up = rec121UploadedToday_(); } catch (e2) {}
+  try { att = rec121Attendance_(); } catch (e3) {}
+  var counts = {}, active = 0;
+  (base.members || []).forEach(function (m) {
+    var x = ext[m.pin] || {}, u = up[m.pin] || { all: 0, rec: 0, old: 0 }, a = att[m.pin] || { ci: false, co: false };
+    m.ver = x.ver || ""; m.verNum = v121VerNum_(x.ver); m.dial = x.dial || ""; m.net = x.net || "";
+    m.pendingToday = x.pendingToday || 0; m.pendingOld = x.pendingOld || 0;
+    m.recToday = u.rec; m.oldToday = u.old; m.uploadedAll = u.all;
+    m.clockedIn = a.ci; m.clockedOut = a.co;
+    m.reportMs = x.reportMs || 0; m.reportAt = m.reportMs ? fmtJst_(new Date(m.reportMs), "HH:mm") : "";
+    var seen = Math.max(m.lastScanMs || 0, m.reportMs || 0);
+    m.reportToday = !!(seen && jstKey_(seen) === today);
+    m.coverage = m.callsToday > 0 ? Math.min(100, Math.round(m.recToday * 100 / m.callsToday)) : null;
+    m.state = rec121State_({ dial: m.dial, callsToday: m.callsToday, reportToday: m.reportToday, connected: m.connected, verNum: m.verNum, perm: m.perm,
+      clockedOut: m.clockedOut, recToday: m.recToday, pendingToday: m.pendingToday, lastScanMs: seen, now: now });
+    m.fix = REC121_FIX[m.state] || "";
+    counts[m.state] = (counts[m.state] || 0) + 1;
+    if (m.callsToday > 0 && m.state !== "Zoom Phone" && m.state !== "パソコン発信") active++;
+  });
+  var order = {}; V121.SORT.forEach(function (s, i) { order[s] = i; });
+  (base.members || []).sort(function (a, b) { return (order[a.state] === undefined ? 99 : order[a.state]) - (order[b.state] === undefined ? 99 : order[b.state]) || (b.callsToday - a.callsToday); });
+  base.v = 121; base.counts = counts; base.active = active;
+  base.ok = (counts["送れている"] || 0) + (counts["送っている"] || 0) + (counts["退勤（送り終わり）"] || 0);
+  base.today = today; base.at = fmtJst_(new Date(now), "HH:mm");
+  return base;
+}
+function rec121Notify_(d) {
+  var pin = rosterNormPin_(d.pin), nm = FULL_NAME_MAP[pin];
+  if (!nm) return { ok: false, message: "名簿にない PIN です" };
+  var st = String(d.state || ""), fix = REC121_FIX[st] || String(d.text || "").slice(0, 600);
+  if (!fix) return { ok: false, message: "知らせる内容がありません" };
+  var title = "🎙 録音の自動保存" + (st ? "：" + st : "");
+  var body = nm + "さん\n\n通話の録音が、会社のドライブへ送れていないようです（" + (st || "管理者からの連絡") + "）。\n\n" + fix +
+    "\n\nわからないときは、管理者に声をかけてください。";
+  var r = notice117Add_(pin, "録音", title, body, "REC121-" + jstKey_(v121NowMs_()), "管理者", !!d.mail);
+  try { logAudit("録音の知らせ", "管理者", nm, st + (d.mail ? "（メールも）" : "")); } catch (e) {}
+  return { ok: true, id: r.id, mail: r.mail };
+}
+
+// ───────── ⑵ 報酬 ─────────
+function pay121Basis_(v) { var s = String(v || "").trim(); return /コール|架電|call/i.test(s) ? "コール数" : (/勤怠|打刻/.test(s) ? "勤怠" : ""); }
+var V121_LREG = null;
+function pay121ListText_(lid) {
+  if (!lid) return "";
+  if (V121_LREG === null) { try { V121_LREG = lregAll_(false) || {}; } catch (e) { V121_LREG = {}; } }
+  var x = V121_LREG[lid];
+  return x ? [x.project, x.book, x.tab, x.note].join(" ") : "";
+}
+// 介護のアポか（管理者の指定 → 案件の設定 → 法人名 → 案件名 → リスト名）
+function pay121Care_(a, p) {
+  var o = String((a && a.payCls) || "").trim();
+  if (/^介護/.test(o)) return { care: true, why: "管理者の指定" };
+  if (/^(その他|介護以外|対象外)/.test(o)) return { care: false, why: "管理者の指定" };
+  var pc = String((p && p.payCls) || "").trim();
+  if (/^介護/.test(pc)) return { care: true, why: "案件の設定" };
+  if (/^(その他|介護以外|対象外)/.test(pc)) return { care: false, why: "案件の設定" };
+  var co = String((a && a.company) || "");
+  if (V121.CARE_RE.test(co) && !V121.NOT_CARE_RE.test(co)) return { care: true, why: "法人名" };
+  if (V121.CARE_RE.test(String((a && a.project) || ""))) return { care: true, why: "案件名" };
+  var L = a && a.lid ? pay121ListText_(a.lid) : "";
+  if (L && V121.CARE_RE.test(L) && !V121.NOT_CARE_RE.test(L)) return { care: true, why: "リスト名" };
+  return { care: false, why: "" };
+}
+function pay121PinOf_(name) {
+  var n = String(name || "").replace(/\s/g, ""), hit = "";
+  Object.keys(FULL_NAME_MAP).forEach(function (p) { if (String(FULL_NAME_MAP[p]).replace(/\s/g, "") === n) hit = p; });
+  return hit;
+}
+// v121 のご依頼の報酬を、報酬設定へ1回だけ入れる。
+//   その月の行があれば、その行の金額・契約形態・時間の数え方を書き換える（目標・所定の日数・メモは残す。前の値は操作の記録へ）。
+//   なければ行を足す（前の月までの目標・所定の日数は、引き継ぐ）
+function pay121Seed_(force) {
+  var props = PropertiesService.getScriptProperties();
+  if (!force && props.getProperty("V121_PAY_SEED") === "1") return { done: true, skipped: true };
+  var seed = PAY121_SEED;
+  if (!seed || typeof seed === "string" || !seed.length) return { done: false, none: true };
+  var res = { done: true, rows: [] };
+  plWithLock_(function () {
+    var ss = plEnsure_(), sh = ss.getSheetByName(PL_SHEET.pay);
+    var cols = ensureCols_(sh, V117.PAY_COLS.concat(V121.PAY_COLS));
+    seed.forEach(function (s) {
+      var pin = pay121PinOf_(s.name);
+      if (!pin) { res.rows.push(String(s.name) + "：名簿にない"); return; }
+      var from = plMonthKey_(s.from) || jstKey_(v121NowMs_()).slice(0, 7);
+      var prev = (pay117Rows_(from) || {})[pin] || null;   // いま、その月に使われている設定（前の月の行のこともある）
+      var vals = sh.getDataRange().getValues(), row = 0;
+      for (var i = 1; i < vals.length; i++) if (rosterNormPin_(vals[i][0]) === pin && plMonthKey_(vals[i][2]) === from) { row = i + 1; break; }
+      var before = prev && !prev.missing ? ("前：月給 " + (prev.monthly || 0) + "・時給 " + (prev.hourly || 0) + "・成果 " + (prev.perAppo || 0) + (prev.type ? "・" + prev.type : "")) : "前：なし";
+      if (row) {
+        sh.getRange(row, 4, 1, 3).setValues([[plNum_(s.monthly) || "", plNum_(s.hourly) || "", plNum_(s.perAppo) || ""]]);
+        var memo = String(sh.getRange(row, 8).getValue() || "");
+        if (memo.indexOf("v121 のご依頼") < 0) sh.getRange(row, 8).setValue((memo ? memo + "／" : "") + "v121 のご依頼で更新");
+        sh.getRange(row, 9).setValue(new Date());
+      } else {
+        sh.appendRow(["'" + pin, FULL_NAME_MAP[pin], "'" + from, plNum_(s.monthly) || "", plNum_(s.hourly) || "", plNum_(s.perAppo) || "",
+          (prev && prev.plannedDays) || "", "v121 のご依頼" + (s.note ? "（" + String(s.note) + "）" : ""), new Date()]);
+        row = sh.getLastRow();
+        if (prev && !prev.missing) {   // 目標は引き継ぐ
+          if (prev.target) sh.getRange(row, cols[V117.PAY_COLS[1]]).setValue(prev.target);
+          if (prev.targetAppos) sh.getRange(row, cols[V117.PAY_COLS[2]]).setValue(prev.targetAppos);
+        }
+      }
+      sh.getRange(row, cols[V117.PAY_COLS[0]]).setValue(String(s.type || ""));
+      sh.getRange(row, cols[V121.PAY_COLS[0]]).setValue(pay121Basis_(s.basis) || "");
+      sh.getRange(row, cols[V121.PAY_COLS[1]]).setValue(plNum_(s.cph) || "");
+      sh.getRange(row, cols[V121.PAY_COLS[2]]).setValue(plNum_(s.perAppoCare) || "");
+      res.rows.push(FULL_NAME_MAP[pin] + "：" + from + " から（" + before + "）");
+    });
+  });
+  props.setProperty("V121_PAY_SEED", "1");
+  try { logAudit("報酬設定（v121）", "システム", res.rows.length + "名", res.rows.join("／")); } catch (e) {}
+  return res;
+}
+// 本人の今月（1日〜きょう）の報酬と、きょうの分・次の1件
+function pay121Compute_(pin, todayKey) {
+  var bss = plEnsure_(), main = SpreadsheetApp.openById(SHEET_ID);
+  var settings = plReadSettings_(bss), projects = plReadProjects_(bss), pays = plReadPays_(bss);
+  var name = FULL_NAME_MAP[pin] || "", sh = PIN_MAP[pin] || "";
+  var member = { pin: pin, name: name, sh: sh, active: true };
+  var ym = todayKey.slice(0, 7), from = ym + "-01";
+  var kN = plPersonKey_(name), kS = plPersonKey_(sh);
+  var appos = plNormAppos_(plSheetVals_(main, "アポイント"));
+  appos.forEach(function (a) { a.cls = plClassifyAppo_(a, projects, settings); });
+  var mineA = appos.filter(function (a) { return (a.pin && a.pin === pin) || a.reporter === kN || (kS && a.reporter === kS); });
+  mineA.forEach(function (a) { a.reporter = kN; });   // PIN で見つけた行も、本人の名前で数える
+  var att = plNormAttendance_(plSheetVals_(main, "勤怠")).filter(function (r) { return r.name === kN || (kS && r.name === kS); });
+  var calls = [], resolve = liveResolver_();
+  try {
+    crScanSince_(from, function (r, rowNo, cols) {
+      var who = resolve(String(r[0] || "").trim(), cols.pin >= 0 ? r[cols.pin] : "");
+      if (who !== pin) return true;
+      var dk = plDateKey_(r[1]);
+      if (!dk || dk < from || dk > todayKey) return true;
+      calls.push({ name: kN, d: dk, t: plMinutes_(r[2]), rid: mapResultLabelToId(r[6]) });
+      return true;
+    }, { max: 80000, grace: 600 });
+  } catch (eC) {}
+  var shifts = plNormShifts_(plSheetVals_(main, "シフト明細")).filter(function (s) { return s.pin === pin; });
+  var ctx = { from: from, to: todayKey, members: [member], att: att, calls: calls, appos: mineA, pays: pays, shiftIdx: plShiftIndex_(shifts),
+    settings: settings, kpiTargets: {}, mix: plMix_(appos, todayKey, settings) };
+  var sessions = plSessions_(ctx);
+  var m = plMemberMonth_(member, sessions, ym, todayKey, ctx);
+  var pay = plPayFor_(pays, pin, ym), p117 = pay117Rows_(ym)[pin] || {};
+  var td = null;
+  sessions.forEach(function (s) { if (s.pin === pin && s.d === todayKey) td = s; });
+  td = td || { calls: 0, hours: 0, appos: 0, careAppos: 0, costHourly: 0, costCommission: 0, costFixed: 0, hoursSrc: "なし" };
+  var cancelled = 0, kinds = {}, list = [];
+  mineA.forEach(function (a) {
+    if (a.d.slice(0, 7) !== ym) return;
+    var kind = a.cancelled ? ((apo117ParseCancel_(a.cancelNote) || {}).kind || "キャンセル") : "";
+    if (a.cancelled) { cancelled++; kinds[kind] = (kinds[kind] || 0) + 1; }
+    list.push({ d: a.d, company: a.company, project: a.project, care: !!(a.cls && a.cls.care), why: (a.cls && a.cls.careWhy) || "", cancelled: !!a.cancelled, kind: kind,
+      counted: !a.cancelled && (Number(settings.commissionOnExcluded) !== 0 || (a.cls && a.cls.counted)) });
+  });
+  list.sort(function (a, b) { return a.d < b.d ? 1 : (a.d > b.d ? -1 : 0); });
+  var earned = (m.costHourly || 0) + (m.costCommission || 0) + (m.costFixed || 0);
+  var fc = m.forecast || {}, forecast = (fc.costHourly || 0) + (fc.costCommission || 0) + (fc.costFixed || 0);
+  var prog = plMonthProgress_(ym, todayKey), left = Math.max(0, prog.total - prog.elapsed);
+  var target = p117.target || 0, gap = target > 0 ? Math.max(0, target - earned) : null;
+  var basis = pay.basis === "コール数" && pay.cph > 0 ? "コール数" : (pay.hourly > 0 ? "勤怠" : "");
+  var perCall = basis === "コール数" ? (pay.hourly || 0) / pay.cph : 0;
+  var perAppo = pay.perAppo || 0, perAppoCare = pay.perAppoCare > 0 ? pay.perAppoCare : perAppo;
+  var tA = p117.targetAppos || 0;
+  return {
+    v: 121, ym: ym, asOf: todayKey, name: name, type: pay117Type_(p117.pin ? p117 : (m.pay.missing ? null : m.pay)), missing: !!m.pay.missing, from: pay.from || "",
+    rates: { hourly: pay.hourly || 0, perAppo: perAppo, perAppoCare: perAppoCare, care: pay.perAppoCare > 0, monthly: pay.monthly || 0 },
+    basis: basis, cph: basis === "コール数" ? pay.cph : 0, perCall: Math.round(perCall * 100) / 100,
+    days: m.days, hours: m.hours, calls: m.calls, appos: m.appos, careAppos: m.careAppos || 0, cancelled: cancelled, cancelKinds: kinds,
+    parts: { hourly: m.costHourly || 0, commission: m.costCommission || 0, fixed: m.costFixed || 0 },
+    earned: earned, forecast: forecast, weekdaysLeft: left,
+    today: { calls: td.calls, hours: Math.round((td.hours || 0) * 100) / 100, src: td.hoursSrc, appos: td.appos, careAppos: td.careAppos || 0,
+      hourly: td.costHourly || 0, commission: td.costCommission || 0, fixed: td.costFixed || 0,
+      earned: (td.costHourly || 0) + (td.costCommission || 0) + (td.costFixed || 0) },
+    target: target, gap: gap, reached: target > 0 && earned >= target,
+    needAppos: (gap && perAppo > 0) ? Math.ceil(gap / perAppo) : null,
+    needCalls: (gap && perCall > 0) ? Math.ceil(gap / perCall) : null,
+    needHours: (gap && pay.hourly > 0 && basis !== "コール数") ? Math.ceil(gap / pay.hourly * 10) / 10 : null,
+    targetAppos: tA, apposGap: tA > 0 ? Math.max(0, tA - m.appos) : null,
+    perDay: (gap && left > 0) ? Math.ceil(gap / left) : null,
+    estimated: sessions.filter(function (s) { return s.hoursSrc === "推定"; }).length,
+    list: list.slice(0, 60),
+    at: fmtJst_(new Date(), "M/d HH:mm"), atMs: new Date().getTime()
+  };
+}
+function pay121Me_(d) {
+  var pin = rosterNormPin_(d.pin);
+  if (!FULL_NAME_MAP[pin]) return { ok: false, message: "名簿にない PIN です" };
+  if (!v117AuthOk_(pin, d.ah)) return { ok: false, code: "auth", message: "暗証番号の確認ができませんでした。いったんログアウトして、もう一度ログインしてください" };
+  try { pay121Seed_(false); } catch (eS) {}
+  var today = jstKey_(v121NowMs_()), key = "pay121:" + pin + ":" + today, cache = null;
+  try { cache = CacheService.getScriptCache(); var c = cache.get(key); if (c && !d.fresh) { var o = JSON.parse(c); o.cached = true; return { ok: true, pay: o }; } } catch (e) {}
+  var r = pay121Compute_(pin, today);
+  try { if (cache) cache.put(key, JSON.stringify(r), 90); } catch (e2) {}
+  return { ok: true, pay: r };
+}
+function pay121CacheClear_(pin) {
+  try { var c = CacheService.getScriptCache(), t = jstKey_(v121NowMs_()); c.remove("pay121:" + pin + ":" + t); c.remove("pay117:" + pin + ":" + t); } catch (e) {}
+}
+function pay121Admin_() {
+  try { pay121Seed_(false); } catch (eS) {}
+  var base = pay117Admin_(), pays = plReadPays_(plEnsure_());
+  (base.members || []).forEach(function (m) {
+    var p = plPayFor_(pays, m.pin, base.month);
+    m.basis = p.basis || ""; m.cph = p.cph || 0; m.perAppoCare = p.perAppoCare || 0;
+  });
+  base.v121 = true; base.basisList = ["勤怠", "コール数"];
+  return base;
+}
+function pay121Set_(p) {
+  var r = pay117Set_(p);
+  if (!r || !r.ok) return r;
+  var sh = pay117Sheet_(), cols = ensureCols_(sh, V121.PAY_COLS), row = r.row;
+  if (!row) {
+    var vals = sh.getDataRange().getValues();
+    for (var i = 1; i < vals.length; i++) if (rosterNormPin_(vals[i][0]) === r.pin && plMonthKey_(vals[i][2]) === r.from) { row = i + 1; break; }
+  }
+  if (row) {
+    sh.getRange(row, cols[V121.PAY_COLS[0]]).setValue(pay121Basis_(p.basis) || "");
+    sh.getRange(row, cols[V121.PAY_COLS[1]]).setValue(plNum_(p.cph) || "");
+    sh.getRange(row, cols[V121.PAY_COLS[2]]).setValue(plNum_(p.perAppoCare) || "");
+  }
+  pay121CacheClear_(r.pin);
+  try { logAudit("報酬設定（v121）", "管理者", FULL_NAME_MAP[r.pin] || r.pin, "時間の数え方 " + (pay121Basis_(p.basis) || "勤怠") + "・1時間 " + (plNum_(p.cph) || "-") + "コール・介護のアポ " + (plNum_(p.perAppoCare) || "-") + "円"); } catch (e) {}
+  r.row = row;
+  return r;
+}
+// 介護の単価がある人の、今月のアポ（介護かどうかと、そう決めた理由）
+function pay121CareList_(ym) {
+  var bss = plEnsure_(), main = SpreadsheetApp.openById(SHEET_ID);
+  var settings = plReadSettings_(bss), projects = plReadProjects_(bss), pays = plReadPays_(bss);
+  ym = plMonthKey_(ym) || jstKey_(v121NowMs_()).slice(0, 7);
+  var people = {}, byKey = {};
+  Object.keys(FULL_NAME_MAP).forEach(function (p) {
+    var x = plPayFor_(pays, p, ym);
+    if (!(x.perAppoCare > 0)) return;
+    people[p] = { pin: p, name: FULL_NAME_MAP[p], care: x.perAppoCare, other: x.perAppo || 0 };
+    byKey[plPersonKey_(FULL_NAME_MAP[p])] = p;
+    if (PIN_MAP[p]) byKey[plPersonKey_(PIN_MAP[p])] = p;
+  });
+  var items = [];
+  plNormAppos_(plSheetVals_(main, "アポイント")).forEach(function (a) {
+    if (a.d.slice(0, 7) !== ym) return;
+    var pin = (a.pin && people[a.pin]) ? a.pin : byKey[a.reporter];
+    if (!pin || !people[pin]) return;
+    var c = plClassifyAppo_(a, projects, settings);
+    items.push({ row: a.row, apoId: a.apoId || "", d: a.d, pin: pin, name: people[pin].name, company: a.company, project: a.project, care: !!c.care, why: c.careWhy || "",
+      payCls: a.payCls || "", cancelled: !!a.cancelled });
+  });
+  items.sort(function (a, b) { return a.d < b.d ? 1 : (a.d > b.d ? -1 : 0); });
+  return { month: ym, people: Object.keys(people).map(function (p) { return people[p]; }), items: items.slice(0, 300),
+    projects: projects.map(function (p) { return { id: p.id, name: p.name, payCls: p.payCls || "" }; }) };
+}
+function pay121ClsNorm_(v) { var s = String(v || "").trim(); return /^介護/.test(s) ? "介護" : (/^(その他|介護以外|対象外)/.test(s) ? "その他" : ""); }
+function pay121CareSet_(d) {
+  var val = pay121ClsNorm_(d.value);
+  return v111Lock_(function () {
+    var sh = SpreadsheetApp.openById(SHEET_ID).getSheetByName("アポイント");
+    if (!sh || sh.getLastRow() < 2) return { ok: false, message: "アポイントのシートがありません" };
+    var cols = ensureCols_(sh, [V121.APO_PAY_COL]), last = sh.getLastRow(), w = sh.getLastColumn();
+    var vals = sh.getRange(1, 1, last, w).getValues(), hdr = vals[0].map(function (x) { return String(x || "").trim(); });
+    var idc = hdr.indexOf(APO_X.id), row = 0;
+    if (d.apoId && idc >= 0) { for (var i = last - 1; i >= 1; i--) if (String(vals[i][idc] || "").trim() === String(d.apoId)) { row = i + 1; break; } }
+    if (!row && d.row) {
+      var r0 = Number(d.row);
+      if (r0 >= 2 && r0 <= last && (!d.company || String(vals[r0 - 1][5] || "").trim() === String(d.company).trim())) row = r0;
+    }
+    if (!row) return { ok: false, message: "そのアポが見つかりません（一覧を読み直してください）" };
+    sh.getRange(row, cols[V121.APO_PAY_COL]).setValue(val);
+    try { logAudit("報酬の区分", "管理者", String(vals[row - 1][1] || ""), String(vals[row - 1][5] || "") + "：" + (val || "自動")); } catch (e) {}
+    var pin = "";
+    Object.keys(FULL_NAME_MAP).forEach(function (p) { if (plPersonKey_(FULL_NAME_MAP[p]) === plPersonKey_(vals[row - 1][1])) pin = p; });
+    if (pin) pay121CacheClear_(pin);
+    return { ok: true, row: row, value: val };
+  }, 20000);
+}
+function pay121ProjSet_(d) {
+  var val = pay121ClsNorm_(d.value);
+  return plWithLock_(function () {
+    var ss = plEnsure_(), sh = ss.getSheetByName(PL_SHEET.project);
+    if (!sh || sh.getLastRow() < 2) return { ok: false, message: "案件マスタがありません" };
+    var cols = ensureCols_(sh, [V121.PROJ_PAY_COL]), vals = sh.getDataRange().getValues(), row = 0;
+    for (var i = 1; i < vals.length; i++) {
+      if ((d.id && String(vals[i][0] || "").trim() === String(d.id)) || (!d.id && d.name && String(vals[i][1] || "").trim() === String(d.name).trim())) { row = i + 1; break; }
+    }
+    if (!row) return { ok: false, message: "その案件が見つかりません" };
+    sh.getRange(row, cols[V121.PROJ_PAY_COL]).setValue(val);
+    try { logAudit("案件の報酬の区分", "管理者", String(vals[row - 1][1] || ""), val || "自動"); } catch (e) {}
+    return { ok: true, row: row, value: val };
+  });
+}
+
+// ───────── ⑶ 架電の流れ（コールセンター式の指標）─────────
+//   コールセンターの基本の式：1時間のコール数 × 接続率 ＝ 1時間の接続数、1時間の接続数 × アポ率 ＝ 1時間のアポ数。
+//   さらに、トークの段階（ステップ1〜5）のどこで終わったか（終話ステップ）を数え、いちばん多く終わっている段階を「練習する所」として出す。
+//   時間帯ごとの接続率・アポ率（直近の日数）から、つながりやすい時間帯を出す（掛け直しの時間を決める材料）
+var OPS121 = {
+  DAYS: 14,
+  STEPS: ["S1", "S2", "S3", "S4", "S5"],
+  STEP_TIP: {
+    S1: "ステップ1（相手の不信感の払しょく）：「ほめる」「共感＋その上で＋YES取り」の切り返しを見直す",
+    S2: "ステップ2：受付・担当者へつないでもらう言い方を見直す",
+    S3: "ステップ3（目的を聞く）：「ちなみに何を叶えていきたいです？」で、相手に話してもらう",
+    S4: "ステップ4（解決できると感じさせる）：「もし〇〇のようになったら、メリットになってきそうですか？」を言い切る",
+    S5: "ステップ5（背中を押す）：相手の言葉を使って「是非1度お話を聞いてみてください」と日時を決める"
+  }
+};
+function ops121Zero_() { return { dials: 0, contacts: 0, appos: 0, cb: 0, refused: 0, absent: 0, wrong: 0, other: 0, steps: { S1: 0, S2: 0, S3: 0, S4: 0, S5: 0, none: 0 }, talk: 0, talkN: 0, tmin: null, tmax: null }; }
+function ops121Contact_(rid) { return rid !== "absent" && rid !== "wrong"; }
+function ops121Step_(v) { var m = String(v || "").match(/S\s*([1-5])|ステップ\s*([1-5１-５])/); if (!m) return ""; var n = m[1] || m[2]; n = String(n).replace(/[１-５]/, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); }); return "S" + n; }
+function ops121Sec_(v) { var s = String(v || "").trim(), m = s.match(/^(\d+):(\d{1,2})(?::(\d{1,2}))?$/); if (!m) return 0; return m[3] !== undefined ? (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]) : (+m[1]) * 60 + (+m[2]); }
+function ops121Add_(o, rid, step, sec, min) {
+  o.dials++;
+  o[({ appo: "appos", cb: "cb", refused: "refused", absent: "absent", wrong: "wrong" })[rid] || "other"]++;
+  if (ops121Contact_(rid)) {
+    o.contacts++;
+    if (sec > 0) { o.talk += sec; o.talkN++; }
+    if (rid !== "appo") o.steps[step || "none"]++;
+  }
+  if (min !== null && min !== undefined) { if (o.tmin === null || min < o.tmin) o.tmin = min; if (o.tmax === null || min > o.tmax) o.tmax = min; }
+}
+// 割合・1時間あたり・練習する所
+function ops121Fin_(o) {
+  var span = (o.tmin !== null && o.tmax !== null) ? Math.max(0.5, (o.tmax - o.tmin) / 60 + 0.25) : 0;
+  var rec = 0, top = "", topN = 0;
+  OPS121.STEPS.forEach(function (k) { rec += o.steps[k]; });
+  OPS121.STEPS.slice(0, 4).forEach(function (k) { if (o.steps[k] > topN) { topN = o.steps[k]; top = k; } });
+  var pct = function (a, b) { return b > 0 ? Math.round(a * 1000 / b) / 10 : null; };
+  o.contactRate = pct(o.contacts, o.dials);
+  o.apoRate = pct(o.appos, o.contacts);
+  o.hours = Math.round(span * 100) / 100;
+  o.cph = span > 0 ? Math.round(o.dials / span * 10) / 10 : null;
+  o.contactsPerHour = span > 0 ? Math.round(o.contacts / span * 10) / 10 : null;
+  o.apposPerHour = span > 0 ? Math.round(o.appos / span * 100) / 100 : null;
+  o.aht = o.talkN > 0 ? Math.round(o.talk / o.talkN) : null;
+  o.stepRecorded = rec;
+  o.weak = (rec >= 5 && top) ? { step: top, n: topN, share: pct(topN, rec), tip: OPS121.STEP_TIP[top] } : null;
+  o.first = o.tmin !== null ? plPad_(Math.floor(o.tmin / 60)) + ":" + plPad_(o.tmin % 60) : "";
+  o.last = o.tmax !== null ? plPad_(Math.floor(o.tmax / 60)) + ":" + plPad_(o.tmax % 60) : "";
+  return o;
+}
+function ops121Board_(d) {
+  var days = Math.max(1, Math.min(31, Math.floor(Number(d && d.days) || OPS121.DAYS)));
+  var now = v121NowMs_(), today = jstKey_(now), from = jstKey_(now - (days - 1) * 86400000);
+  var key = "ops121:" + today + ":" + days, cache = null;
+  try { cache = CacheService.getScriptCache(); var c = cache.get(key); if (c && !(d && d.fresh)) { var o = JSON.parse(c); o.cached = true; return o; } } catch (e) {}
+  var resolve = liveResolver_(), per = {}, team = ops121Zero_(), hours = {}, byDay = {}, scanned = 0;
+  try {
+    crScanSince_(from, function (r, rowNo, cols) {
+      var dk = plDateKey_(r[1]);
+      if (!dk || dk < from || dk > today) return true;
+      scanned++;
+      var rid = mapResultLabelToId(r[6]), step = ops121Step_(r[12]), sec = Number(r[14]) || ops121Sec_(r[7]), min = plMinutes_(r[2]);
+      if (["appo", "cb", "absent", "refused", "wrong", "other"].indexOf(rid) < 0) rid = "other";
+      if (min !== null && min !== undefined) {
+        var hh = Math.floor(min / 60), H = hours[hh] || (hours[hh] = { h: hh, dials: 0, contacts: 0, appos: 0 });
+        H.dials++; if (ops121Contact_(rid)) H.contacts++; if (rid === "appo") H.appos++;
+      }
+      ops121Add_(byDay[dk] || (byDay[dk] = ops121Zero_()), rid, step, sec, min);
+      if (dk !== today) return true;
+      ops121Add_(team, rid, step, sec, min);
+      var pin = resolve(String(r[0] || "").trim(), cols.pin >= 0 ? r[cols.pin] : "");
+      if (pin) ops121Add_(per[pin] || (per[pin] = ops121Zero_()), rid, step, sec, min);
+      return true;
+    }, { max: 80000, grace: 600 });
+  } catch (eS) {}
+  var members = Object.keys(per).map(function (p) { var o = ops121Fin_(per[p]); o.pin = p; o.name = FULL_NAME_MAP[p] || p; return o; });
+  members.sort(function (a, b) { return (b.appos - a.appos) || (b.dials - a.dials); });
+  var hl = Object.keys(hours).map(function (k) {
+    var H = hours[k]; H.contactRate = H.dials ? Math.round(H.contacts * 1000 / H.dials) / 10 : null; H.apoRate = H.contacts ? Math.round(H.appos * 1000 / H.contacts) / 10 : null;
+    return H;
+  }).sort(function (a, b) { return a.h - b.h; });
+  // つながりやすい時間帯：30コール以上ある時間帯で、接続率の高い順に3つ
+  var best = hl.filter(function (H) { return H.dials >= 30; }).slice().sort(function (a, b) { return (b.contactRate || 0) - (a.contactRate || 0); }).slice(0, 3).map(function (H) { return H.h; });
+  var dl = Object.keys(byDay).sort().map(function (k) { var o = ops121Fin_(byDay[k]); return { d: k, dials: o.dials, contacts: o.contacts, appos: o.appos, contactRate: o.contactRate, apoRate: o.apoRate }; });
+  var out = { v: 121, today: today, from: from, days: days, team: ops121Fin_(team), members: members, hours: hl, best: best, byDay: dl, scanned: scanned,
+    at: fmtJst_(new Date(now), "HH:mm"), atMs: now };
+  try { if (cache) cache.put(key, JSON.stringify(out), 300); } catch (e2) {}
+  return out;
+}
+
+// ───────── 要求の振り分け・自己点検 ─────────
+function v121Handle_(d) {
+  var t = String((d && d.type) || "");
+  function J(o) { return jsonOut_(o); }
+  try {
+    switch (t) {
+      case "rec_auto_report": return J({ status: "ok", handled: true, result: rec121Report_(d) });
+      case "rec_status_v121": return J({ status: "ok", handled: true, result: rec121Status_() });
+      case "rec121_notify": return J({ status: "ok", handled: true, result: rec121Notify_(d) });
+      case "ops121_board": return J({ status: "ok", handled: true, result: ops121Board_(d) });
+      case "pay_me": return J({ status: "ok", handled: true, result: pay121Me_(d) });
+      case "pay_admin": {
+        var a = String(d.action || "get");
+        if (a === "get") return J({ status: "ok", handled: true, result: pay121Admin_() });
+        if (a === "set") return J({ status: "ok", handled: true, result: pay121Set_(d.pay || {}) });
+        if (a === "care") return J({ status: "ok", handled: true, result: pay121CareList_(d.month) });
+        if (a === "careSet") return J({ status: "ok", handled: true, result: pay121CareSet_(d) });
+        if (a === "projSet") return J({ status: "ok", handled: true, result: pay121ProjSet_(d) });
+        return null;
+      }
+      default: return null;
+    }
+  } catch (err) {
+    return J({ status: "error", handled: true, type: t, message: String(err && err.message || err).slice(0, 300) });
+  }
+}
+function v121SelfTest() {
+  var res = [], failed = [];
+  function ok(name, cond) { res.push((cond ? "✓ " : "✗ ") + name); if (!cond) failed.push(name); }
+  ok("介護の判定：法人名に「介護」", pay121Care_({ company: "株式会社さくら介護サービス" }, null).care === true);
+  ok("介護の判定：保育は介護に入れない", pay121Care_({ company: "社会福祉法人 ひまわり保育園" }, null).care === false);
+  ok("介護の判定：管理者の指定が先", pay121Care_({ company: "さくら介護", payCls: "その他" }, null).care === false);
+  ok("時間の数え方", pay121Basis_("コール数") === "コール数" && pay121Basis_("勤怠") === "勤怠" && pay121Basis_("") === "");
+  ok("状態：許可待ち", rec121State_({ dial: "電話アプリ", callsToday: 5, connected: true, verNum: 121, perm: "prompt" }) === "許可待ち");
+  ok("状態：アプリが古い", rec121State_({ dial: "電話アプリ", callsToday: 5, connected: true, verNum: 120, perm: "granted" }) === "アプリが古い");
+  ok("状態：きょうは架電なし", rec121State_({ dial: "", callsToday: 0, connected: false }) === "きょうは架電なし");
+  ok("終話ステップの読み取り", ops121Step_("S3") === "S3" && ops121Step_("ステップ４で終話") === "S4" && ops121Step_("") === "");
+  ok("通話時間の読み取り", ops121Sec_("1:05") === 65 && ops121Sec_("0:00:30") === 30 && ops121Sec_("") === 0);
+  ok("管理者だけが使える要求に v121 の要求", ["rec_status_v121", "rec121_notify", "pay_admin", "ops121_board"].every(function (x) { return ADMIN_ONLY_TYPES[x]; }));
+  ok("本人の報酬は管理者専用に入っていない", !ADMIN_ONLY_TYPES["pay_me"] && !ADMIN_ONLY_TYPES["rec_auto_report"]);
+  ok("報酬の初期値：公開版は伏せてある／エディタは配列", typeof PAY121_SEED === "string" ? PAY121_SEED === "PAY121_SEED_HERE" : Array.isArray(PAY121_SEED));
+  Logger.log(res.join("\n"));
+  return { pass: res.length - failed.length, total: res.length, failed: failed, lines: res };
+}
+function v121Summary_() {
+  return "v121：録音の点検（送れた割合・版・発信のしかた・退勤・知らせ）／報酬（コール数で時間・介護の単価・きょうの分）／架電の流れ（接続率・アポ率・1時間のコール数・終話ステップ・時間帯）";
 }

@@ -14188,6 +14188,7 @@ function recScanAll(pinFilter, days) {
     if (only && only !== p) return;
     out.push(recScanFor_(byPin[p] || { pin: p, name: FULL_NAME_MAP[p], folderId: "", tol: 5, enabled: true, row: 0 }, days));
   });
+  try { arc123ScanMark_(out); } catch (e123) {}   // v123: 照合が動いた時刻を覚える（HDD保管の片付けが、これを見る）
   return out;
 }
 // 各端末の自動送信の状態（管理者）。v110: 保存先（指定フォルダ）の状態も返す
@@ -16879,7 +16880,7 @@ function v112SetupCheck() {
   try { var p122 = pay122Seed_(false); Logger.log("㉗ 報酬の初期値（v122 のご依頼）：" + (p122.none ? "なし（公開版）" : (p122.skipped ? "入れてある" : (p122.rows || []).join("／")))); } catch (eP22) { Logger.log("㉗ 報酬の初期値：" + eP22); }
   var t123 = v123SelfTest();
   Logger.log("㉘ v123 の自己点検（録音の2重保存の防止・HDD保管）: " + (t123.pass === t123.total ? "すべて合格" : "不合格 " + t123.failed.join("・")));
-  try { var c123 = arc123Cfg_(), st123 = arc123Stations_(); Logger.log("㉙ 録音のHDD保管：" + (c123.on ? "動かす" : "止める") + "・ドライブに残す " + c123.keepDays + "日（アポの録音 " + c123.keepApoDays + "日）・保管用のパソコン " + st123.length + "台"); } catch (eA23) { Logger.log("㉙ 録音のHDD保管：" + eA23); }
+  try { var c123 = arc123Cfg_(), st123 = arc123Stations_(); Logger.log("㉙ 録音のHDD保管：" + (c123.on ? "動かす" : "止める") + "・ドライブに残す " + c123.keepDays + "日（アポの録音 " + (c123.keepApoDays >= 36500 ? "消さない" : c123.keepApoDays + "日") + "）・保管用のパソコン " + st123.length + "台"); } catch (eA23) { Logger.log("㉙ 録音のHDD保管：" + eA23); }
 }
 
 
@@ -22088,15 +22089,19 @@ var V123 = {
   ARC_SHEET: "録音の保管台帳",
   ARC_HEADER: ["保管日時", "PIN", "名前", "録音の日時", "電話番号", "ファイル名", "大きさ", "MD5", "HDDの場所", "ドライブのファイルID", "状態", "ドライブから消した日時", "保管したパソコン", "メモ"],
   ST_SAVED: "HDDへ保存済み", ST_GONE: "ドライブから削除済み", ST_DUP: "重複のため削除", ST_BACK: "ドライブに戻した",
-  CFG_KEY: "V123_ARC_CFG", STN_KEY: "V123_ARC_STATIONS", RUN_KEY: "V123_ARC_RUN",
+  ST_KEEP: "HDDへ保存済み（ドライブに残る）", ST_DUPKEEP: "重複（ドライブに残る）",   // ゴミ箱へ入れられなかったファイル（持ち主が別のアカウントのとき）。次からは、さわらない
+  CFG_KEY: "V123_ARC_CFG", STN_KEY: "V123_ARC_STATIONS", RUN_KEY: "V123_ARC_RUN", SCAN_KEY: "V123_ARC_SCAN",
   CHUNK: 6 * 1024 * 1024,
+  WINDOW_DAYS: 35,            // ふだんの一覧で見る「日」のフォルダ（スマホが送るのは、30日前までの録音）
+  FULL_MS: 6 * 3600000,       // 全部の「日」のフォルダを見直す間隔
+  BATCH: 20,                  // Drive API の1回の問い合わせで見るフォルダの数
   MAX_STATIONS: 3,
   KEEP: [0, 1, 2, 3, 7, 14, 30],
-  KEEP_APO: [0, 7, 14, 30, 60, 90, 180],
+  KEEP_APO: [0, 7, 14, 30, 60, 90, 180, 36500],   // 36500＝消さない（ずっとドライブに残す）
   EVERY: [5, 10, 15, 30, 60],
   LAYOUTS: ["ym/d", "who/ym/d", "ym/d/who"]
 };
-var V123_CFG_DEFAULT = { on: true, keepDays: 1, keepApoDays: 30, layout: "ym/d", label: "E:\\a_アポインター音声\\ｈ_架電ログ", folderName: "ｈ_架電ログ",
+var V123_CFG_DEFAULT = { on: true, keepDays: 1, keepApoDays: 90, layout: "ym/d", label: "E:\\a_アポインター音声\\ｈ_架電ログ", folderName: "ｈ_架電ログ",
   everyMin: 10, perRun: 40, alertHours: 48, tidy: true, recMinCalls: 8 };
 function v123Now_() { return (typeof v117NowMs_ === "function") ? v117NowMs_() : new Date().getTime(); }
 function v123S_(v, n) { return String(v === null || v === undefined ? "" : v).replace(/[\r\n\t]+/g, " ").trim().slice(0, n || 200); }
@@ -22326,26 +22331,24 @@ function arc123Api_(path, opt) {
   if (opt && opt.range) o.headers.Range = opt.range;
   return UrlFetchApp.fetch("https://www.googleapis.com/drive/v3/" + path, o);
 }
-// フォルダ1つの中の録音（ゴミ箱のものは除く）。まず Drive API（MD5 つき）。使えないときは DriveApp（MD5 は、写すときに計算する）
-function arc123FolderFiles_(folder) {
-  var id = folder.getId(), out = [], token = "", guard = 0, okApi = true;
-  try {
-    do {
-      var res = arc123Api_("files?pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true&fields=" + encodeURIComponent("nextPageToken,files(id,name,size,md5Checksum,createdTime)") +
-        "&q=" + encodeURIComponent("'" + id + "' in parents and trashed=false") + (token ? "&pageToken=" + encodeURIComponent(token) : ""));
-      if (res.getResponseCode() !== 200) { okApi = false; break; }
-      var j = JSON.parse(res.getContentText() || "{}");
-      if (!j || !j.files) { okApi = false; break; }
-      j.files.forEach(function (f) {
-        if (!recIsAudio_(f.name)) return;
-        out.push({ id: String(f.id), name: String(f.name), size: Number(f.size) || 0, md5: String(f.md5Checksum || "").toLowerCase(), created: Date.parse(f.createdTime || "") || 0 });
-      });
-      token = j.nextPageToken || ""; guard++;
-    } while (token && guard < 10);
-  } catch (e) { okApi = false; }
-  if (okApi) return out;
-  out = [];
-  var it = folder.getFiles(), g = 0;
+// Drive API の一覧（ページをまとめる）。使えないときは null
+function arc123ApiList_(q, fields, maxPages) {
+  var out = [], token = "", guard = 0;
+  do {
+    var res = arc123Api_("files?pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true&fields=" + encodeURIComponent("nextPageToken," + fields) +
+      "&q=" + encodeURIComponent(q) + (token ? "&pageToken=" + encodeURIComponent(token) : ""));
+    if (res.getResponseCode() !== 200) return null;
+    var j = JSON.parse(res.getContentText() || "{}");
+    if (!j || !j.files) return null;
+    for (var i = 0; i < j.files.length; i++) out.push(j.files[i]);
+    token = j.nextPageToken || ""; guard++;
+  } while (token && guard < (maxPages || 30));
+  return out;
+}
+function arc123ParentsQ_(list) { return "(" + list.map(function (x) { return "'" + x.id + "' in parents"; }).join(" or ") + ")"; }
+// フォルダ1つの中の録音を DriveApp で読む（Drive API が使えないとき。MD5 は、写すときに計算する）
+function arc123FolderFilesApp_(folder) {
+  var out = [], it = folder.getFiles(), g = 0;
   while (it.hasNext() && g < 6000) {
     g++;
     var f = it.next();
@@ -22356,24 +22359,75 @@ function arc123FolderFiles_(folder) {
   }
   return out;
 }
-// 保存先の「年-月／日」のフォルダ（ゴミ箱のものは除く。古い順）
+// 「日」のフォルダ1つ。DriveApp のフォルダは、要るとき（片付ける・Drive API が使えないとき）にだけ開く
+function arc123DayObj_(ym, d, id, ymId, folder, ymFolder) {
+  var o = { ym: ym, d: d, key: ym + "-" + d, id: String(id), ymId: String(ymId), _f: folder || null, _m: ymFolder || null };
+  Object.defineProperty(o, "folder", { get: function () { if (!this._f) this._f = DriveApp.getFolderById(this.id); return this._f; } });
+  Object.defineProperty(o, "ymFolder", { get: function () { if (!this._m) this._m = DriveApp.getFolderById(this.ymId); return this._m; } });
+  return o;
+}
+// 保存先の「年-月／日」のフォルダ（ゴミ箱のものは除く。古い順）。Drive API でまとめて読む（フォルダが増えても、問い合わせは2〜3回）。使えないときは DriveApp
 function arc123DayFolders_() {
   var rootId = recAutosaveId_();
   if (!rootId) throw new Error("録音の保存先（ドライブのフォルダ）が設定されていません");
-  var root = DriveApp.getFolderById(rootId), out = [];
-  var ymIt = root.getFolders();
-  while (ymIt.hasNext()) {
-    var ymF = ymIt.next(), ym = ymF.getName();
-    if (!/^\d{4}-\d{2}$/.test(ym) || rec123Trashed_(ymF)) continue;
-    var dIt = ymF.getFolders();
-    while (dIt.hasNext()) {
-      var dF = dIt.next(), dn = dF.getName();
-      if (!/^\d{2}$/.test(dn) || rec123Trashed_(dF)) continue;
-      out.push({ ym: ym, d: dn, key: ym + "-" + dn, folder: dF, ymFolder: ymF });
+  var out = [], viaApi = true, FM = "application/vnd.google-apps.folder";
+  try {
+    var months = arc123ApiList_("'" + rootId + "' in parents and mimeType='" + FM + "' and trashed=false", "files(id,name)");
+    if (months === null) viaApi = false;
+    else {
+      var ms = months.filter(function (m) { return /^\d{4}-\d{2}$/.test(String(m.name)); }), byId = {};
+      ms.forEach(function (m) { byId[m.id] = m; });
+      for (var i = 0; i < ms.length && viaApi; i += V123.BATCH) {
+        var ds = arc123ApiList_(arc123ParentsQ_(ms.slice(i, i + V123.BATCH)) + " and mimeType='" + FM + "' and trashed=false", "files(id,name,parents)");
+        if (ds === null) { viaApi = false; break; }
+        ds.forEach(function (dF) {
+          var ps = dF.parents || [], pm = null;
+          for (var k = 0; k < ps.length && !pm; k++) pm = byId[ps[k]] || null;
+          if (!pm || !/^\d{2}$/.test(String(dF.name))) return;
+          out.push(arc123DayObj_(String(pm.name), String(dF.name), dF.id, pm.id));
+        });
+      }
+    }
+  } catch (e) { viaApi = false; }
+  if (!viaApi) {
+    out = [];
+    var root = DriveApp.getFolderById(rootId), ymIt = root.getFolders();
+    while (ymIt.hasNext()) {
+      var ymF = ymIt.next(), ym = ymF.getName();
+      if (!/^\d{4}-\d{2}$/.test(ym) || rec123Trashed_(ymF)) continue;
+      var dIt = ymF.getFolders();
+      while (dIt.hasNext()) {
+        var dF2 = dIt.next(), dn = dF2.getName();
+        if (!/^\d{2}$/.test(dn) || rec123Trashed_(dF2)) continue;
+        out.push(arc123DayObj_(ym, dn, dF2.getId(), ymF.getId(), dF2, ymF));
+      }
     }
   }
-  out.sort(function (a, b) { return a.key < b.key ? -1 : (a.key > b.key ? 1 : 0); });
+  out.sort(function (a, b) { return a.key < b.key ? -1 : (a.key > b.key ? 1 : (a.id < b.id ? -1 : 1)); });
   return out;
+}
+// 何個かの「日」のフォルダの中身を、まとめて読む（Drive API：1回の問い合わせで BATCH 個まで）
+//   戻り値：files＝フォルダの番号 → 録音の一覧（MD5 つき）／any＝フォルダの番号 → 中に何かある（Drive API が使えないときは null）
+function arc123Scan_(days) {
+  var files = {}, any = {}, ok = true;
+  days.forEach(function (dy) { files[dy.id] = []; });
+  try {
+    for (var i = 0; i < days.length && ok; i += V123.BATCH) {
+      var fs = arc123ApiList_(arc123ParentsQ_(days.slice(i, i + V123.BATCH)) + " and trashed=false", "files(id,name,size,md5Checksum,createdTime,parents)");
+      if (fs === null) { ok = false; break; }
+      fs.forEach(function (f) {
+        var ps = f.parents || [], pid = "";
+        for (var k = 0; k < ps.length && !pid; k++) if (files[ps[k]]) pid = ps[k];
+        if (!pid) return;
+        any[pid] = true;
+        if (!recIsAudio_(f.name)) return;
+        files[pid].push({ id: String(f.id), name: String(f.name), size: Number(f.size) || 0, md5: String(f.md5Checksum || "").toLowerCase(), created: Date.parse(f.createdTime || "") || 0 });
+      });
+    }
+  } catch (e) { ok = false; }
+  if (ok) return { files: files, any: any };
+  days.forEach(function (dy) { try { files[dy.id] = arc123FolderFilesApp_(dy.folder); } catch (e2) { files[dy.id] = []; } });
+  return { files: files, any: null };
 }
 function arc123Stem_(name) { var s = String(name || ""), dot = s.lastIndexOf("."); var st = dot > 0 ? s.slice(0, dot) : s; return st.replace(/-\d{1,2}$/, ""); }
 function arc123PinOf_(who) { var p = ""; Object.keys(FULL_NAME_MAP).forEach(function (k) { if (!p && FULL_NAME_MAP[k] === who) p = k; }); return p; }
@@ -22397,7 +22451,7 @@ function arc123Index_(sh, tail) {
     var id = String(v[i][4] || ""); if (!id) continue;
     var st = String(v[i][5] || ""), nm = String(v[i][0] || "").replace(/^'/, "");
     out.byId[id] = { row: from + i, state: st };
-    if (st !== V123.ST_DUP) { out.sig[arc123Sig_(v[i][1], nm, v[i][2])] = true; out.sig[arc123Sig_(v[i][1], nm, "")] = true; }
+    if (st !== V123.ST_DUP && st !== V123.ST_DUPKEEP) { out.sig[arc123Sig_(v[i][1], nm, v[i][2])] = true; out.sig[arc123Sig_(v[i][1], nm, "")] = true; }
   }
   return out;
 }
@@ -22409,12 +22463,22 @@ function arc123Row_(info, md5, path, state, by, memo, goneAt) {
 function arc123List_(d, auth) {
   var cfg = arc123Cfg_(), now = v123Now_();
   if (!cfg.on && !(auth.admin && d.force)) return { ok: true, off: true, files: [], total: 0, cfg: arc123CfgPub_(cfg), now: now };
-  var sh = arc123Sheet_(), IX = arc123Index_(sh), idx = IX.byId, days = arc123DayFolders_();
-  var pending = [], dupRows = [], driveN = 0, t0 = new Date().getTime(), cut = false;
-  for (var i = 0; i < days.length; i++) {
+  var sh = arc123Sheet_(), allDays = arc123DayFolders_(), run0 = arc123Run_();
+  // ふだんは、直近 35日ぶんの「日」のフォルダだけを見る（スマホが送るのは、30日前までの録音）。
+  // 全部のフォルダを見るのは、6時間に1回・夜の見張りが古いフォルダに写していない録音を見つけたとき・頼まれたとき
+  var full = !!d.full || !!run0.needFull || !(run0.fullAt > 0) || now - run0.fullAt > V123.FULL_MS;
+  var IX = arc123Index_(sh, full ? 0 : 60000), idx = IX.byId;   // ふだんの回は、台帳の新しい 6万行だけを読む（直近 35日ぶんには十分）
+  var floor = jstKey_(now - V123.WINDOW_DAYS * 86400000);
+  var days = full ? allDays : allDays.filter(function (dy) { return dy.key >= floor; });
+  var pending = [], dupRows = [], driveN = 0, oldN = 0, t0 = new Date().getTime(), cut = false;
+  var inCat = function (f) { var x = idx[f.id]; return !!x && x.state !== V123.ST_DUPKEEP; };   // HDD へ写した録音として台帳にあるか
+  for (var bi = 0; bi < days.length; bi += V123.BATCH) {
     if (new Date().getTime() - t0 > 150000) { cut = true; break; }
-    var day = days[i], files = arc123FolderFiles_(day.folder), groups = {};
+    var part = days.slice(bi, bi + V123.BATCH), SC = arc123Scan_(part);
+   part.forEach(function (day) {
+    var files = SC.files[day.id] || [], groups = {};
     driveN += files.length;
+    if (day.key < floor) oldN += files.length;
     files.forEach(function (f) {
       var k = arc123Sig_(f.size, f.name, f.md5);   // 同じ録音＝大きさ・名前（連番なし）・中身の指紋が同じ
       (groups[k] || (groups[k] = [])).push(f);
@@ -22423,7 +22487,7 @@ function arc123List_(d, auth) {
       var g = groups[k];
       // 残す1つ：もう台帳にあるもの → 名前に「-2」などが付いていないもの → 先にできたもの
       g.sort(function (a, b) {
-        var ia = idx[a.id] ? 0 : 1, ib = idx[b.id] ? 0 : 1; if (ia !== ib) return ia - ib;
+        var ia = inCat(a) ? 0 : 1, ib = inCat(b) ? 0 : 1; if (ia !== ib) return ia - ib;
         var sa = /-\d{1,2}\.[A-Za-z0-9]+$/.test(a.name) ? 1 : 0, sb = /-\d{1,2}\.[A-Za-z0-9]+$/.test(b.name) ? 1 : 0; if (sa !== sb) return sa - sb;
         return (a.created || 0) - (b.created || 0) || (a.name < b.name ? -1 : 1);
       });
@@ -22435,6 +22499,7 @@ function arc123List_(d, auth) {
         pending.push(arc123FileInfo_(f, day));
       });
     });
+   });
   }
   // 重複を片付ける（1回に 80件まで）。中身の指紋（MD5）が同じと確かめられたものだけ。確かめられないものは、別の録音として写す
   var dupDone = 0, dupSeen = 0;
@@ -22451,15 +22516,25 @@ function arc123List_(d, auth) {
         if (!(x.f.created && now - x.f.created < 120000)) pending.push(arc123FileInfo_(x.f, x.day));
         return;
       }
-      file.setTrashed(true);
+      try { file.setTrashed(true); }
+      catch (eT) {   // ゴミ箱へ入れられない（持ち主が別のアカウントのファイル）。台帳に書いて、次からは さわらない
+        sh.appendRow(arc123Row_(arc123FileInfo_(x.f, x.day), m, "", V123.ST_DUPKEEP, auth.who, "同じ録音：" + keepName + "（ゴミ箱へ入れられないファイル。ドライブに残ります）", ""));
+        arc123Err_("重複を片付けられません（持ち主が別のアカウント）：" + x.f.name);
+        return;
+      }
       sh.appendRow(arc123Row_(arc123FileInfo_(x.f, x.day), m, "", V123.ST_DUP, auth.who, "同じ録音：" + keepName, new Date(now)));
       dupDone++;
     } catch (e) { arc123Err_("重複を片付けられません：" + x.f.name + "（" + String(e && e.message || e).slice(0, 60) + "）"); }
   });
   pending.sort(function (a, b) { var ka = a.ym + a.d + a.at + a.name, kb = b.ym + b.d + b.at + b.name; return ka < kb ? -1 : (ka > kb ? 1 : 0); });   // 古い順（日 → 録音の時刻）
   if (dupDone) { try { logAudit("ドライブから削除", auth.who, "重複 " + dupDone + "件", "同じ日のフォルダの、中身が同じ録音"); } catch (e2) {} }
-  arc123RunPut_({ listAt: now, drive: driveN, pending: pending.length, dups: dupRows.length - dupSeen });
-  return { ok: true, files: pending.slice(0, cfg.perRun), total: pending.length, drive: driveN, dupTrashed: dupDone, dupLeft: dupRows.length - dupSeen, cut: cut, cfg: arc123CfgPub_(cfg), now: now };
+  // ドライブの録音の数：全部を見た回に「古いフォルダの分」を覚えておき、ふだんの回は、それに直近の分を足す
+  var doneFull = full && !cut, driveOld = doneFull ? oldN : (Number(run0.driveOld) || 0), driveAll = full ? driveN : driveN + driveOld;
+  // 古いフォルダ（ふだんの回は見ない）に、まだ写していない録音が残っているあいだは、次の回も全部のフォルダを見る
+  var oldPend = 0; pending.forEach(function (x) { if (x.ym + "-" + x.d < floor) oldPend++; });
+  arc123RunPut_({ listAt: now, drive: driveAll, driveOld: driveOld, pending: pending.length, dups: dupRows.length - dupSeen, folders: allDays.length,
+    fullAt: doneFull ? now : (Number(run0.fullAt) || 0), needFull: doneFull ? oldPend > 0 : !!run0.needFull });
+  return { ok: true, files: pending.slice(0, cfg.perRun), total: pending.length, drive: driveAll, dupTrashed: dupDone, dupLeft: dupRows.length - dupSeen, cut: cut, full: full, folders: days.length, cfg: arc123CfgPub_(cfg), now: now };
 }
 function arc123CfgPub_(c) { return { on: c.on, keepDays: c.keepDays, keepApoDays: c.keepApoDays, layout: c.layout, label: c.label, folderName: c.folderName, everyMin: c.everyMin, perRun: c.perRun, tidy: c.tidy, alertHours: c.alertHours, recMinCalls: c.recMinCalls }; }
 function arc123Md5Hex_(bytes) { return admHex_(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, bytes)); }
@@ -22545,20 +22620,22 @@ function arc123ApoIds_() {
   } catch (e) {}
   return out;
 }
-// 夜の照合（録音と架電記録のひも付け）が済んだ日（PIN → 年-月-日）
-function arc123ScanDays_() {
-  var out = {};
-  try {
-    var sh = SpreadsheetApp.openById(SHEET_ID).getSheetByName(REC_CONFIG_SHEET);
-    if (!sh || sh.getLastRow() < 2) return out;
-    sh.getRange(2, 1, sh.getLastRow() - 1, 6).getValues().forEach(function (r) {
-      var p = rosterNormPin_(r[0]); if (!p) return;
-      var k = isDate_(r[5]) ? jstKey_(r[5].getTime()) : (String(r[5] || "").replace(/\//g, "-").match(/\d{4}-\d{1,2}-\d{1,2}/) || [""])[0];
-      if (k) { var q = k.split("-"); k = q[0] + "-" + ("0" + q[1]).slice(-2) + "-" + ("0" + q[2]).slice(-2); if (!out[p] || k > out[p]) out[p] = k; }
-    });
-  } catch (e) {}
-  return out;
+// 照合（録音と架電記録のひも付け）が動いた時刻（PIN → 時刻）。recScanAll が、照合のたびに書く（夜・昼・定期のどれでも）
+//   片付けは「HDD へ写したあとに、照合が1回済んだ録音」だけを消す。照合の前に消すと、架電記録に録音のリンクが付かず、アポの録音も見分けられない
+function arc123ScanMark_(reps) {
+  var now = v123Now_(), n = 0, m = null;
+  (reps || []).forEach(function (r) {
+    var p = r && r.ok ? rosterNormPin_(r.pin) : "";
+    if (!p || !FULL_NAME_MAP[p]) return;
+    if (m === null) { m = admGet_(V123.SCAN_KEY, {}); if (!m || typeof m !== "object") m = {}; }
+    m[p] = now; n++;
+  });
+  if (!n) return 0;
+  Object.keys(m).forEach(function (p) { if (!FULL_NAME_MAP[p]) delete m[p]; });
+  admPut_(V123.SCAN_KEY, m);
+  return n;
 }
+function arc123ScanTimes_() { var m = admGet_(V123.SCAN_KEY, {}); return (m && typeof m === "object") ? m : {}; }
 function arc123DayDiff_(a, b) { return Math.round((Date.parse(b + "T00:00:00+09:00") - Date.parse(a + "T00:00:00+09:00")) / 86400000); }
 function arc123FolderEmpty_(folder) {
   try {
@@ -22569,48 +22646,87 @@ function arc123FolderEmpty_(folder) {
   var ft = folder.getFolders(); while (ft.hasNext()) { if (!rec123Trashed_(ft.next())) return false; }
   return true;
 }
+// 空になったフォルダの片付け①：録音を消したフォルダ（touched：番号 → フォルダ）だけを見る。保存先の直下の「年-月」＞「日」に限る
+function arc123TidyTouched_(touched, today) {
+  var n = 0, months = {}, rootId = recAutosaveId_();
+  Object.keys(touched || {}).forEach(function (id) {
+    try {
+      var dF = touched[id], dn = dF.getName();
+      if (!/^\d{2}$/.test(dn) || rec123Trashed_(dF)) return;
+      var pit = dF.getParents(); if (!pit.hasNext()) return;
+      var mF = pit.next(), ym = mF.getName();
+      if (!/^\d{4}-\d{2}$/.test(ym)) return;
+      var gp = mF.getParents(); if (!gp.hasNext() || gp.next().getId() !== rootId) return;
+      if (ym + "-" + dn >= today) return;
+      if (!arc123FolderEmpty_(dF)) return;
+      dF.setTrashed(true); n++;
+      months[mF.getId()] = { f: mF, ym: ym };
+    } catch (e) {}
+  });
+  Object.keys(months).forEach(function (id) {
+    try { var m = months[id]; if (m.ym < today.slice(0, 7) && arc123FolderEmpty_(m.f)) { m.f.setTrashed(true); n++; } } catch (e) {}
+  });
+  return n;
+}
+// 空になったフォルダの片付け②：全部の「日」のフォルダを見る（夜の処理）。any＝中に何かあるフォルダ（arc123Scan_ の結果。無いときは1つずつ確かめる）
+function arc123TidyAll_(today, days, any) {
+  var n = 0, months = {};
+  (days || []).forEach(function (dy) {
+    var m = months[dy.ymId] = months[dy.ymId] || { ym: dy.ym, dy: dy, left: 0 }, empty = false;
+    if (dy.key < today) { try { empty = any ? !any[dy.id] : arc123FolderEmpty_(dy.folder); } catch (e) { empty = false; } }
+    if (empty) { try { dy.folder.setTrashed(true); n++; return; } catch (e2) {} }
+    m.left++;
+  });
+  Object.keys(months).forEach(function (id) {
+    var m = months[id];
+    if (m.ym < today.slice(0, 7) && m.left === 0) { try { var mf = m.dy.ymFolder; if (arc123FolderEmpty_(mf)) { mf.setTrashed(true); n++; } } catch (e) {} }
+  });
+  return n;
+}
 // HDD へ写したことを確かめた録音を、決めた日数のあとで、ドライブのゴミ箱へ（ゴミ箱は 30日で空になる。それまでは「ドライブに戻す」で戻せる）
+//   日数は、HDD へ写した日から数える。写したあとに、照合（架電記録とのひも付け）が1回済んだ録音から消す。アポが取れた通話の録音は、録音の日から数えて長く残す
 function arc123Sweep_(who, maxN) {
-  var cfg = arc123Cfg_(), now = v123Now_(), today = jstKey_(now), out = { ok: true, trashed: 0, waitDays: 0, waitScan: 0, apoKept: 0, missing: 0, left: 0, tidied: 0 };
+  var cfg = arc123Cfg_(), now = v123Now_(), today = jstKey_(now), out = { ok: true, trashed: 0, waitDays: 0, waitScan: 0, apoKept: 0, missing: 0, kept: 0, left: 0, tidied: 0 };
   var sh = arc123Sheet_(), last = sh.getLastRow();
   if (last < 2) return out;
   var n = Math.min(last - 1, 20000), from = last - n + 1, v = sh.getRange(from, 1, n, 12).getValues();
-  var apo = null, scan = null, cap = Math.max(1, Number(maxN) || 150), t0 = new Date().getTime();
+  var apo = null, scan = null, cap = Math.max(1, Number(maxN) || 150), t0 = new Date().getTime(), touched = {};
   for (var i = 0; i < v.length; i++) {
     if (String(v[i][10]) !== V123.ST_SAVED) continue;
     if (out.trashed >= cap || new Date().getTime() - t0 > 200000) { out.left++; continue; }
     var id = String(v[i][9] || ""), recDay = String(v[i][3] || "").replace(/^'/, "").slice(0, 10), pin = rosterNormPin_(String(v[i][1] || "").replace(/^'/, ""));
     if (!id || !/^\d{4}-\d{2}-\d{2}$/.test(recDay)) continue;
-    var age = arc123DayDiff_(recDay, today);
+    // 日数は「HDD へ写した日」から数える（前の日の録音が、次の日に届いて写されたときも、写した次の日まで残す）
+    var savedMs = isDate_(v[i][0]) ? v[i][0].getTime() : 0, savedDay = savedMs ? jstKey_(savedMs) : recDay;
+    var ageRec = arc123DayDiff_(recDay, today), ageSaved = Math.min(ageRec, arc123DayDiff_(savedDay, today));
     if (apo === null) apo = arc123ApoIds_();
-    var isApo = !!apo[id], keep = isApo ? cfg.keepApoDays : cfg.keepDays;
-    if (age < keep) { if (isApo) out.apoKept++; else out.waitDays++; continue; }
-    if (!isApo && keep > 0) {   // 夜の照合（架電記録とのひも付け）が済むまで待つ。2日たっても済まないときは、消す
-      if (scan === null) scan = arc123ScanDays_();
-      if (!(scan[pin] && scan[pin] >= recDay) && age < keep + 2) { out.waitScan++; continue; }
+    var isApo = !!apo[id];
+    if (isApo) { if (ageRec < cfg.keepApoDays || ageSaved < cfg.keepDays) { out.apoKept++; continue; } }
+    else {
+      if (ageSaved < cfg.keepDays) { out.waitDays++; continue; }
+      if (cfg.keepDays > 0) {   // 写したあとに、照合（架電記録とのひも付け）が1回済むまで待つ。写してから2日たっても済まないときは、消す
+        if (scan === null) scan = arc123ScanTimes_();
+        if (!(savedMs && Number(scan[pin]) > savedMs) && ageSaved < cfg.keepDays + 2) { out.waitScan++; continue; }
+      }
     }
-    var state = V123.ST_GONE, memo = "";
-    try {
-      var f = DriveApp.getFileById(id);
-      if (!recInAutosave_(f)) { continue; }
-      if (!rec123Trashed_(f)) f.setTrashed(true);
-    } catch (e) { memo = "ドライブに見つかりません（すでに消されています）"; out.missing++; }
-    sh.getRange(from + i, 11, 1, 2).setValues([[state, new Date(now)]]);
+    var state = V123.ST_GONE, memo = "", f = null;
+    try { f = DriveApp.getFileById(id); } catch (e) { f = null; memo = "ドライブに見つかりません（すでに消されています）"; out.missing++; }
+    if (f) {
+      var inside = false;
+      try { inside = recInAutosave_(f); } catch (eI) { inside = false; }
+      if (!inside) continue;
+      try { if (cfg.tidy) { var pit = f.getParents(); if (pit.hasNext()) { var pf = pit.next(); touched[pf.getId()] = pf; } } } catch (eP) {}
+      try { if (!rec123Trashed_(f)) f.setTrashed(true); }
+      catch (eT) {   // ゴミ箱へ入れられない（持ち主が別のアカウントのファイル）。消したことにしない。台帳に書いて、次からは さわらない
+        state = V123.ST_KEEP; memo = "ドライブのゴミ箱へ入れられませんでした（ファイルの持ち主が、別のアカウントのとき）。HDD には保存済みです"; out.kept++;
+      }
+    }
+    sh.getRange(from + i, 11, 1, 2).setValues([[state, state === V123.ST_GONE ? new Date(now) : ""]]);
     if (memo) sh.getRange(from + i, 14).setValue(memo);
-    out.trashed++;
+    if (state === V123.ST_GONE) out.trashed++;
   }
-  // 空になった「日」「年-月」のフォルダも片付ける（きょうのフォルダは残す）
-  if (cfg.tidy) {
-    try {
-      var days = arc123DayFolders_(), months = {};
-      days.forEach(function (dy) {
-        months[dy.ym] = months[dy.ym] || { folder: dy.ymFolder, left: 0 };
-        if (dy.key >= today) { months[dy.ym].left++; return; }
-        if (arc123FolderEmpty_(dy.folder)) { dy.folder.setTrashed(true); out.tidied++; } else months[dy.ym].left++;
-      });
-      Object.keys(months).forEach(function (ym) { if (ym < today.slice(0, 7) && months[ym].left === 0 && arc123FolderEmpty_(months[ym].folder)) { months[ym].folder.setTrashed(true); out.tidied++; } });
-    } catch (eT) {}
-  }
+  // 空になった「日」「年-月」のフォルダも片付ける（きょうのフォルダは残す）。ここでは、この回に録音を消したフォルダだけを見る（全部を見るのは、夜の処理）
+  if (cfg.tidy) { try { out.tidied = arc123TidyTouched_(touched, today); } catch (eT2) {} }
   if (out.trashed) { try { logAudit("ドライブから削除", who || "システム", out.trashed + "件", "HDD へ写したことを確かめた録音（ゴミ箱へ。30日のあいだは戻せます）"); } catch (e3) {} }
   arc123RunPut_({ sweepAt: now, sweepTrashed: out.trashed, sweepLeft: out.left });
   return out;
@@ -22622,8 +22738,8 @@ function arc123Counts_(sh) {
   v.forEach(function (r) {
     var st = String(r[10] || ""); if (!st) return;
     c.total++;
-    if (st === V123.ST_SAVED) c.saved++; else if (st === V123.ST_GONE) c.gone++; else if (st === V123.ST_DUP) c.dup++; else if (st === V123.ST_BACK) c.back++;
-    if (st !== V123.ST_DUP && isDate_(r[0])) { var t = r[0].getTime(); if (jstKey_(t) === today) c.today++; if (t > c.lastAt) c.lastAt = t; }
+    if (st === V123.ST_SAVED || st === V123.ST_KEEP) c.saved++; else if (st === V123.ST_GONE) c.gone++; else if (st === V123.ST_DUP || st === V123.ST_DUPKEEP) c.dup++; else if (st === V123.ST_BACK) c.back++;
+    if (st !== V123.ST_DUP && st !== V123.ST_DUPKEEP && isDate_(r[0])) { var t = r[0].getTime(); if (jstKey_(t) === today) c.today++; if (t > c.lastAt) c.lastAt = t; }
   });
   return c;
 }
@@ -22651,7 +22767,7 @@ function arc123Find_(d) {
   var n = Math.min(last - 1, 20000), v = sh.getRange(last - n + 1, 1, n, V123.ARC_HEADER.length).getValues(), total = 0;
   for (var i = v.length - 1; i >= 0; i--) {
     var r = arc123RowPub_(v[i]);
-    if (!r.id || r.state === V123.ST_DUP) continue;
+    if (!r.id || r.state === V123.ST_DUP || r.state === V123.ST_DUPKEEP) continue;
     if (day && r.at.slice(0, 10) !== day) continue;
     if (q) {
       var hay = (r.who + " " + r.name + " " + r.phone + " " + r.at).toLowerCase();
@@ -22689,10 +22805,24 @@ function arc123Report_(d, auth) {
 function arc123Nightly_() {
   var cfg = arc123Cfg_(), notes = [], now = v123Now_();
   if (cfg.on) {
-    try { var sw = arc123Sweep_("システム", 300); if (sw.trashed || sw.tidied) notes.push("HDD へ写した録音 " + sw.trashed + "件を、ドライブのゴミ箱へ" + (sw.tidied ? "（空のフォルダ " + sw.tidied + "個も）" : "")); } catch (e) { notes.push("⚠ ドライブの片付けに失敗：" + String(e && e.message || e).slice(0, 80)); }
+    try {
+      var sw = arc123Sweep_("システム", 300);
+      if (sw.trashed || sw.tidied) notes.push("HDD へ写した録音 " + sw.trashed + "件を、ドライブのゴミ箱へ" + (sw.tidied ? "（空のフォルダ " + sw.tidied + "個も）" : ""));
+      if (sw.kept) notes.push("⚠ ドライブのゴミ箱へ入れられない録音が " + sw.kept + "件（ファイルの持ち主が、別のアカウント）。HDD には保存済みです。ドライブに残ります（台帳に「ドライブに残る」と書きました）");
+    } catch (e) { notes.push("⚠ ドライブの片付けに失敗：" + String(e && e.message || e).slice(0, 80)); }
     try {
       var sh = arc123Sheet_(), idx = arc123Index_(sh).byId, days = arc123DayFolders_(), old = 0, all = 0, lim = now - cfg.alertHours * 3600000, t0 = new Date().getTime();
-      for (var i = 0; i < days.length && new Date().getTime() - t0 < 60000; i++) arc123FolderFiles_(days[i].folder).forEach(function (f) { if (idx[f.id]) return; all++; if (f.created && f.created < lim) old++; });
+      var floorN = jstKey_(now - V123.WINDOW_DAYS * 86400000), oldDayPending = 0, anyAll = {}, sawAll = true;
+      for (var i = 0; i < days.length; i += V123.BATCH) {
+        if (new Date().getTime() - t0 > 60000) { sawAll = false; break; }
+        var partN = days.slice(i, i + V123.BATCH), SN = arc123Scan_(partN);
+        if (SN.any === null) anyAll = null; else if (anyAll) Object.keys(SN.any).forEach(function (k) { anyAll[k] = true; });
+        partN.forEach(function (dy) { (SN.files[dy.id] || []).forEach(function (f) { if (idx[f.id]) return; all++; if (f.created && f.created < lim) old++; if (dy.key < floorN) oldDayPending++; }); });
+      }
+      // ふだんの一覧が見ない古いフォルダに、写していない録音がある → 次の一覧で、全部のフォルダを見る
+      if (oldDayPending > 0) arc123RunPut_({ needFull: true });
+      // 空になったフォルダの片付け（全部のフォルダ。ふだんは、録音を消したフォルダだけを見ている）
+      if (cfg.tidy && sawAll) { try { var td = arc123TidyAll_(jstKey_(now), days, anyAll); if (td) notes.push("空になったドライブのフォルダ " + td + "個を片付けました"); } catch (eTd) {} }
       var st = arc123Stations_(), lastOk = 0; st.forEach(function (s) { if ((s.lastOkAt || 0) > lastOk) lastOk = s.lastOkAt; });
       if (old > 0) {
         var why = !st.length ? "保管用のパソコンが、まだ登録されていません" : (lastOk ? "保管用のパソコンが、" + fmtJst_(new Date(lastOk), "MM/dd HH:mm") + " から動いていません" : "保管用のパソコンが、まだ1回も動いていません");
@@ -22758,10 +22888,11 @@ function v123SelfTest() {
   ok("管理者だけの要求（登録・設定・戻す）", ["arc_station_register", "arc_station_revoke", "arc_cfg_set", "arc_restore"].every(function (t) { return !!ADMIN_ONLY_TYPES[t]; }));
   ok("保管用のパソコンの要求は、管理者専用の一覧に入れていない（合言葉で確かめる）", ["arc_list", "arc_get", "arc_done", "arc_sweep", "arc_report", "arc_status"].every(function (t) { return !ADMIN_ONLY_TYPES[t]; }));
   ok("合言葉がない要求は断る", arc123Auth_({}).ok === false || ADM_REQ_OK_ === true);
-  ok("設定の初期値：1日残す・アポの録音は 30日", (function () { var c = V123_CFG_DEFAULT; return c.keepDays === 1 && c.keepApoDays === 30 && c.on === true; })());
+  ok("設定の初期値：1日残す・アポの録音は 90日", (function () { var c = V123_CFG_DEFAULT; return c.keepDays === 1 && c.keepApoDays === 90 && c.on === true; })());
   ok("Origin は https だけ", rec123Origin_("https://sukima-group.github.io") === "https://sukima-group.github.io" && rec123Origin_("http://x.example") === "" && rec123Origin_("https://a b") === "");
   ok("名前の末尾の連番を外す", arc123Stem_("片山佳代_2026-12-10_090752_0748377151-2.m4a") === "片山佳代_2026-12-10_090752_0748377151" && arc123Stem_("a_2026-12-10_090752.m4a") === "a_2026-12-10_090752");
   ok("日数の差", arc123DayDiff_("2026-12-10", "2026-12-11") === 1 && arc123DayDiff_("2026-11-30", "2026-12-02") === 2);
+  ok("照合の時刻を覚える入口がある（片付けは、写したあとの照合を待つ）", typeof arc123ScanMark_ === "function" && typeof arc123ScanTimes_() === "object" && /arc123ScanMark_\(out\)/.test(String(recScanAll)));
   ok("点検の状態に「録音が見つからない」", !!REC121_FIX[V123.NOREC]);
   ok("MD5", arc123Md5Hex_(Utilities.newBlob("abc").getBytes()) === "900150983cd24fb0d6963f7d28e17f72");
   var failed = res.filter(function (r) { return !r.ok; }).map(function (r) { return r.name; });

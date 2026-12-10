@@ -16249,14 +16249,25 @@ function x123ArcSaveOne(f){
     dir=d;
     /* 同じ名前の録音が、もう HDD にあるか（前の回に書いて、完了の知らせだけが届かなかったとき） */
     return dir.getFileHandle(name).then(function(fh){return fh.getFile()}).then(function(file){
-      if(!f.md5)return "new";                                  /* ドライブの MD5 が分からないときは、書き直して確かめる */
+      if(!f.md5)return "unknown";                              /* ドライブの MD5 が分からない：いまあるファイルには さわらず、別の名前で書いてから中身を比べる */
       if(file.size!==Number(f.size))return "diff";
       return x123ArcFileMd5(file).then(function(m){return m===f.md5?"same":"diff"});
     },function(){return "new"});
   },function(e){throw x123ArcHddErr(e)}).then(function(have){
     if(have==="same")return {path:parts.concat([name]).join("/"),size:Number(f.size),md5:f.md5,skipped:true};
-    var use=have==="diff"?x123ArcAlt(name,f.id):name;       /* 名前が同じで中身が違うファイルは、上書きしない */
-    return x123ArcWrite(dir,use,f).then(function(r){return {path:parts.concat([use]).join("/"),size:r.size,md5:r.md5,skipped:false}});
+    var use=have==="new"?name:x123ArcAlt(name,f.id);        /* 同じ名前のファイルがあるときは、上書きしない（別の名前で書く） */
+    return x123ArcWrite(dir,use,f).then(function(r){
+      var out={path:parts.concat([use]).join("/"),size:r.size,md5:r.md5,skipped:false};
+      if(have!=="unknown")return out;
+      /* 前からあるファイルと中身が同じなら、いま書いた方を消して、前からある方を使う（HDD に同じ録音を2つ置かない） */
+      return dir.getFileHandle(name).then(function(fh){return fh.getFile()}).then(function(file){
+        if(file.size!==r.size)return out;
+        return x123ArcFileMd5(file).then(function(m){
+          if(m!==r.md5)return out;
+          return dir.removeEntry(use).then(function(){return {path:parts.concat([name]).join("/"),size:r.size,md5:r.md5,skipped:true}},function(){return out});
+        });
+      },function(){return out});
+    });
   });
 }
 
@@ -16525,7 +16536,7 @@ function x123AdmArc(){
       h+='</div>';
       if(A.log&&A.log.length)h+='<details style="margin-top:5px;font-size:10.5px;color:#64748b"><summary>このパソコンの記録（'+A.log.length+'）</summary><div style="line-height:1.6;margin-top:3px;max-height:160px;overflow:auto">'+A.log.slice().reverse().map(htmlEsc).join("<br>")+'</div></details>';
     }
-    h+='<div style="font-size:10.5px;color:#64748b;margin-top:6px;line-height:1.7">このパソコンで、このアプリ（管理者の画面、またはログインの画面）を<b>開いているあいだ</b>だけ動きます。パソコンの電源が切れている・HDD が外れている・アプリを閉じているあいだは、写しません（録音は、ドライブに残ったままです。消えません）。</div>';
+    h+='<div style="font-size:10.5px;color:#64748b;margin-top:6px;line-height:1.7">このパソコンで、このアプリ（管理者の画面、またはログインの画面）を<b>開いているあいだ</b>だけ動きます。パソコンの電源が切れている・HDD が外れている・アプリを閉じているあいだは、写しません（録音は、ドライブに残ったままです。消えません）。<br>ほかのタブを使っているあいだに止まらないように、Chrome の「設定」→「パフォーマンス」→「常にアクティブにするサイト」に、このアプリ（<span translate="no">'+htmlEsc(location.host||"sukima-group.github.io")+'</span>）を入れておくと確実です。</div>';
   }
   /* 登録してあるパソコン */
   if(S&&S.stations&&S.stations.length){
@@ -16545,8 +16556,10 @@ function x123AdmArc(){
     h+='<div id="x123ArcCfg">';
     h+=lab("HDD保管")+x123ArcSel("v123.cfg.on",[["1","動かす"],["0","止める（写さない・消さない）"]],C.on);
     h+='<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div>'+lab("HDD へ写したあと、ドライブに残す日数")+x123ArcSel("v123.cfg.keepDays",[["0","0日（写したら、すぐ消す）"],["1","1日（おすすめ）"],["2","2日"],["3","3日"],["7","7日"],["14","14日"],["30","30日"]],C.keepDays,true)+'</div>'+
-      '<div>'+lab("アポが取れた通話の録音を残す日数")+x123ArcSel("v123.cfg.keepApoDays",[["0","0日（ほかの録音と同じ）"],["7","7日"],["14","14日"],["30","30日（おすすめ）"],["60","60日"],["90","90日"],["180","180日"]],C.keepApoDays)+'</div></div>';
-    if(String(C.keepDays)==="0")h+='<div style="font-size:10.5px;color:#b45309;line-height:1.6;margin-top:3px">「0日」にすると、夜の自動照合（架電記録と録音のひも付け）より前に消えるため、架電記録に録音のリンクが付かなくなります。録音そのものは HDD に残ります。</div>';
+      '<div>'+lab("アポが取れた通話の録音を残す日数")+x123ArcSel("v123.cfg.keepApoDays",[["0","0日（ほかの録音と同じ）"],["7","7日"],["14","14日"],["30","30日"],["60","60日"],["90","90日（おすすめ）"],["180","180日"],["36500","消さない（ずっとドライブに残す）"]],C.keepApoDays)+'</div></div>';
+    h+='<div style="font-size:10.5px;color:#64748b;line-height:1.6;margin-top:3px">アポが取れた通話の録音は、アポの台帳・架電記録のリンクから聞けるように、録音の日から数えて長く残します。ドライブから消したあとは、そのリンクは開けません（HDD の録音を、下の「🔎 保管した録音を探す」から聞きます）。</div>';
+    if(String(C.keepDays)==="0")h+='<div style="font-size:10.5px;color:#b45309;line-height:1.6;margin-top:3px">「0日」にすると、自動照合（架電記録と録音のひも付け）より前に消えるため、架電記録に録音のリンクが付かず、<b>アポが取れた通話の録音も、ほかの録音と同じに すぐ消えます</b>。録音そのものは HDD に残ります。</div>';
+    else h+='<div style="font-size:10.5px;color:#64748b;line-height:1.6;margin-top:3px">日数は、HDD へ写した日から数えます。写したあとに、自動照合（架電記録と録音のひも付け）が1回済んだ録音から消します（写して2日たっても済まないときは、そこで消します）。</div>';
     h+='<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div>'+lab("確かめる間隔")+x123ArcSel("v123.cfg.everyMin",[["5","5分ごと"],["10","10分ごと"],["15","15分ごと"],["30","30分ごと"],["60","60分ごと"]],C.everyMin)+'</div>'+
       '<div>'+lab("HDD の中のフォルダの分け方")+x123ArcSel("v123.cfg.layout",[["ym/d","年-月 ＞ 日（ドライブと同じ）"],["who/ym/d","名前 ＞ 年-月 ＞ 日"],["ym/d/who","年-月 ＞ 日 ＞ 名前"]],C.layout)+'</div></div>';
     h+=lab("保存先の場所（表示用。台帳に書きます）")+x117In("v123.cfg.label","例：E:\\a_アポインター音声\\ｈ_架電ログ");

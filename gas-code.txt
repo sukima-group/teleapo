@@ -1,5 +1,9 @@
 // ==========================================
 // 川嶋メソッド テレアポ管理 — GAS完全版 v120
+// v123: ⑴ 録音が保存されない人をなくす：スマホの報告に「見ているフォルダ・中の録音の数」を足し、管理者の点検に「録音が見つからない」を出す。
+//          同じ録音を2重に保存しない（アップロードの返事が届かなかったとき）。ゴミ箱に入れた「年-月／日」のフォルダへは保存しない
+//       ⑵ 録音のHDD保管（arc_*）：保管用のパソコンが、ドライブの録音を外付けHDDへ写す → 大きさと MD5 を確かめて「録音の保管台帳」に書く
+//          → 台帳に書けた録音だけを、決めた日数のあとでドライブのゴミ箱へ。同じ日の、中身が同じ録音（重複）は片付ける
 // v122: ⑴ 稼働前リスト（fu_admin・fu_me・fu_log）：再アポ取得／契約書回収の「かける先」を、管理者がアポインターごとに登録。稼働の始めにアプリに出し、
 //          電話のあとの反応から、回数・次の電話・要相談を決めて、「再アポ台帳」「契約書回収台帳」「稼働前リストの記録」に残す
 //       ⑵ 報酬：v122 のご依頼の初期値（PAY122_SEED。公開版では伏せる）　⑶ 名簿：石井克己（120）
@@ -140,12 +144,12 @@ var CONFIG = {
   KANRI_DRIVE_ROOT: "1rR9JXEFWlJMwwb8RAoNqkxey5Wri0g0i",            // 経営管理システムを置くフォルダ
   KANRI_TARGET_DEFAULT: "1XmMisHhmUZOP2lEVO4lwFHwCU5fQfKg6",        // 経営管理システムの生成先（既定）
   REC_ROOT_DEFAULT: "1Hslq_b1D9S5kv2Jb5cTSFVbtmeTGc8CV",            // 録音の保存先（管理者ドライブ）
-  REC_ARCHIVE_FOLDER: "1P7MOlAg7gRR1X_imtjSjl81MmUUZFQ7V",    // 録音の全体保管庫（v111〜: 自動保存先と同じフォルダ）
+  REC_ARCHIVE_FOLDER: "REC_AUTOSAVE_FOLDER_NOW_HERE",    // 録音の全体保管庫（v111〜: 自動保存先と同じフォルダ）
   // Galaxy A25 の通話録音の自動保存先。端末からここへ直接保存する（「年-月」→「日」のフォルダに「氏名_日付_時刻_電話番号.m4a」）
   //   v117: ご指定のフォルダ「A アポインター毎日の架電音声」（v110 までと同じ保存先）に戻した
-  REC_AUTOSAVE_FOLDER: "1P7MOlAg7gRR1X_imtjSjl81MmUUZFQ7V",
+  REC_AUTOSAVE_FOLDER: "REC_AUTOSAVE_FOLDER_NOW_HERE",   // v123: 公開している gas-code.txt では伏せる（エディタの版には、本当の番号が入っている）
   // 以前の自動保存先（v111〜v116 の保存先・v110 までの保存先）。ここにある録音も、架電記録との紐づけに使う（移動・削除はしない）
-  REC_AUTOSAVE_PREV: ["REC_AUTOSAVE_FOLDER_ID_HERE", "1P7MOlAg7gRR1X_imtjSjl81MmUUZFQ7V"],
+  REC_AUTOSAVE_PREV: ["REC_AUTOSAVE_FOLDER_ID_HERE", "REC_AUTOSAVE_FOLDER_NOW_HERE"],
 
   // ── このGASを実行するアカウント（共有の案内文・録音の送付先の既定に使う） ──
   GAS_OWNER_EMAIL: "hr.ashikaga@gmail.com",
@@ -275,7 +279,7 @@ var CONFIG = {
 var SHEET_ID = CONFIG.SHEET_ID;
 var ADMIN_SHEET_ID = CONFIG.ADMIN_SHEET_ID;
 // v95: この GAS がどの版で、どの機能に対応しているか
-var GAS_VERSION = "v122";
+var GAS_VERSION = "v123";
 var GAS_FEATURES = ["ping","ext_bulk_configure","ext_config_audit","ext_spread_setup",
   "ext_run_everyone","rec_upload_session","rec_collect","kanri_wb_install","nightly_run",
   "ext_prepare","pl_dashboard","pl_ledger","pl_projects","pl_bank","pl_quality","pl_bank_drive","jp_holidays",   // v105-107: 収支・損益・銀行明細
@@ -293,7 +297,8 @@ var GAS_FEATURES = ["ping","ext_bulk_configure","ext_config_audit","ext_spread_s
   "audio_v119", "trouble_v119", "handoff_v119",   // v119
   "extcol_v120", "oiden_v120", "rec_v120",   // v120
   "rec_v121", "pay_v121", "ops_v121",   // v121
-  "fu_v122", "pace_v122", "pay_v122"];   // v122
+  "fu_v122", "pace_v122", "pay_v122",   // v122
+  "rec_v123", "arc_v123"];   // v123
 // 名簿（稼働中）→ PIN・氏名・姓・メール。起動時に「アポインター名簿」シートの内容で置き換わる（rosterApply_）
 var PIN_MAP = {}, FULL_NAME_MAP = {}, STAFF_EMAILS = {};
 (function () {
@@ -566,6 +571,9 @@ function doPostRoute_(d) {
     // v120: 契約書回収のおいでん・録音の知らせ（詳しく）・自動送信の診断
     // v121: 録音の点検（版・発信のしかた・未送信）・報酬（コール数で時間・介護の単価・きょうの分）
     // v122: 稼働前リスト（再アポ取得・契約書回収）・報酬の初期値（v122 のご依頼）
+    // v123: 録音のHDD保管・スマホの報告（見ているフォルダ）・点検（録音が見つからない）
+    var v123Res = v123Handle_(d);
+    if (v123Res) return v123Res;
     var v122Res = v122Handle_(d);
     if (v122Res) return v122Res;
     var v121Res = v121Handle_(d);
@@ -743,6 +751,8 @@ function doPostRoute_(d) {
       try { result.v120 = v120FetchExtras_(d.pin); } catch (e120) { result.v120 = { v: 120, error: String(e120) }; }
       // v122: 稼働前リスト（本人のかける先）・1時間のコール数の注意の設定
       try { result.v122 = v122FetchExtras_(d.pin); } catch (e122) { result.v122 = { v: 122, error: String(e122) }; }
+      // v123: 録音が1件も無いときに知らせる、電話の数
+      try { result.v123 = v123FetchExtras_(d.pin); } catch (e123) { result.v123 = { v: 123, error: String(e123) }; }
 
       // v28: NGリスト (全アポインター共有) - 最新2000件
       try {
@@ -4354,7 +4364,7 @@ function recDatePath_(atMs) {
 
 function recChildFolder_(parent, name) {
   var it = parent.getFoldersByName(name);
-  if (it.hasNext()) return it.next();
+  while (it.hasNext()) { var f = it.next(); if (!rec123Trashed_(f)) return f; }   // v123: ゴミ箱に入っているフォルダは使わない（その中に保存すると、見えないまま 30日で消える）
   return parent.createFolder(name);
 }
 
@@ -5864,6 +5874,9 @@ function nightlyPipeline() {
   // v112: 連携設定の余分な行の片付けと、設定シートの点検（結果はメールに載せる）
   var v112Note = "";
   try { v112Note = v112Nightly_(); } catch (eV112) {}
+  // v123: HDD へ写した録音をドライブから片付ける・保管用のパソコンが止まっていないか・録音が届いていない人（結果はメールに載せる）
+  var v123Note = "";
+  try { v123Note = arc123Nightly_(); } catch (eV123) {}
 
   var endedAt = new Date().getTime();
   var sum = nightlySummarize_(results, startedAt, endedAt);
@@ -5885,7 +5898,7 @@ function nightlyPipeline() {
   if (sum.ok) { try { PropertiesService.getScriptProperties().setProperty("NIGHTLY_LAST_OK", String(endedAt)); } catch (e3) {} }
 
   // 結果を1通にまとめて通知（毎晩バラバラに届かないように）
-  try { notifyDispatch_("夜間処理", DAILY_REPORT_TO, sum.subject, sum.body + v111NightlyExtra_() + (v112Note ? "\n\n■ 設定シートの点検\n" + v112Note : "") + "\n\n川嶋メソッド テレアポ業務管理システム", "夜間自動処理"); }   // v108: 通知ログに記録／v111: 明日の商談・前回の報告書の自動作成の結果を足す
+  try { notifyDispatch_("夜間処理", DAILY_REPORT_TO, sum.subject, sum.body + v111NightlyExtra_() + (v112Note ? "\n\n■ 設定シートの点検\n" + v112Note : "") + (v123Note ? "\n\n■ 録音の保存・HDD保管\n" + v123Note : "") + "\n\n川嶋メソッド テレアポ業務管理システム", "夜間自動処理"); }   // v108: 通知ログに記録／v111: 明日の商談・前回の報告書の自動作成の結果を足す
   catch (eMail) { Logger.log("nightly mail failed: " + eMail); }
 
   logAudit("夜間自動処理", "trigger", sum.ok ? "成功" : "要確認", sum.failed.join("/"));
@@ -11429,7 +11442,9 @@ var ADMIN_ONLY_TYPES = (function () {
    // v121
    "rec_status_v121 rec121_notify ops121_board " +
    // v122
-   "fu_admin ").split(" ").forEach(function (t) { if (t) o[t] = true; });
+   "fu_admin " +
+   // v123（保管用のパソコンの登録・設定・ドライブに戻す。写す・消すは、登録してあるパソコンの合言葉でも通す）
+   "arc_station_register arc_station_revoke arc_cfg_set arc_restore ").split(" ").forEach(function (t) { if (t) o[t] = true; });
   return o;
 })();
 
@@ -13749,13 +13764,17 @@ function recAutosaveDayFiles_(root, dp) {
   var out = [];
   var ymIt = root.getFoldersByName(dp.ym);
   while (ymIt.hasNext()) {
-    var dIt = ymIt.next().getFoldersByName(dp.d);
+    var ymF123 = ymIt.next();
+    if (rec123Trashed_(ymF123)) continue;   // v123: ゴミ箱のフォルダ・ファイルは数えない
+    var dIt = ymF123.getFoldersByName(dp.d);
     while (dIt.hasNext()) {
-      var fIt = dIt.next().getFiles(), g = 0;
+      var dF123 = dIt.next();
+      if (rec123Trashed_(dF123)) continue;
+      var fIt = dF123.getFiles(), g = 0;
       while (fIt.hasNext() && g < 6000) {
         g++;
         var f = fIt.next(), name = f.getName();
-        if (!recIsAudio_(name)) continue;
+        if (!recIsAudio_(name) || rec123Trashed_(f)) continue;
         out.push({ id: f.getId(), name: name, url: "https://drive.google.com/file/d/" + f.getId() + "/view" });
       }
     }
@@ -13857,22 +13876,15 @@ function recCreateUploadSession(d) {
 
   var loc = recResolveUploadFolder_(pin, name, d.lastModified);
   if (!loc.ok) return { ok: false, message: loc.message };
+  // v123: 同じ録音（同じ名前・同じ大きさ）が、もう保存先にあるときは送らせない（完了の知らせだけが届かなかった分。2重に保存しない）
+  var same123 = rec123Same_(loc, pin, name, size);
+  if (same123) { rec123LogSaved_(log, d, pin, name, size, same123, key); return { ok: true, skip: true, message: "すでに保存済みです" }; }
 
   var meta = { name: loc.name || name, parents: [loc.folderId],
     description: "元のファイル名: " + name + "／" + (FULL_NAME_MAP[pin] || pin) + "（PIN " + pin + "）" };
   var res;
   try {
-    res = UrlFetchApp.fetch(
-      "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true&fields=id,name,size",
-      { method: "post",
-        contentType: "application/json; charset=UTF-8",
-        payload: JSON.stringify(meta),
-        headers: {
-          Authorization: "Bearer " + ScriptApp.getOAuthToken(),
-          "X-Upload-Content-Type": plan.mimeType,
-          "X-Upload-Content-Length": String(size)
-        },
-        muteHttpExceptions: true });
+    res = rec123SessionFetch_(meta, plan.mimeType, size, d.origin);   // v123: アプリのページの場所（Origin）を付ける。ブラウザーが、アップロードの返事を読めるようにする
   } catch (e2) { return { ok: false, message: "一時URLを発行できません: " + e2 }; }
   var code = res.getResponseCode();
   if (code < 200 || code >= 300) return { ok: false, message: "一時URLの発行に失敗しました(" + code + ")" };
@@ -13900,7 +13912,15 @@ function recCompleteUpload(d) {
   try {
     var log = recLoadIngested_(400);
     if (log.seen[key]) return { ok: true, skipped: true, verified: true };
+    // v123: ファイルの番号が届かなかった（アップロードの返事を読めなかった）ときは、保存先のフォルダで、同じ名前・同じ大きさの録音を探して確かめる
+    if (!verified && size > 0) {
+      try {
+        var same123 = rec123Same_(recResolveUploadFolder_(pin, name, d.lastModified), pin, name, size);
+        if (same123) { f2 = same123; url = f2.getUrl(); driveSize = Number(f2.getSize()) || 0; verified = true; }
+      } catch (e123) {}
+    }
     if (!verified) return { ok: false, verified: false, message: "ドライブ上で確認できませんでした（端末 " + size + " バイト／ドライブ " + driveSize + " バイト）" };
+    try { rec123Rescue_(f2, recParseStamp_(name, Number(d.lastModified) || 0)); } catch (eR123) {}   // v123: ゴミ箱のフォルダの中に入ってしまったときは、新しいフォルダへ移す
     inAuto = recInAutosave_(f2);
     if (inAuto) archiveUrl = url;
     else {
@@ -13928,6 +13948,13 @@ function recUploadOne(d) {
   if (log.seen[key]) { res.ok = true; res.skipped = true; res.message = "すでに保存済みです"; return res; }
   var loc = recResolveUploadFolder_(pin, name, d.lastModified);
   if (!loc.ok) { res.message = loc.message; return res; }
+  // v123: 同じ録音が、もう保存先にあるとき（直接のアップロードは届いていて、完了の知らせだけが届かなかったとき）は、もう1つ作らない
+  var same123 = rec123Same_(loc, pin, name, Number(d.size) || 0);
+  if (same123) {
+    rec123LogSaved_(log, d, pin, name, Number(d.size) || 0, same123, key);
+    res.ok = true; res.skipped = true; res.verified = true; res.message = "すでに保存済みです"; res.url = same123.getUrl(); res.path = loc.path; res.autosave = loc.autosave === true;
+    return res;
+  }
   var blob;
   try { blob = Utilities.newBlob(Utilities.base64Decode(b64), plan.mimeType, loc.name || name); }
   catch (e2) { res.message = "データを復元できません: " + e2; return res; }
@@ -16850,6 +16877,9 @@ function v112SetupCheck() {
   Logger.log("㉕ v122 の自己点検（稼働前リスト・コール数の注意・名簿）: " + (t122.pass === t122.total ? "すべて合格" : "不合格 " + t122.failed.join("・")));
   try { var s122 = v122Summary_(); Logger.log("㉖ 稼働前リスト：再アポ取得 追っている " + s122.kinds.reapo.open + "件（要相談 " + s122.kinds.reapo.esc + "件）・契約書回収 追っている " + s122.kinds.keiyaku.open + "件（要相談 " + s122.kinds.keiyaku.esc + "件）・出すとき " + s122.cfg.show + "・1時間のコール数の注意 " + (s122.cfg.pace.on ? s122.cfg.pace.min + "コール未満" : "出さない")); } catch (eS22) {}
   try { var p122 = pay122Seed_(false); Logger.log("㉗ 報酬の初期値（v122 のご依頼）：" + (p122.none ? "なし（公開版）" : (p122.skipped ? "入れてある" : (p122.rows || []).join("／")))); } catch (eP22) { Logger.log("㉗ 報酬の初期値：" + eP22); }
+  var t123 = v123SelfTest();
+  Logger.log("㉘ v123 の自己点検（録音の2重保存の防止・HDD保管）: " + (t123.pass === t123.total ? "すべて合格" : "不合格 " + t123.failed.join("・")));
+  try { var c123 = arc123Cfg_(), st123 = arc123Stations_(); Logger.log("㉙ 録音のHDD保管：" + (c123.on ? "動かす" : "止める") + "・ドライブに残す " + c123.keepDays + "日（アポの録音 " + c123.keepApoDays + "日）・保管用のパソコン " + st123.length + "台"); } catch (eA23) { Logger.log("㉙ 録音のHDD保管：" + eA23); }
 }
 
 
@@ -22038,3 +22068,704 @@ function v122Summary_() {
   });
   return out;
 }
+
+// ═══════════════════════════════════════════════════════════════════════
+// v123（2026-12-11）
+//  ⑴ 録音が保存されない人をなくす
+//     ・スマホの報告に「見ているフォルダ・その中の録音の数・きょうの電話／録音」を足す（録音の自動送信シートの右の列）
+//     ・管理者の点検に「録音が見つからない」を足す（つないである・許可もあるのに、きょうの録音が1件も無い人）
+//     ・同じ録音を2重に保存しない（アップロードの返事だけが届かなかったときに、予備の経路でもう1つ作っていた）
+//     ・ゴミ箱に入れた「年-月／日」のフォルダへは保存しない
+//  ⑵ 録音のHDD保管（arc_*）
+//     ・保管用のパソコン（管理者が登録したパソコン）が、保存先のドライブの録音を外付けHDDへ写す
+//     ・写した録音は、大きさと MD5（中身の指紋）がドライブと同じことを確かめてから「録音の保管台帳」に書く
+//     ・台帳に書けた録音だけを、決めた日数のあとでドライブのゴミ箱へ（ゴミ箱は 30日で空になる）
+//     ・同じ日のフォルダにある、中身が同じ録音（重複）は、1つを残して片付ける
+// ═══════════════════════════════════════════════════════════════════════
+var V123 = {
+  NOREC: "録音が見つからない",
+  REC_COLS: ["フォルダ（v123）", "フォルダの中（v123）", "きょうの電話／録音（v123）", "録音が見つからない（v123）"],
+  ARC_SHEET: "録音の保管台帳",
+  ARC_HEADER: ["保管日時", "PIN", "名前", "録音の日時", "電話番号", "ファイル名", "大きさ", "MD5", "HDDの場所", "ドライブのファイルID", "状態", "ドライブから消した日時", "保管したパソコン", "メモ"],
+  ST_SAVED: "HDDへ保存済み", ST_GONE: "ドライブから削除済み", ST_DUP: "重複のため削除", ST_BACK: "ドライブに戻した",
+  CFG_KEY: "V123_ARC_CFG", STN_KEY: "V123_ARC_STATIONS", RUN_KEY: "V123_ARC_RUN",
+  CHUNK: 6 * 1024 * 1024,
+  MAX_STATIONS: 3,
+  KEEP: [0, 1, 2, 3, 7, 14, 30],
+  KEEP_APO: [0, 7, 14, 30, 60, 90, 180],
+  EVERY: [5, 10, 15, 30, 60],
+  LAYOUTS: ["ym/d", "who/ym/d", "ym/d/who"]
+};
+var V123_CFG_DEFAULT = { on: true, keepDays: 1, keepApoDays: 30, layout: "ym/d", label: "E:\\a_アポインター音声\\ｈ_架電ログ", folderName: "ｈ_架電ログ",
+  everyMin: 10, perRun: 40, alertHours: 48, tidy: true, recMinCalls: 8 };
+function v123Now_() { return (typeof v117NowMs_ === "function") ? v117NowMs_() : new Date().getTime(); }
+function v123S_(v, n) { return String(v === null || v === undefined ? "" : v).replace(/[\r\n\t]+/g, " ").trim().slice(0, n || 200); }
+function rec123Trashed_(x) { try { return !!(x && x.isTrashed && x.isTrashed()); } catch (e) { return false; } }
+
+// ───────── ⑴ 同じ録音を2重に保存しない ─────────
+function rec123Origin_(o) { var s = String(o || "").trim(); return /^https:\/\/[A-Za-z0-9.\-]{3,80}(:\d{2,5})?$/.test(s) ? s : ""; }
+// アップロード用の一時URLを頼むときの見出し。アプリのページの場所（Origin）を付けると、ブラウザーがアップロードの返事（ファイルの番号）を読める
+function rec123SessionHeaders_(mime, size, origin) {
+  var h = { Authorization: "Bearer " + ScriptApp.getOAuthToken(), "X-Upload-Content-Type": mime, "X-Upload-Content-Length": String(size) };
+  var o = rec123Origin_(origin);
+  if (o) h.Origin = o;
+  return h;
+}
+function rec123SessionFetch_(meta, mime, size, origin) {
+  var url = "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true&fields=id,name,size";
+  var go = function (org) {
+    return UrlFetchApp.fetch(url, { method: "post", contentType: "application/json; charset=UTF-8", payload: JSON.stringify(meta),
+      headers: rec123SessionHeaders_(mime, size, org), muteHttpExceptions: true });
+  };
+  var res = go(origin), code = res.getResponseCode();
+  if ((code < 200 || code >= 300) && rec123Origin_(origin)) res = go("");   // Origin を付けて断られたときは、これまでの形でもう一度
+  return res;
+}
+// 保存先のフォルダに、同じ録音（同じ名前・同じ大きさ）がもうあるか。あれば、そのファイル
+function rec123Same_(loc, pin, originalName, size) {
+  try {
+    if (!loc || !loc.ok || !loc.folderId || !(Number(size) > 0)) return null;
+    var folder = DriveApp.getFolderById(loc.folderId);
+    var base = loc.autosave ? recAutosaveName_(pin, originalName, loc.atMs) : String(originalName || "");
+    if (!base) return null;
+    var dot = base.lastIndexOf("."), stem = dot > 0 ? base.slice(0, dot) : base, ext = dot > 0 ? base.slice(dot) : "";
+    for (var n = 1; n <= 6; n++) {
+      var it = folder.getFilesByName(n === 1 ? base : stem + "-" + n + ext), any = false;
+      while (it.hasNext()) {
+        var f = it.next(); any = true;
+        if (rec123Trashed_(f)) continue;
+        if (Number(f.getSize()) === Number(size)) return f;
+      }
+      if (!any) break;   // 連番は 元の名前 → -2 → -3 の順に付く。その名前が無ければ、先も無い
+    }
+  } catch (e) {}
+  return null;
+}
+// 「もう保存してある」と分かった録音を、録音取込ログに書く（次からは、ログだけで飛ばせる）
+function rec123LogSaved_(log, d, pin, name, size, file, key) {
+  try {
+    var url = file.getUrl(), inAuto = recInAutosave_(file);
+    log.sheet.appendRow([new Date(), d.auto ? "自動送信" : "アプリ", asText_(pin), FULL_NAME_MAP[pin] || "", name, size, inAuto ? ("指定フォルダ:" + url) : url, key]);
+  } catch (e) {}
+}
+// アップロードが終わったファイルが、ゴミ箱に入ったフォルダの中にあるときは、新しい「年-月／日」のフォルダへ移す
+function rec123Rescue_(file, atMs) {
+  try {
+    if (!file) return false;
+    var p = file.getParents(), hit = false, guard = 0, cur = null;
+    while (p.hasNext() && guard < 3) {
+      cur = p.next(); guard++;
+      if (rec123Trashed_(cur)) { hit = true; break; }
+      p = cur.getParents();
+    }
+    if (!hit) return false;
+    var day = recAutosaveDay_(atMs || v123Now_()).folder;
+    file.moveTo(day);
+    return true;
+  } catch (e) { return false; }
+}
+
+// ───────── ⑴ スマホの報告・管理者の点検 ─────────
+function rec123Report_(d) {
+  var r = rec121Report_(d);
+  var s = (d && d.state) || {}, x = s.v123, pin = rosterNormPin_(d && d.pin);
+  if (!r || !r.ok || !x || typeof x !== "object" || !FULL_NAME_MAP[pin]) return r;
+  try {
+    var sh = SpreadsheetApp.openById(SHEET_ID).getSheetByName(REC_AUTO_SHEET);
+    if (!sh) return r;
+    var cols = ensureCols_(sh, REC_AUTO_HEADER.concat([REC120_DIAG_COL]).concat(V121.REC_COLS).concat(V123.REC_COLS));
+    var v = sh.getRange(1, 1, sh.getLastRow(), 1).getValues(), row = 0;
+    for (var i = 1; i < v.length; i++) if (rosterNormPin_(v[i][0]) === pin) { row = i + 1; break; }
+    if (!row) return r;
+    var inside = ["録音 " + (Number(x.audio) || 0) + "件"];
+    if (Number(x.newest) > 0) inside.push("いちばん新しい録音 " + fmtJst_(new Date(Number(x.newest)), "MM/dd HH:mm"));
+    if (x.dirs && x.dirs.length) inside.push("中のフォルダ：" + x.dirs.slice(0, 6).map(function (n) { return v123S_(n, 24); }).join("・"));
+    if (x.found) inside.push("自動で見つけた場所：" + v123S_(x.found, 60));
+    if (x.putErr) inside.push("アップロードの返事：" + v123S_(x.putErr, 60));
+    var vals = [v111Txt_(v123S_(x.folder, 80)), v111Txt_(inside.join("／").slice(0, 300)), asText_((Number(x.calls) || 0) + "／" + (Number(x.today) || 0)), x.noRec ? "はい" : ""];
+    V123.REC_COLS.forEach(function (c, k) { sh.getRange(row, cols[c]).setValue(vals[k]); });
+  } catch (e) {}
+  return r;
+}
+function rec123Status_() {
+  var base = rec121Status_(), ext = {};
+  try {
+    var sh = SpreadsheetApp.openById(SHEET_ID).getSheetByName(REC_AUTO_SHEET);
+    if (sh && sh.getLastRow() > 1) {
+      var vals = sh.getRange(1, 1, sh.getLastRow(), sh.getLastColumn()).getValues(), hdr = vals[0].map(function (x) { return String(x).trim(); });
+      var ci = V123.REC_COLS.map(function (c) { return hdr.indexOf(c); }), di = hdr.indexOf(REC120_DIAG_COL);
+      vals.slice(1).forEach(function (r) {
+        var p = rosterNormPin_(r[0]); if (!p) return;
+        var g = function (k) { return ci[k] >= 0 ? String(r[ci[k]] || "").replace(/^'/, "") : ""; };
+        ext[p] = { folder: g(0), inside: g(1), cr: g(2), noRec: g(3) === "はい", diag0: di >= 0 && /フォルダの録音 0件/.test(String(r[di] || "")) };
+      });
+    }
+  } catch (e) {}
+  var min = 8; try { min = arc123Cfg_().recMinCalls; } catch (e2) {}
+  var counts = {}, active = 0;
+  (base.members || []).forEach(function (m) {
+    var x = ext[m.pin] || {};
+    m.folder = x.folder || ""; m.inFolder = x.inside || "";
+    var phone = m.state !== "Zoom Phone" && m.state !== "パソコン発信" && m.state !== "きょうは架電なし" && m.state !== "未接続" && m.state !== "許可待ち";
+    if (phone && m.connected && m.perm === "granted" && m.reportToday && m.callsToday >= min && !m.recToday && !m.pendingToday && (x.noRec || x.diag0)) {
+      m.state = V123.NOREC; m.fix = REC121_FIX[V123.NOREC] || "";
+    }
+    var info = [m.folder ? "見ているフォルダ：" + m.folder : "", m.inFolder].filter(function (t) { return t; }).join("・");
+    if (info) m.diag = info + (m.diag ? "・" + m.diag : "");
+    counts[m.state] = (counts[m.state] || 0) + 1;
+    if (m.callsToday > 0 && m.state !== "Zoom Phone" && m.state !== "パソコン発信") active++;
+  });
+  var order = {}; [V123.NOREC].concat(V121.SORT).forEach(function (s, i) { order[s] = i; });
+  (base.members || []).sort(function (a, b) { return (order[a.state] === undefined ? 99 : order[a.state]) - (order[b.state] === undefined ? 99 : order[b.state]) || (b.callsToday - a.callsToday); });
+  base.counts = counts; base.active = active;
+  base.ok = (counts["送れている"] || 0) + (counts["送っている"] || 0) + (counts["退勤（送り終わり）"] || 0);
+  base.noRec = counts[V123.NOREC] || 0;
+  base.v123 = true;
+  return base;
+}
+
+// ───────── ⑵ HDD保管：設定・保管用のパソコン ─────────
+function arc123Cfg_() {
+  var o = {};
+  try { o = JSON.parse(PropertiesService.getScriptProperties().getProperty(V123.CFG_KEY) || "{}") || {}; } catch (e) { o = {}; }
+  var c = {}, D = V123_CFG_DEFAULT;
+  Object.keys(D).forEach(function (k) { c[k] = (o[k] === undefined || o[k] === null) ? D[k] : o[k]; });
+  c.on = c.on !== false; c.tidy = c.tidy !== false;
+  if (V123.KEEP.indexOf(Number(c.keepDays)) < 0) c.keepDays = D.keepDays; else c.keepDays = Number(c.keepDays);
+  if (V123.KEEP_APO.indexOf(Number(c.keepApoDays)) < 0) c.keepApoDays = D.keepApoDays; else c.keepApoDays = Number(c.keepApoDays);
+  if (V123.EVERY.indexOf(Number(c.everyMin)) < 0) c.everyMin = D.everyMin; else c.everyMin = Number(c.everyMin);
+  if (V123.LAYOUTS.indexOf(String(c.layout)) < 0) c.layout = D.layout;
+  c.perRun = Math.max(5, Math.min(100, Math.round(Number(c.perRun) || D.perRun)));
+  c.alertHours = Math.max(12, Math.min(240, Math.round(Number(c.alertHours) || D.alertHours)));
+  c.recMinCalls = Math.max(3, Math.min(50, Math.round(Number(c.recMinCalls) || D.recMinCalls)));
+  c.label = v123S_(c.label, 120); c.folderName = v123S_(c.folderName, 60);
+  return c;
+}
+function arc123CfgSet_(vals) {
+  vals = vals || {};
+  var cur = arc123Cfg_(), next = {}, bad = [];
+  Object.keys(cur).forEach(function (k) { next[k] = cur[k]; });
+  var num = function (k, list, name) { if (vals[k] === undefined) return; var n = Number(vals[k]); if (list.indexOf(n) < 0) bad.push(name); else next[k] = n; };
+  if (vals.on !== undefined) next.on = !(vals.on === false || vals.on === "false" || vals.on === 0 || vals.on === "0");
+  if (vals.tidy !== undefined) next.tidy = !(vals.tidy === false || vals.tidy === "false" || vals.tidy === 0 || vals.tidy === "0");
+  num("keepDays", V123.KEEP, "ドライブに残す日数");
+  num("keepApoDays", V123.KEEP_APO, "アポの録音を残す日数");
+  num("everyMin", V123.EVERY, "確かめる間隔");
+  if (vals.layout !== undefined) { if (V123.LAYOUTS.indexOf(String(vals.layout)) < 0) bad.push("フォルダの分け方"); else next.layout = String(vals.layout); }
+  if (vals.perRun !== undefined) { var pr = Math.round(Number(vals.perRun)); if (!(pr >= 5 && pr <= 100)) bad.push("1回に写す数（5〜100）"); else next.perRun = pr; }
+  if (vals.alertHours !== undefined) { var ah = Math.round(Number(vals.alertHours)); if (!(ah >= 12 && ah <= 240)) bad.push("知らせるまでの時間（12〜240）"); else next.alertHours = ah; }
+  if (vals.recMinCalls !== undefined) { var mc = Math.round(Number(vals.recMinCalls)); if (!(mc >= 3 && mc <= 50)) bad.push("録音が無いと知らせる電話の数（3〜50）"); else next.recMinCalls = mc; }
+  if (vals.label !== undefined) next.label = v123S_(vals.label, 120);
+  if (vals.folderName !== undefined) next.folderName = v123S_(vals.folderName, 60);
+  if (bad.length) return { ok: false, message: "次の値を直してください：" + bad.join("・") };
+  PropertiesService.getScriptProperties().setProperty(V123.CFG_KEY, JSON.stringify(next));
+  var diff = Object.keys(next).filter(function (k) { return String(next[k]) !== String(cur[k]); }).map(function (k) { return k + "=" + next[k]; });
+  try { if (diff.length) logAudit("HDD保管の設定", "管理者", diff.join("／").slice(0, 200), ""); } catch (e) {}
+  return { ok: true, cfg: arc123Cfg_() };
+}
+function arc123Stations_() { var a = admGet_(V123.STN_KEY, []); return (a && a.length) ? a : []; }
+function arc123StationPub_(s) {
+  return { id: s.id, name: s.name, createdAt: s.createdAt || 0, lastAt: s.lastAt || 0, lastOkAt: s.lastOkAt || 0, lastMsg: s.lastMsg || "", saved: s.saved || 0, failed: s.failed || 0,
+    folder: s.folder || "", ver: s.ver || "", state: s.state || "" };
+}
+function arc123Register_(d) {
+  var name = v123S_(d.name, 40) || "保管用のパソコン", now = v123Now_();
+  var tok = admRandHex_(32), id = "st" + admRandHex_(4), out = null;
+  admLock_(function () {
+    var a = arc123Stations_();
+    a.push({ id: id, name: name, ua: v123S_(d.ua, 160), h: admSha256Hex_("arc:" + tok), createdAt: now, lastAt: 0, lastOkAt: 0, lastMsg: "", saved: 0, failed: 0 });
+    while (a.length > V123.MAX_STATIONS) a.shift();
+    admPut_(V123.STN_KEY, a);
+    out = { ok: true, id: id, token: tok, name: name };
+  });
+  try { logAudit("HDD保管", "管理者", "保管用のパソコンを登録", name); } catch (e) {}
+  return out;
+}
+function arc123Revoke_(d) {
+  var id = String(d.id || ""), hit = null;
+  admLock_(function () {
+    var a = arc123Stations_(), b = a.filter(function (s) { if (s.id === id) { hit = s; return false; } return true; });
+    if (hit) admPut_(V123.STN_KEY, b);
+  });
+  if (!hit) return { ok: false, message: "そのパソコンは、登録にありません" };
+  try { logAudit("HDD保管", "管理者", "保管用のパソコンの登録を消した", hit.name); } catch (e) {}
+  return { ok: true, stations: arc123Stations_().map(arc123StationPub_) };
+}
+// だれの要求か：管理者のログイン、または、登録してある保管用のパソコン（合言葉は、登録のときに1回だけ渡したもの。サーバーには指紋だけを置く）
+//   保管用のパソコンで管理者がログインしているときは、両方が付いてくる。そのときも、パソコンの名前で記録する
+function arc123Auth_(d) {
+  var tok = String((d && d.stationToken) || "");
+  if (/^[0-9a-f]{64}$/.test(tok)) {
+    var h = admSha256Hex_("arc:" + tok), a = arc123Stations_();
+    for (var i = 0; i < a.length; i++) if (admEq_(a[i].h || "", h)) return { ok: true, admin: !!ADM_REQ_OK_, station: a[i], who: a[i].name };
+  }
+  if (ADM_REQ_OK_) return { ok: true, admin: true, who: "管理者" };
+  return { ok: false };
+}
+function arc123Touch_(auth, patch) {
+  if (!auth || !auth.station) return;
+  try {
+    admLock_(function () {
+      var a = arc123Stations_();
+      a.forEach(function (s) { if (s.id === auth.station.id) { Object.keys(patch).forEach(function (k) { if (k === "saved" || k === "failed") s[k] = (s[k] || 0) + patch[k]; else s[k] = patch[k]; }); } });
+      admPut_(V123.STN_KEY, a);
+    });
+  } catch (e) {}
+}
+function arc123Run_() { return admGet_(V123.RUN_KEY, {}) || {}; }
+function arc123RunPut_(patch) {
+  try { var r = arc123Run_(); Object.keys(patch).forEach(function (k) { r[k] = patch[k]; }); admPut_(V123.RUN_KEY, r); } catch (e) {}
+}
+function arc123Err_(msg) {
+  try { var r = arc123Run_(), a = r.errors || []; a.push(fmtJst_(new Date(v123Now_()), "MM/dd HH:mm") + " " + v123S_(msg, 140)); while (a.length > 8) a.shift(); r.errors = a; admPut_(V123.RUN_KEY, r); } catch (e) {}
+}
+
+// ───────── ⑵ HDD保管：ドライブの録音を読む ─────────
+function arc123Api_(path, opt) {
+  var o = { headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken() }, muteHttpExceptions: true };
+  if (opt && opt.range) o.headers.Range = opt.range;
+  return UrlFetchApp.fetch("https://www.googleapis.com/drive/v3/" + path, o);
+}
+// フォルダ1つの中の録音（ゴミ箱のものは除く）。まず Drive API（MD5 つき）。使えないときは DriveApp（MD5 は、写すときに計算する）
+function arc123FolderFiles_(folder) {
+  var id = folder.getId(), out = [], token = "", guard = 0, okApi = true;
+  try {
+    do {
+      var res = arc123Api_("files?pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true&fields=" + encodeURIComponent("nextPageToken,files(id,name,size,md5Checksum,createdTime)") +
+        "&q=" + encodeURIComponent("'" + id + "' in parents and trashed=false") + (token ? "&pageToken=" + encodeURIComponent(token) : ""));
+      if (res.getResponseCode() !== 200) { okApi = false; break; }
+      var j = JSON.parse(res.getContentText() || "{}");
+      if (!j || !j.files) { okApi = false; break; }
+      j.files.forEach(function (f) {
+        if (!recIsAudio_(f.name)) return;
+        out.push({ id: String(f.id), name: String(f.name), size: Number(f.size) || 0, md5: String(f.md5Checksum || "").toLowerCase(), created: Date.parse(f.createdTime || "") || 0 });
+      });
+      token = j.nextPageToken || ""; guard++;
+    } while (token && guard < 10);
+  } catch (e) { okApi = false; }
+  if (okApi) return out;
+  out = [];
+  var it = folder.getFiles(), g = 0;
+  while (it.hasNext() && g < 6000) {
+    g++;
+    var f = it.next();
+    if (rec123Trashed_(f)) continue;
+    var nm = f.getName();
+    if (!recIsAudio_(nm)) continue;
+    out.push({ id: f.getId(), name: nm, size: Number(f.getSize()) || 0, md5: "", created: f.getDateCreated().getTime() });
+  }
+  return out;
+}
+// 保存先の「年-月／日」のフォルダ（ゴミ箱のものは除く。古い順）
+function arc123DayFolders_() {
+  var rootId = recAutosaveId_();
+  if (!rootId) throw new Error("録音の保存先（ドライブのフォルダ）が設定されていません");
+  var root = DriveApp.getFolderById(rootId), out = [];
+  var ymIt = root.getFolders();
+  while (ymIt.hasNext()) {
+    var ymF = ymIt.next(), ym = ymF.getName();
+    if (!/^\d{4}-\d{2}$/.test(ym) || rec123Trashed_(ymF)) continue;
+    var dIt = ymF.getFolders();
+    while (dIt.hasNext()) {
+      var dF = dIt.next(), dn = dF.getName();
+      if (!/^\d{2}$/.test(dn) || rec123Trashed_(dF)) continue;
+      out.push({ ym: ym, d: dn, key: ym + "-" + dn, folder: dF, ymFolder: ymF });
+    }
+  }
+  out.sort(function (a, b) { return a.key < b.key ? -1 : (a.key > b.key ? 1 : 0); });
+  return out;
+}
+function arc123Stem_(name) { var s = String(name || ""), dot = s.lastIndexOf("."); var st = dot > 0 ? s.slice(0, dot) : s; return st.replace(/-\d{1,2}$/, ""); }
+function arc123PinOf_(who) { var p = ""; Object.keys(FULL_NAME_MAP).forEach(function (k) { if (!p && FULL_NAME_MAP[k] === who) p = k; }); return p; }
+function arc123FileInfo_(f, day) {
+  var who = String(f.name).split("_")[0] || "", atMs = recParseStamp_(f.name, 0) || Date.parse(day.key + "T12:00:00+09:00");
+  var plain = String(f.name).replace(/-\d{1,2}(\.[A-Za-z0-9]+)$/, "$1");   // 連番（-2 など）は、電話番号に含めない
+  return { id: f.id, name: f.name, size: f.size, md5: f.md5 || "", ym: day.ym, d: day.d, who: who, pin: arc123PinOf_(who), phone: recPhoneIn_(plain) || "",
+    at: Utilities.formatDate(new Date(atMs), "Asia/Tokyo", "yyyy-MM-dd HH:mm:ss") };
+}
+// 録音の保管台帳：ファイルの番号 → { row, state }
+function arc123Sheet_() { return ensureSheet(SpreadsheetApp.openById(SHEET_ID), V123.ARC_SHEET, V123.ARC_HEADER); }
+// 戻り値：byId（ファイルの番号 → 行・状態）／sig（大きさ|名前（連番なし）|MD5 → あり。同じ録音がもう台帳にあるかを見る）
+function arc123Sig_(size, name, md5) { return (Number(size) || 0) + "|" + arc123Stem_(name) + "|" + String(md5 || "").toLowerCase(); }
+function arc123Index_(sh, tail) {
+  var out = { byId: {}, sig: {} }, last = sh.getLastRow();
+  if (last < 2) return out;
+  var n = last - 1, from = 2;
+  if (tail && n > tail) { from = last - tail + 1; n = tail; }
+  var v = sh.getRange(from, 6, n, 6).getValues();   // F ファイル名・G 大きさ・H MD5・I 場所・J 番号・K 状態
+  for (var i = 0; i < v.length; i++) {
+    var id = String(v[i][4] || ""); if (!id) continue;
+    var st = String(v[i][5] || ""), nm = String(v[i][0] || "").replace(/^'/, "");
+    out.byId[id] = { row: from + i, state: st };
+    if (st !== V123.ST_DUP) { out.sig[arc123Sig_(v[i][1], nm, v[i][2])] = true; out.sig[arc123Sig_(v[i][1], nm, "")] = true; }
+  }
+  return out;
+}
+function arc123Row_(info, md5, path, state, by, memo, goneAt) {
+  return [new Date(v123Now_()), asText_(info.pin || ""), info.who || "", asText_(info.at || ""), asText_(info.phone || ""), v111Txt_(info.name || ""), Number(info.size) || 0, md5 || "",
+    v111Txt_(path || ""), info.id, state, goneAt || "", v111Txt_(v123S_(by, 120)), v111Txt_(v123S_(memo, 160))];
+}
+// 写す録音の一覧（まだ台帳に無いもの。古い順）。同じ日のフォルダの、中身が同じ録音（重複）は、1つを残して片付ける
+function arc123List_(d, auth) {
+  var cfg = arc123Cfg_(), now = v123Now_();
+  if (!cfg.on && !(auth.admin && d.force)) return { ok: true, off: true, files: [], total: 0, cfg: arc123CfgPub_(cfg), now: now };
+  var sh = arc123Sheet_(), IX = arc123Index_(sh), idx = IX.byId, days = arc123DayFolders_();
+  var pending = [], dupRows = [], driveN = 0, t0 = new Date().getTime(), cut = false;
+  for (var i = 0; i < days.length; i++) {
+    if (new Date().getTime() - t0 > 150000) { cut = true; break; }
+    var day = days[i], files = arc123FolderFiles_(day.folder), groups = {};
+    driveN += files.length;
+    files.forEach(function (f) {
+      var k = arc123Sig_(f.size, f.name, f.md5);   // 同じ録音＝大きさ・名前（連番なし）・中身の指紋が同じ
+      (groups[k] || (groups[k] = [])).push(f);
+    });
+    Object.keys(groups).forEach(function (k) {
+      var g = groups[k];
+      // 残す1つ：もう台帳にあるもの → 名前に「-2」などが付いていないもの → 先にできたもの
+      g.sort(function (a, b) {
+        var ia = idx[a.id] ? 0 : 1, ib = idx[b.id] ? 0 : 1; if (ia !== ib) return ia - ib;
+        var sa = /-\d{1,2}\.[A-Za-z0-9]+$/.test(a.name) ? 1 : 0, sb = /-\d{1,2}\.[A-Za-z0-9]+$/.test(b.name) ? 1 : 0; if (sa !== sb) return sa - sb;
+        return (a.created || 0) - (b.created || 0) || (a.name < b.name ? -1 : 1);
+      });
+      g.forEach(function (f, n) {
+        if (idx[f.id]) return;
+        if (n > 0) { dupRows.push({ f: f, day: day, keep: g[0] }); return; }
+        if (IX.sig[k]) { dupRows.push({ f: f, day: day, keep: null }); return; }   // 前の回に写した録音の、もう1つ（かもしれない）
+        if (f.created && now - f.created < 120000) return;   // できたばかり（アップロードの直後）は、次の回に
+        pending.push(arc123FileInfo_(f, day));
+      });
+    });
+  }
+  // 重複を片付ける（1回に 80件まで）。中身の指紋（MD5）が同じと確かめられたものだけ。確かめられないものは、別の録音として写す
+  var dupDone = 0, dupSeen = 0;
+  dupRows.slice(0, 80).forEach(function (x) {
+    dupSeen++;
+    try {
+      var file = DriveApp.getFileById(x.f.id);
+      if (!recInAutosave_(file)) return;
+      var m = x.f.md5 || arc123Meta_(file).md5, same = false, keepName = "（HDD へ保管済みの録音）";
+      if (m && x.keep) { var km = x.keep.md5 || arc123Meta_(DriveApp.getFileById(x.keep.id)).md5; same = !!km && km === m; keepName = x.keep.name; }
+      else if (m) same = !!IX.sig[arc123Sig_(x.f.size, x.f.name, m)];
+      if (!same) {
+        x.f.md5 = m || "";
+        if (!(x.f.created && now - x.f.created < 120000)) pending.push(arc123FileInfo_(x.f, x.day));
+        return;
+      }
+      file.setTrashed(true);
+      sh.appendRow(arc123Row_(arc123FileInfo_(x.f, x.day), m, "", V123.ST_DUP, auth.who, "同じ録音：" + keepName, new Date(now)));
+      dupDone++;
+    } catch (e) { arc123Err_("重複を片付けられません：" + x.f.name + "（" + String(e && e.message || e).slice(0, 60) + "）"); }
+  });
+  pending.sort(function (a, b) { var ka = a.ym + a.d + a.at + a.name, kb = b.ym + b.d + b.at + b.name; return ka < kb ? -1 : (ka > kb ? 1 : 0); });   // 古い順（日 → 録音の時刻）
+  if (dupDone) { try { logAudit("ドライブから削除", auth.who, "重複 " + dupDone + "件", "同じ日のフォルダの、中身が同じ録音"); } catch (e2) {} }
+  arc123RunPut_({ listAt: now, drive: driveN, pending: pending.length, dups: dupRows.length - dupSeen });
+  return { ok: true, files: pending.slice(0, cfg.perRun), total: pending.length, drive: driveN, dupTrashed: dupDone, dupLeft: dupRows.length - dupSeen, cut: cut, cfg: arc123CfgPub_(cfg), now: now };
+}
+function arc123CfgPub_(c) { return { on: c.on, keepDays: c.keepDays, keepApoDays: c.keepApoDays, layout: c.layout, label: c.label, folderName: c.folderName, everyMin: c.everyMin, perRun: c.perRun, tidy: c.tidy, alertHours: c.alertHours, recMinCalls: c.recMinCalls }; }
+function arc123Md5Hex_(bytes) { return admHex_(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, bytes)); }
+// ファイルの大きさと MD5（Drive API。使えないときは、中身から計算する）
+function arc123Meta_(file) {
+  var id = file.getId(), ck = "arc123m:" + id, c = null;
+  try { c = JSON.parse(CacheService.getScriptCache().get(ck) || "null"); } catch (e0) { c = null; }
+  if (c && c.md5) return c;
+  var out = { size: Number(file.getSize()) || 0, md5: "" };
+  try {
+    var res = arc123Api_("files/" + encodeURIComponent(id) + "?supportsAllDrives=true&fields=" + encodeURIComponent("id,size,md5Checksum"));
+    if (res.getResponseCode() === 200) { var j = JSON.parse(res.getContentText() || "{}"); if (j && j.md5Checksum) { out.md5 = String(j.md5Checksum).toLowerCase(); if (j.size !== undefined) out.size = Number(j.size) || out.size; } }
+  } catch (e) {}
+  if (!out.md5 && out.size <= 45 * 1024 * 1024) { try { out.md5 = arc123Md5Hex_(file.getBlob().getBytes()); } catch (e2) {} }
+  if (out.md5) { try { CacheService.getScriptCache().put(ck, JSON.stringify(out), 21600); } catch (e3) {} }
+  return out;
+}
+function arc123Bytes_(file, offset, len) {
+  try {
+    var res = arc123Api_("files/" + encodeURIComponent(file.getId()) + "?alt=media&supportsAllDrives=true", { range: "bytes=" + offset + "-" + (offset + len - 1) });
+    var code = res.getResponseCode();
+    if (code === 206) { var b = res.getContent(); if (b && b.length === len) return b; }
+    if (code === 200) { var all = res.getContent(); if (all && all.length >= offset + len) return all.slice(offset, offset + len); }
+  } catch (e) {}
+  return file.getBlob().getBytes().slice(offset, offset + len);
+}
+function arc123File_(id) {
+  if (!/^[A-Za-z0-9_\-]{8,80}$/.test(String(id || ""))) return { err: { ok: false, code: "id", message: "ファイルの番号が正しくありません" } };
+  var f = null;
+  try { f = DriveApp.getFileById(String(id)); } catch (e) { return { err: { ok: false, code: "gone", message: "ドライブに、その録音が見つかりません" } }; }
+  if (!recInAutosave_(f)) return { err: { ok: false, code: "scope", message: "録音の保存先のフォルダの外にあるファイルは、扱えません" } };
+  return { file: f };
+}
+// 録音の中身を、少しずつ渡す（1回 6MB まで）
+function arc123Get_(d, auth) {
+  var x = arc123File_(d.id); if (x.err) return x.err;
+  var f = x.file;
+  if (rec123Trashed_(f)) return { ok: false, code: "gone", message: "その録音は、もうゴミ箱にあります" };
+  var meta = arc123Meta_(f), size = meta.size, offset = Math.max(0, Math.floor(Number(d.offset) || 0));
+  if (offset > size) return { ok: false, code: "range", message: "読む位置が、ファイルの大きさを超えています" };
+  var len = Math.min(V123.CHUNK, size - offset), bytes = len > 0 ? arc123Bytes_(f, offset, len) : [];
+  if (bytes.length !== len) return { ok: false, code: "read", message: "録音を読めませんでした（" + bytes.length + "／" + len + " バイト）" };
+  return { ok: true, id: f.getId(), offset: offset, n: len, size: size, md5: meta.md5, eof: offset + len >= size, b64: Utilities.base64Encode(bytes) };
+}
+// HDD へ写し終わった報告。大きさと MD5 がドライブと同じときだけ、台帳に書く
+function arc123Done_(d, auth) {
+  var x = arc123File_(d.id); if (x.err) return x.err;
+  var f = x.file, meta = arc123Meta_(f), md5 = String(d.md5 || "").toLowerCase(), size = Number(d.size) || 0;
+  if (!meta.md5) return { ok: false, code: "nomd5", message: "ドライブの側で、中身の指紋（MD5）を確かめられませんでした" };
+  if (size !== meta.size) { arc123Err_("大きさが違う：" + f.getName()); return { ok: false, code: "size", message: "HDD の録音の大きさが、ドライブと違います（HDD " + size + "／ドライブ " + meta.size + " バイト）" }; }
+  if (!/^[0-9a-f]{32}$/.test(md5) || md5 !== meta.md5) { arc123Err_("中身が違う：" + f.getName()); return { ok: false, code: "md5", message: "HDD の録音の中身（MD5）が、ドライブと違います。もう一度写します" }; }
+  var path = v123S_(d.path, 300), name = f.getName(), now = v123Now_(), dup = false;
+  var parent = null, day = null;
+  try { var pit = f.getParents(); if (pit.hasNext()) { parent = pit.next(); var gp = parent.getParents(); var ymN = gp.hasNext() ? gp.next().getName() : ""; day = { ym: ymN, d: parent.getName(), key: ymN + "-" + parent.getName() }; } } catch (e0) {}
+  if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day.key)) { var k = jstKey_(f.getDateCreated().getTime()); day = { ym: k.slice(0, 7), d: k.slice(8, 10), key: k }; }
+  var info = arc123FileInfo_({ id: f.getId(), name: name, size: meta.size, md5: meta.md5 }, day);
+  var lock = null; try { lock = LockService.getScriptLock(); lock.waitLock(15000); } catch (eL) { lock = null; }
+  try {
+    var sh = arc123Sheet_(), idx = arc123Index_(sh, 400).byId;
+    if (idx[info.id]) dup = true;
+    else sh.appendRow(arc123Row_(info, meta.md5, path, V123.ST_SAVED, auth.who + (d.label ? "（" + v123S_(d.label, 60) + "）" : ""), "", ""));
+  } finally { try { if (lock) lock.releaseLock(); } catch (e2) {} }
+  arc123Touch_(auth, { lastAt: now, lastOkAt: now, saved: dup ? 0 : 1, lastMsg: "" });
+  if (!dup) { try { var run = arc123Run_(); if (run.pending > 0) arc123RunPut_({ pending: run.pending - 1 }); } catch (eP) {} }
+  return { ok: true, already: dup };
+}
+// アポが取れた通話の録音（架電結果の録音URL）。この録音は、決めた日数のあいだ、ドライブにも残す
+function arc123ApoIds_() {
+  var out = {};
+  try {
+    var sh = SpreadsheetApp.openById(SHEET_ID).getSheetByName("架電結果");
+    if (!sh || sh.getLastRow() < 2) return out;
+    var hdr = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(function (x) { return String(x).trim(); });
+    var ri = hdr.indexOf("結果"), ui = hdr.indexOf("録音URL");
+    if (ri < 0 || ui < 0) return out;
+    var last = sh.getLastRow(), n = Math.min(last - 1, 12000);
+    var rv = sh.getRange(last - n + 1, ri + 1, n, 1).getValues(), uv = sh.getRange(last - n + 1, ui + 1, n, 1).getValues();
+    for (var i = 0; i < n; i++) {
+      if (!/アポ/.test(String(rv[i][0] || ""))) continue;
+      var m = String(uv[i][0] || "").match(/\/d\/([A-Za-z0-9_\-]{8,80})/);
+      if (m) out[m[1]] = true;
+    }
+  } catch (e) {}
+  return out;
+}
+// 夜の照合（録音と架電記録のひも付け）が済んだ日（PIN → 年-月-日）
+function arc123ScanDays_() {
+  var out = {};
+  try {
+    var sh = SpreadsheetApp.openById(SHEET_ID).getSheetByName(REC_CONFIG_SHEET);
+    if (!sh || sh.getLastRow() < 2) return out;
+    sh.getRange(2, 1, sh.getLastRow() - 1, 6).getValues().forEach(function (r) {
+      var p = rosterNormPin_(r[0]); if (!p) return;
+      var k = isDate_(r[5]) ? jstKey_(r[5].getTime()) : (String(r[5] || "").replace(/\//g, "-").match(/\d{4}-\d{1,2}-\d{1,2}/) || [""])[0];
+      if (k) { var q = k.split("-"); k = q[0] + "-" + ("0" + q[1]).slice(-2) + "-" + ("0" + q[2]).slice(-2); if (!out[p] || k > out[p]) out[p] = k; }
+    });
+  } catch (e) {}
+  return out;
+}
+function arc123DayDiff_(a, b) { return Math.round((Date.parse(b + "T00:00:00+09:00") - Date.parse(a + "T00:00:00+09:00")) / 86400000); }
+function arc123FolderEmpty_(folder) {
+  try {
+    var res = arc123Api_("files?pageSize=1&supportsAllDrives=true&includeItemsFromAllDrives=true&fields=" + encodeURIComponent("files(id)") + "&q=" + encodeURIComponent("'" + folder.getId() + "' in parents and trashed=false"));
+    if (res.getResponseCode() === 200) { var j = JSON.parse(res.getContentText() || "{}"); if (j && j.files) return j.files.length === 0; }
+  } catch (e) {}
+  var it = folder.getFiles(); while (it.hasNext()) { if (!rec123Trashed_(it.next())) return false; }
+  var ft = folder.getFolders(); while (ft.hasNext()) { if (!rec123Trashed_(ft.next())) return false; }
+  return true;
+}
+// HDD へ写したことを確かめた録音を、決めた日数のあとで、ドライブのゴミ箱へ（ゴミ箱は 30日で空になる。それまでは「ドライブに戻す」で戻せる）
+function arc123Sweep_(who, maxN) {
+  var cfg = arc123Cfg_(), now = v123Now_(), today = jstKey_(now), out = { ok: true, trashed: 0, waitDays: 0, waitScan: 0, apoKept: 0, missing: 0, left: 0, tidied: 0 };
+  var sh = arc123Sheet_(), last = sh.getLastRow();
+  if (last < 2) return out;
+  var n = Math.min(last - 1, 20000), from = last - n + 1, v = sh.getRange(from, 1, n, 12).getValues();
+  var apo = null, scan = null, cap = Math.max(1, Number(maxN) || 150), t0 = new Date().getTime();
+  for (var i = 0; i < v.length; i++) {
+    if (String(v[i][10]) !== V123.ST_SAVED) continue;
+    if (out.trashed >= cap || new Date().getTime() - t0 > 200000) { out.left++; continue; }
+    var id = String(v[i][9] || ""), recDay = String(v[i][3] || "").replace(/^'/, "").slice(0, 10), pin = rosterNormPin_(String(v[i][1] || "").replace(/^'/, ""));
+    if (!id || !/^\d{4}-\d{2}-\d{2}$/.test(recDay)) continue;
+    var age = arc123DayDiff_(recDay, today);
+    if (apo === null) apo = arc123ApoIds_();
+    var isApo = !!apo[id], keep = isApo ? cfg.keepApoDays : cfg.keepDays;
+    if (age < keep) { if (isApo) out.apoKept++; else out.waitDays++; continue; }
+    if (!isApo && keep > 0) {   // 夜の照合（架電記録とのひも付け）が済むまで待つ。2日たっても済まないときは、消す
+      if (scan === null) scan = arc123ScanDays_();
+      if (!(scan[pin] && scan[pin] >= recDay) && age < keep + 2) { out.waitScan++; continue; }
+    }
+    var state = V123.ST_GONE, memo = "";
+    try {
+      var f = DriveApp.getFileById(id);
+      if (!recInAutosave_(f)) { continue; }
+      if (!rec123Trashed_(f)) f.setTrashed(true);
+    } catch (e) { memo = "ドライブに見つかりません（すでに消されています）"; out.missing++; }
+    sh.getRange(from + i, 11, 1, 2).setValues([[state, new Date(now)]]);
+    if (memo) sh.getRange(from + i, 14).setValue(memo);
+    out.trashed++;
+  }
+  // 空になった「日」「年-月」のフォルダも片付ける（きょうのフォルダは残す）
+  if (cfg.tidy) {
+    try {
+      var days = arc123DayFolders_(), months = {};
+      days.forEach(function (dy) {
+        months[dy.ym] = months[dy.ym] || { folder: dy.ymFolder, left: 0 };
+        if (dy.key >= today) { months[dy.ym].left++; return; }
+        if (arc123FolderEmpty_(dy.folder)) { dy.folder.setTrashed(true); out.tidied++; } else months[dy.ym].left++;
+      });
+      Object.keys(months).forEach(function (ym) { if (ym < today.slice(0, 7) && months[ym].left === 0 && arc123FolderEmpty_(months[ym].folder)) { months[ym].folder.setTrashed(true); out.tidied++; } });
+    } catch (eT) {}
+  }
+  if (out.trashed) { try { logAudit("ドライブから削除", who || "システム", out.trashed + "件", "HDD へ写したことを確かめた録音（ゴミ箱へ。30日のあいだは戻せます）"); } catch (e3) {} }
+  arc123RunPut_({ sweepAt: now, sweepTrashed: out.trashed, sweepLeft: out.left });
+  return out;
+}
+function arc123Counts_(sh) {
+  var c = { saved: 0, gone: 0, dup: 0, back: 0, today: 0, total: 0, lastAt: 0 };
+  var last = sh.getLastRow(); if (last < 2) return c;
+  var n = Math.min(last - 1, 20000), v = sh.getRange(last - n + 1, 1, n, 11).getValues(), today = jstKey_(v123Now_());
+  v.forEach(function (r) {
+    var st = String(r[10] || ""); if (!st) return;
+    c.total++;
+    if (st === V123.ST_SAVED) c.saved++; else if (st === V123.ST_GONE) c.gone++; else if (st === V123.ST_DUP) c.dup++; else if (st === V123.ST_BACK) c.back++;
+    if (st !== V123.ST_DUP && isDate_(r[0])) { var t = r[0].getTime(); if (jstKey_(t) === today) c.today++; if (t > c.lastAt) c.lastAt = t; }
+  });
+  return c;
+}
+function arc123RowPub_(r) {
+  var s = function (x) { return String(x === null || x === undefined ? "" : x).replace(/^'/, ""); };
+  return { savedAt: isDate_(r[0]) ? fmtJst_(r[0], "MM/dd HH:mm") : s(r[0]), pin: s(r[1]), who: s(r[2]), at: s(r[3]), phone: s(r[4]), name: s(r[5]), size: Number(r[6]) || 0, path: s(r[8]), id: s(r[9]),
+    state: s(r[10]), goneAt: isDate_(r[11]) ? fmtJst_(r[11], "MM/dd HH:mm") : s(r[11]), goneMs: isDate_(r[11]) ? r[11].getTime() : 0, by: s(r[12]), memo: s(r[13]) };
+}
+function arc123Status_(d, auth) {
+  var cfg = arc123Cfg_(), sh = arc123Sheet_(), run = arc123Run_(), now = v123Now_();
+  var out = { ok: true, now: now, cfg: arc123CfgPub_(cfg), counts: arc123Counts_(sh), run: { listAt: run.listAt || 0, drive: run.drive || 0, pending: run.pending || 0, dups: run.dups || 0, sweepAt: run.sweepAt || 0, errors: run.errors || [] },
+    stations: arc123Stations_().map(arc123StationPub_), me: auth.station ? auth.station.id : "", admin: !!auth.admin };
+  try { var a = recAutosaveCheck_(false); out.drive = { name: a.name || "", url: a.url || "", ok: !!a.ok }; } catch (e) { out.drive = { name: "", url: "", ok: false }; }
+  if (auth.admin) {
+    var last = sh.getLastRow(), n = Math.min(Math.max(0, last - 1), 12);
+    out.recent = n ? sh.getRange(last - n + 1, 1, n, V123.ARC_HEADER.length).getValues().map(arc123RowPub_).reverse() : [];
+  }
+  return out;
+}
+// 台帳を探す（名前・電話番号・ファイル名・日付）
+function arc123Find_(d) {
+  var q = v123S_(d.q, 60).toLowerCase(), day = String(d.day || "").trim(), qd = q.replace(/[^0-9]/g, "");
+  var sh = arc123Sheet_(), last = sh.getLastRow(), out = [];
+  if (last < 2) return { ok: true, rows: [], total: 0 };
+  var n = Math.min(last - 1, 20000), v = sh.getRange(last - n + 1, 1, n, V123.ARC_HEADER.length).getValues(), total = 0;
+  for (var i = v.length - 1; i >= 0; i--) {
+    var r = arc123RowPub_(v[i]);
+    if (!r.id || r.state === V123.ST_DUP) continue;
+    if (day && r.at.slice(0, 10) !== day) continue;
+    if (q) {
+      var hay = (r.who + " " + r.name + " " + r.phone + " " + r.at).toLowerCase();
+      if (hay.indexOf(q) < 0 && !(qd.length >= 4 && r.phone.replace(/[^0-9]/g, "").indexOf(qd) >= 0)) continue;
+    }
+    total++;
+    if (out.length < 60) out.push(r);
+  }
+  return { ok: true, rows: out, total: total };
+}
+// ゴミ箱へ入れた録音を、ドライブに戻す（30日のあいだ）
+function arc123Restore_(d) {
+  var id = String(d.id || "");
+  var sh = arc123Sheet_(), idx = arc123Index_(sh).byId, hit = idx[id];
+  if (!hit) return { ok: false, message: "台帳に、その録音がありません" };
+  var f = null;
+  try { f = DriveApp.getFileById(id); } catch (e) { return { ok: false, message: "ドライブのゴミ箱にも、もうありません（30日を過ぎると、ゴミ箱から消えます）。HDD の録音を使ってください" }; }
+  try { f.setTrashed(false); } catch (e2) { return { ok: false, message: "戻せませんでした：" + String(e2 && e2.message || e2).slice(0, 80) }; }
+  var at = Date.parse(String(sh.getRange(hit.row, 4).getValue() || "").replace(/^'/, "").replace(" ", "T") + "+09:00") || v123Now_();
+  rec123Rescue_(f, at);
+  sh.getRange(hit.row, 11, 1, 2).setValues([[V123.ST_BACK, ""]]);
+  sh.getRange(hit.row, 14).setValue("管理者がドライブに戻した（" + fmtJst_(new Date(v123Now_()), "MM/dd HH:mm") + "）");
+  try { logAudit("HDD保管", "管理者", "録音をドライブに戻した", f.getName()); } catch (e3) {}
+  return { ok: true, url: f.getUrl() };
+}
+// 保管用のパソコンからの知らせ（動いているか・フォルダ・エラー）
+function arc123Report_(d, auth) {
+  var s = (d && d.state) || {}, now = v123Now_();
+  arc123Touch_(auth, { lastAt: now, lastMsg: v123S_(s.err, 160), folder: v123S_(s.folder, 80), ver: v123S_(s.ver, 12), state: v123S_(s.state, 30), failed: Math.max(0, Math.min(1000, Math.round(Number(s.failedNow) || 0))) });
+  if (s.err) arc123Err_((auth.who || "") + "：" + s.err);
+  if (s.state === "ok") arc123Touch_(auth, { lastOkAt: now });
+  return { ok: true, now: now };
+}
+// 夜の処理：ドライブの片付け・保管用のパソコンが止まっていないか・録音が届いていない人
+function arc123Nightly_() {
+  var cfg = arc123Cfg_(), notes = [], now = v123Now_();
+  if (cfg.on) {
+    try { var sw = arc123Sweep_("システム", 300); if (sw.trashed || sw.tidied) notes.push("HDD へ写した録音 " + sw.trashed + "件を、ドライブのゴミ箱へ" + (sw.tidied ? "（空のフォルダ " + sw.tidied + "個も）" : "")); } catch (e) { notes.push("⚠ ドライブの片付けに失敗：" + String(e && e.message || e).slice(0, 80)); }
+    try {
+      var sh = arc123Sheet_(), idx = arc123Index_(sh).byId, days = arc123DayFolders_(), old = 0, all = 0, lim = now - cfg.alertHours * 3600000, t0 = new Date().getTime();
+      for (var i = 0; i < days.length && new Date().getTime() - t0 < 60000; i++) arc123FolderFiles_(days[i].folder).forEach(function (f) { if (idx[f.id]) return; all++; if (f.created && f.created < lim) old++; });
+      var st = arc123Stations_(), lastOk = 0; st.forEach(function (s) { if ((s.lastOkAt || 0) > lastOk) lastOk = s.lastOkAt; });
+      if (old > 0) {
+        var why = !st.length ? "保管用のパソコンが、まだ登録されていません" : (lastOk ? "保管用のパソコンが、" + fmtJst_(new Date(lastOk), "MM/dd HH:mm") + " から動いていません" : "保管用のパソコンが、まだ1回も動いていません");
+        notes.push("⚠ HDD へ写していない録音が " + all + "件（うち " + cfg.alertHours + "時間より前のもの " + old + "件）。" + why);
+        try {
+          notifyDispatch_("録音の保管", [DAILY_REPORT_TO], "【録音のHDD保管】写していない録音が " + all + "件あります",
+            why + "。\n\nドライブに、まだ HDD へ写していない録音が " + all + "件あります（" + cfg.alertHours + "時間より前のもの " + old + "件）。\n\n" +
+            "■ 直し方\n① 保管用のパソコンの電源を入れ、外付けHDD をつなぐ\n② そのパソコンの Chrome で、アプリ（管理者の画面、またはログインの画面）を開いたままにする\n" +
+            "③「💽 録音のHDD保管」に「🔓 許可」が出ていたら、1回押す\n\n写し終わると、この知らせは止まります。録音は、HDD へ写したことを確かめるまで、ドライブから消しません。\n\n川嶋メソッド テレアポ業務管理システム",
+            "録音のHDD保管", "ARC123-" + jstKey_(now));
+        } catch (eN) {}
+      } else if (all > 0) notes.push("HDD へ写すのを待っている録音 " + all + "件");
+    } catch (e2) { notes.push("⚠ HDD保管の見張りに失敗：" + String(e2 && e2.message || e2).slice(0, 80)); }
+  } else notes.push("HDD保管は「止める」になっています");
+  try {
+    var S = rec123Status_(), nr = (S.members || []).filter(function (m) { return m.state === V123.NOREC; });
+    if (nr.length) notes.push("⚠ 録音が1件も届いていない人：" + nr.map(function (m) { return m.name + "（架電 " + m.callsToday + "件）"; }).join("・") + "。本人の画面に、直し方を出しています");
+  } catch (e3) {}
+  return notes.join("\n");
+}
+
+// ───────── 同期・要求の入口・自己点検 ─────────
+function v123FetchExtras_(pin) {
+  var c = arc123Cfg_();
+  return { v: 123, rec: { minCalls: c.recMinCalls } };
+}
+function v123Handle_(d) {
+  var t = String((d && d.type) || "");
+  function J(o) { return jsonOut_(o); }
+  function R(o) { return J({ status: "ok", handled: true, result: o }); }
+  var DENY = { ok: false, code: "arc_auth", message: "保管用のパソコンの登録が見つかりません。管理者の画面の「💽 録音のHDD保管」で、このパソコンを登録し直してください" };
+  try {
+    switch (t) {
+      case "rec_auto_report": return R(rec123Report_(d));
+      case "rec_status_v121": return R(rec123Status_());
+      // 管理者だけ（ADMIN_ONLY_TYPES に登録済み）
+      case "arc_station_register": return R(arc123Register_(d));
+      case "arc_station_revoke": return R(arc123Revoke_(d));
+      case "arc_cfg_set": return R(arc123CfgSet_(d.values || {}));
+      case "arc_restore": return R(arc123Restore_(d));
+      // 管理者、または、登録してある保管用のパソコン
+      case "arc_status": case "arc_list": case "arc_get": case "arc_done": case "arc_sweep": case "arc_report": case "arc_find": {
+        var auth = arc123Auth_(d);
+        if (!auth.ok) return R(DENY);
+        if (t === "arc_status") return R(arc123Status_(d, auth));
+        if (t === "arc_list") return R(arc123List_(d, auth));
+        if (t === "arc_get") return R(arc123Get_(d, auth));
+        if (t === "arc_done") return R(arc123Done_(d, auth));
+        if (t === "arc_sweep") return R(arc123Cfg_().on || auth.admin ? arc123Sweep_(auth.who, 150) : { ok: true, off: true, trashed: 0 });
+        if (t === "arc_report") return R(arc123Report_(d, auth));
+        return R(arc123Find_(d));
+      }
+      default: return null;
+    }
+  } catch (err) {
+    return J({ status: "error", handled: true, type: t, message: String(err && err.message || err).slice(0, 300) });
+  }
+}
+function v123SelfTest() {
+  var res = [];
+  function ok(name, cond) { res.push({ name: name, ok: !!cond }); }
+  ok("版が v123", GAS_VERSION === "v123");
+  ok("管理者だけの要求（登録・設定・戻す）", ["arc_station_register", "arc_station_revoke", "arc_cfg_set", "arc_restore"].every(function (t) { return !!ADMIN_ONLY_TYPES[t]; }));
+  ok("保管用のパソコンの要求は、管理者専用の一覧に入れていない（合言葉で確かめる）", ["arc_list", "arc_get", "arc_done", "arc_sweep", "arc_report", "arc_status"].every(function (t) { return !ADMIN_ONLY_TYPES[t]; }));
+  ok("合言葉がない要求は断る", arc123Auth_({}).ok === false || ADM_REQ_OK_ === true);
+  ok("設定の初期値：1日残す・アポの録音は 30日", (function () { var c = V123_CFG_DEFAULT; return c.keepDays === 1 && c.keepApoDays === 30 && c.on === true; })());
+  ok("Origin は https だけ", rec123Origin_("https://sukima-group.github.io") === "https://sukima-group.github.io" && rec123Origin_("http://x.example") === "" && rec123Origin_("https://a b") === "");
+  ok("名前の末尾の連番を外す", arc123Stem_("片山佳代_2026-12-10_090752_0748377151-2.m4a") === "片山佳代_2026-12-10_090752_0748377151" && arc123Stem_("a_2026-12-10_090752.m4a") === "a_2026-12-10_090752");
+  ok("日数の差", arc123DayDiff_("2026-12-10", "2026-12-11") === 1 && arc123DayDiff_("2026-11-30", "2026-12-02") === 2);
+  ok("点検の状態に「録音が見つからない」", !!REC121_FIX[V123.NOREC]);
+  ok("MD5", arc123Md5Hex_(Utilities.newBlob("abc").getBytes()) === "900150983cd24fb0d6963f7d28e17f72");
+  var failed = res.filter(function (r) { return !r.ok; }).map(function (r) { return r.name; });
+  return { total: res.length, pass: res.length - failed.length, failed: failed, results: res };
+}
+REC121_FIX[V123.NOREC] = "本人のスマホで、アプリが見ているフォルダに、きょうの録音が1件もありません。①アプリを開き直す（v123 のアプリは、通話の録音のフォルダを自動で探し直します）" +
+  "②直らないときは、ホームの赤い帯「直し方を見る」→「📂 フォルダを選び直す」で「Recordings」を選ぶ ③スマホの「電話」アプリ →︙→ 設定 → 通話を録音 →「通話の自動録音」が ON かを確かめる";

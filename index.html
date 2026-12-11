@@ -85,6 +85,9 @@ kbd{display:inline-block;padding:1px 6px;border:1px solid #cbd5e1;border-bottom-
 /* ==========================================================================
    川嶋メソッド テレアポ管理 PWA  v32 (15分刻みシフト + 再架電保存バグ修正 + 管理者シフトExcel取得)
    ==========================================================================
+   v123 変更（2026-12-11。詳しくは README.md）:
+   - ⑴ 🎙 録音が保存されない人をなくす：通話の録音のフォルダを、確かめるたびに自動で探し直す（これまでは、つないだ瞬間だけ）。きょうの電話が 8件あって録音が1件も無いときは、本人の画面に赤い帯と「直し方」、管理者の画面の先頭にも出す。同じ録音を2重に送らない
+   - ⑵ 💽 録音のHDD保管：管理者が登録したパソコンが、ドライブの録音を外付けHDD へ自動で写す → 大きさと MD5 を確かめて台帳に書く → 台帳に書けた録音だけを、決めた日数のあとでドライブから消す（ログインの画面のままでも動く）
    v122 変更（2026-12-10。詳しくは README.md）:
    - ⑴ 📋 稼働前リスト（再アポ取得・契約書回収）：管理者が「先に電話する先」を担当ごとに登録 → 稼働の始め（出勤の打刻・アプリを開いたとき）に、本人の画面に一覧が自動で開く → 電話のあとは結果を必ず登録 → 台帳（再アポ台帳・契約書回収台帳・稼働前リストの記録）
    - ⑵ ⏱ 1時間のコール数の注意：目安（はじめは 12）を下回っている人を、管理者の画面の先頭・リアルタイム現況と、本人の画面に出す
@@ -277,7 +280,7 @@ var SHIFT_NOTIFY_TO = CONFIG.NOTIFY.SHIFT_TO;
 var DAILY_REPORT_TO = CONFIG.NOTIFY.DAILY_REPORT_TO;  /* v14: 退勤レポート通知先 */
 
 /* v26: 起動時キャッシュクリア - 旧バージョンのキャッシュを強制削除 */
-var APP_VERSION="v122";
+var APP_VERSION="v123";
 /* v35: 会社ロゴ(スキマ) 埋め込み - オフラインでも表示 */
 var LOGO="data:image/png;base64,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";
 (function(){
@@ -3646,6 +3649,7 @@ function applyServerState(staff,d,opts,cb){
     if(d.v119){try{x119Extras(staff,d.v119)}catch(eX19x){}}   /* v119: マイクのチェックの設定・スマホの電話を使ってよいか */
     if(d.v120){try{x120Extras(staff,d.v120)}catch(eX20x){}}   /* v120: 契約書回収のおいでん（きょう電話する先） */
     if(d.v122){try{x122Extras(staff,d.v122)}catch(eX22x){}}   /* v122: 稼働前リスト（再アポ取得・契約書回収）・1時間のコール数の注意の設定 */
+    if(d.v123){try{x123Extras(staff,d.v123)}catch(eX23x){}}   /* v123: 録音が1件も無いときに知らせる、電話の数 */
     /* v28: NGリスト (全アポインター共有 - サーバーが正) */
     if(d.ngList!==undefined){
       ngList=d.ngList||[];
@@ -7935,6 +7939,8 @@ function admTopCards(){
   var h='',s=admTop.shifts;
   var card='background:#fff;border-radius:14px;padding:12px;margin-bottom:12px;border:1.5px solid ';
   h+=verBanner(true);
+  try{h+=x123RecAdm()}catch(eX23r){}   /* v123: 録音が保存されていない人 */
+  try{h+=x123ArcAdmTop()}catch(eX23s){}   /* v123: このパソコンの HDD保管に、直すところがあるとき */
   try{h+=x122PaceAdm()}catch(eX22p){}   /* v122: 1時間のコール数が目安を下回っている人 */
   /* シフト申請（すべての月の承認待ち）＋今月・来月の提出状況 */
   if(s&&s.count){
@@ -7965,6 +7971,7 @@ function admTopCards(){
   /* 録音の自動送信（v121：送れた割合・直し方・本人へ知らせる） */
   try{h+=x121UpdBanner()}catch(eX21u){}
   try{h+=x121AdmRec()}catch(eX21r){h+='<div style="font-size:11px;color:#b91c1c;margin-bottom:10px">v121 の録音の点検を表示できませんでした：'+htmlEsc(String(eX21r&&eX21r.message||eX21r))+'</div>'}
+  try{h+=x123AdminCards()}catch(eX23a){}   /* v123: 録音のHDD保管 */
   try{h+=x121AdmOps()}catch(eX21o){}   /* v121: 架電の流れ（コールセンター式の指標） */
   try{h+=x118AdminCards()}catch(eX18){h+='<div style="font-size:11px;color:#b91c1c;margin-bottom:10px">v118 のカードを表示できませんでした：'+htmlEsc(String(eX18&&eX18.message||eX18))+'</div>'}   /* v118: 取り込み・成果報酬の案件・案件の設定 */
   try{h+=x120AdminCards()}catch(eX20){}   /* v120: 契約書回収のおいでん */
@@ -15793,6 +15800,884 @@ function x122LiveRow(lv){
   return '<tr class="x122LivePace" data-low="'+(p.low?1:0)+'"><td colspan="8" style="padding:2px 5px 8px;font-size:10px;line-height:1.6;background:'+c[0]+';color:'+c[1]+'">'+(p.low?'⚠ <b>1時間 '+p.min+'コールを下回っています</b>　':'⏱ 1時間のコール数　')+htmlEsc(x122PaceTxt(p))+(p.onBreak?'（休憩中）':(p.out?'（退勤済み）':''))+'</td></tr>';
 }
 try{if(X117.adm.open.f122===undefined)X117.adm.open.f122=true}catch(eO122){}
+/* ══════════════════════════════════════════════════════════════════════
+   v123 ⑴ 録音が保存されない人をなくす
+   2026-12-11 の点検で分かったこと：
+    ・自動保存が動いているのは 1名だけ。ほかの人は「つないだ・許可あり」なのに「フォルダの録音 0件」のままだった
+    ・アプリは、つないだフォルダの直下しか見ない。「Recordings の中の Call」を探すのは、フォルダをつないだ瞬間だけ（v119）。
+      それより前につないだ人・つないだときに Call がまだ無かった人は、録音の無い場所を見続ける
+    ・録音が 0件でも「つないだ＝正常」として扱い、本人にも管理者にも出していなかった
+    ・アップロードの返事が読めないと、予備の経路でもう1回送り、ドライブに同じ録音が2つ（-2）できていた
+   v123：
+    ・確かめるたびに、通話の録音のフォルダを探し直す（覚えている場所 → つないだフォルダ → よくある場所 → 中のフォルダを3段まで）
+    ・きょう 8件（設定）電話して、きょうの録音が1件も無いときは、赤い帯と「直し方」を出す。管理者にも知らせる
+    ・アップロードの返事が読めないときは、サーバーに、保存先で同じ録音を探してもらう（もう1回は送らない）
+   ══════════════════════════════════════════════════════════════════════ */
+var X123={rec:{min:8,info:null,ensured:null,digAt:0,digN:0,found:"",noRec:false,calls:0,recToday:0,help:false,busy:false,msg:"",putErr:"",carry:null,shownDay:""},
+  arc:{st:null,handle:null,perm:"none",folderName:"",cfg:null,status:null,busy:false,run:null,last:null,log:[],err:"",state:"",nextAt:0,booted:false,timer:null,admBusy:"",admErr:"",
+    find:{rows:null,busy:false,total:0},play:null,note:""}};
+var X123_DIG_GAP=10*60000;
+var X123_KNOWN=[["Call"],["call"],["通話"],["通話録音"],["Recordings","Call"],["Recording","Call"],["録音","Call"],["Record","Call"],["Call Recordings"],["CallRecordings"],["Recordings","Call Recordings"],
+  ["Music","Recordings","Call Recordings"],["MIUI","sound_recorder","call_rec"],["sound_recorder","call_rec"],["call_rec"],["PhoneRecord"],["Record","PhoneRecord"],["Sounds","CallRecord"],["CallRecord"]];
+function x123DirLike(n){return /^(calls?|call[ _\-]?rec(ord(ing)?s?)?|通話|通話録音|通話の録音|phone[ _\-]?record(s|ings?)?|callrecord(ings?)?)$/i.test(String(n||"").trim())}
+function x123FileLike(n){n=String(n||"");return /通話|call|電話|tel|phone/i.test(n)||/(^|[^\d])\d{9,11}([^\d]|$)/.test(n)}
+/* 機種名：Galaxy A25 5G（SM-A253…）も読む */
+var x123Model0=x120Model;
+x120Model=function(m){m=String(m||"").trim();if(/^SM-A253/i.test(m))return "Galaxy A25 5G ("+m+")";return x123Model0(m)};
+/* 同期：録音が無いと知らせる電話の数（管理者の設定） */
+function x123Extras(staff,v){try{if(v&&v.rec&&Number(v.rec.minCalls)>0)X123.rec.min=Number(v.rec.minCalls)}catch(e){}}
+
+/* ── フォルダ1つの中身：録音の数・通話の録音らしい名前の数・いちばん新しい日時・中のフォルダ ── */
+function x123Sum(dir,max){
+  var o={audio:0,like:0,newest:0,entries:0,dirs:[],sub:[]},lim=max||4000;
+  if(!dir||!dir.values)return Promise.resolve(o);
+  var it;try{it=dir.values()}catch(e0){return Promise.resolve(o)}
+  function step(){
+    return it.next().then(function(r){
+      if(r.done||o.entries>=lim)return o;
+      var e=r.value;o.entries++;
+      if(e&&e.kind==="directory"){if(o.dirs.length<40){o.dirs.push(String(e.name||""));o.sub.push(e)}}
+      else if(e&&e.kind==="file"&&raIsAudio(e.name)){o.audio++;if(x123FileLike(e.name))o.like++;var t=x120NameTime(e.name);if(t>o.newest)o.newest=t}
+      if(o.entries%60===0)return new Promise(function(res){setTimeout(res,0)}).then(step);
+      return step();
+    });
+  }
+  return step().catch(function(){return o});
+}
+function x123Walk(root,arr){var p=Promise.resolve(root);arr.forEach(function(n){p=p.then(function(d){return d.getDirectoryHandle(n)})});return p}
+/* つないだフォルダ（root）の中から、通話の録音のフォルダを探す。返す：{best:{dir,path,sum}|null, rootSum, cands} */
+function x123Find(root,saved){
+  var C=[],seen={},t0=Date.now(),R={best:null,rootSum:null,cands:0};
+  function add(dir,path){
+    if(seen[path])return Promise.resolve(null);seen[path]=1;
+    return x123Sum(dir).then(function(s){C.push({dir:dir,path:path,sum:s,like:x123DirLike(path?path.split("/").pop():root.name)});if(path==="")R.rootSum=s;return s});
+  }
+  function tryPath(arr){var key=arr.join("/");if(seen[key])return Promise.resolve(null);return x123Walk(root,arr).then(function(d){return add(d,key)},function(){return null})}
+  var p=add(root,"");
+  if(saved)p=p.then(function(){return tryPath(String(saved).split("/"))});
+  X123_KNOWN.forEach(function(a){p=p.then(function(){return tryPath(a)})});
+  return p.then(function(){
+    /* 通話の録音らしい場所が、まだ見つからないときだけ：中のフォルダを3段まで順に見る（60個まで・4秒まで） */
+    if(C.some(function(c){return c.sum.audio>0&&(c.like||c.sum.like>0)}))return null;
+    var q=[{path:"",depth:0,sum:R.rootSum}],count=0;
+    function next(){
+      if(!q.length||count>=60||Date.now()-t0>4000)return Promise.resolve();
+      var cur=q.shift(),subs=(cur.sum&&cur.sum.sub)||[],pp=Promise.resolve();
+      subs.forEach(function(h){pp=pp.then(function(){
+        if(count>=60||Date.now()-t0>4000)return null;
+        var nm=String(h.name||"");
+        if(/^(Android|DCIM|Pictures|Movies|\.)/i.test(nm))return null;   /* 写真・アプリのデータなどは見ない */
+        var key=(cur.path?cur.path+"/":"")+nm;
+        if(seen[key])return null;
+        count++;
+        return add(h,key).then(function(s){if(s&&cur.depth+1<3)q.push({path:key,depth:cur.depth+1,sum:s})},function(){});
+      })});
+      return pp.then(next);
+    }
+    return next();
+  }).then(function(){
+    var ok=C.filter(function(c){return c.sum.audio>0});
+    function rank(c){return (c.like||c.sum.like>0)?1:0}
+    ok.sort(function(a,b){return rank(b)-rank(a)||(b.sum.newest-a.sum.newest)||(b.sum.audio-a.sum.audio)||(a.path.length-b.path.length)});
+    var best=ok[0]||null,sv0=saved||"";
+    /* 通話の録音らしくない場所（ボイスレコーダー・音楽）は、本人が選んだ場所（つないだフォルダ・覚えている場所）のときだけ使う */
+    if(best&&!rank(best)&&best.path!==""&&best.path!==sv0)best=ok.filter(function(c){return c.path===""||c.path===sv0})[0]||null;
+    R.best=best;R.cands=C.length;return R;
+  });
+}
+function x123Info(root,F){
+  return {root:String(root.name||""),dirs:((F.rootSum&&F.rootSum.dirs)||[]).slice(0,8),rootAudio:F.rootSum?F.rootSum.audio:0,cands:F.cands||0,at:Date.now(),
+    found:F.best?x119RaName(root,F.best.path):"",audio:F.best?F.best.sum.audio:0,newest:F.best?F.best.sum.newest:0};
+}
+/* 通話の録音のフォルダを決め直す。force：false＝このスマホで初めて（覚えている場所が無いとき）だけ／true＝10分に1回まで／"now"＝すぐ。変わったら true */
+function x123Ensure(force){
+  var root=RA.handle,R=X123.rec;
+  if(!root||!root.values)return Promise.resolve(false);
+  var key=raKey(),saved=ld(key+"-sub")||"",first=(R.ensured!==root);
+  if(!force){
+    if(!first)return Promise.resolve(false);
+    if(saved||ld(key+"-dig123")){R.ensured=root;return Promise.resolve(false)}   /* 覚えている場所がある：まず そこを見る（録音が 0件なら、あとで探し直す） */
+  }else if(force!=="now"&&Date.now()-R.digAt<X123_DIG_GAP)return Promise.resolve(false);
+  R.ensured=root;R.digAt=Date.now();R.digN++;R.busy=true;
+  var curPath=saved;
+  return x123Find(root,saved).then(function(F){
+    R.busy=false;
+    if(RA.handle!==root)return false;
+    R.info=x123Info(root,F);
+    sv(key+"-dig123",{at:Date.now(),path:F.best?F.best.path:"",n:R.digN});
+    if(!F.best)return false;
+    var changed=(F.best.path!==curPath)||!(RA.dir119&&RA.dir119root===root);
+    RA.dir119=F.best.dir;RA.dir119root=root;sv(key+"-sub",F.best.path||"");RA.folderName=x119RaName(root,F.best.path);
+    if(F.best.path!==curPath){
+      R.found=RA.folderName;
+      try{x120Ev("録音のフォルダを見つけた："+RA.folderName+"（録音 "+F.best.sum.audio+"件）")}catch(e){}
+      try{flash("✅ 通話の録音のフォルダ「"+RA.folderName+"」を見つけました。録音を送ります")}catch(e2){}
+    }
+    return changed;
+  }).catch(function(){R.busy=false;return false});
+}
+/* フォルダをつないだとき：選んだフォルダの中から、通話の録音のフォルダを探す（v119 は「Call」だけ） */
+var x123SubOf0=x119RaSubOf;
+x119RaSubOf=function(h){
+  return x123SubOf0.apply(this,arguments).then(function(s){
+    return x123Find(h,(s&&s.path)||"").then(function(F){
+      var R=X123.rec;R.ensured=h;R.digAt=Date.now();R.info=x123Info(h,F);
+      try{sv(raKey()+"-dig123",{at:Date.now(),path:F.best?F.best.path:"",n:R.digN})}catch(e){}
+      if(F.best)return {dir:F.best.dir,path:F.best.path};
+      return s;
+    },function(){return s});
+  });
+};
+/* ── フォルダの一覧（v120 と同じ。きょうの録音の数・いちばん新しい録音・中のフォルダも数える） ── */
+x120List=function(opts){
+  opts=opts||{};
+  var D=x119RaDir(),out=[],st={entries:0,audio:0,opened:0,skipSent:0,skipOld:0,oldPend:0,today:0,newest:0,dirs:[],t0:Date.now()};
+  if(!D||!D.values)return Promise.resolve(out);
+  var it=D.values(),SN=x120SentNames(),sent=SN.sent,undel=SN.undel,reDel=0,now=Date.now(),t0=x120TodayStart(),maxAge=RA_MAX_AGE_DAYS*86400000,n=0;
+  function step(){
+    return it.next().then(function(r){
+      if(r.done){st.ms=Date.now()-st.t0;RA.stat=st;return out}
+      var e=r.value;st.entries++;
+      var go=function(){
+        if(e&&e.kind==="directory"){if(st.dirs.length<12)st.dirs.push(String(e.name||""));return step()}
+        if(!e||e.kind!=="file"||!raIsAudio(e.name))return step();
+        st.audio++;
+        var nt=x120NameTime(e.name);
+        if(nt>st.newest)st.newest=nt;
+        if(nt&&nt>=t0)st.today++;
+        if(sent[e.name]){st.skipSent++;return step()}
+        if(undel[e.name]){if(reDel>=10){st.skipSent++;return step()}reDel++;st.reDel=reDel}
+        if(nt&&now-nt>maxAge){st.skipOld++;return step()}
+        if(opts.today&&nt&&nt<t0){st.oldPend++;return step()}
+        st.opened++;
+        return e.getFile().then(function(f){
+          if(!nt){var lm=f.lastModified||0;if(lm>st.newest)st.newest=lm;if(lm>=t0)st.today++}   /* 名前に日時が無い録音は、できた時刻で数える */
+          out.push(f);return step();
+        },function(){return step()});
+      };
+      if(++n%X120_SCAN_YIELD===0)return new Promise(function(res){setTimeout(res,0)}).then(go);
+      return go();
+    });
+  }
+  return step();
+};
+var x123RaList0=raListFiles;
+raListFiles=function(opts){
+  return x123Ensure(false).then(function(){return x123RaList0(opts)}).then(function(files){
+    var st=RA.stat||{};
+    if(!RA.handle||st.audio>0)return files;
+    /* 見ているフォルダに録音が1件も無い：通話の録音のフォルダを探し直す（10分に1回まで） */
+    return x123Ensure(true).then(function(ch){return ch?x123RaList0(opts):files});
+  });
+};
+
+/* ── 送る：返事が読めないときは、サーバーに、保存先で同じ録音を探してもらう（予備の経路で、もう1つ作らない） ── */
+raUploadVerified=function(f){
+  var base={pin:U.pin,fileName:f.name,size:f.size,mimeType:f.type||"audio/mp4",lastModified:f.lastModified||0,auto:true,origin:String(location.origin||"")};
+  return directGasPost(Object.assign({type:"rec_upload_session"},base),60000).then(function(res){
+    var r=res&&res.result;if(!r)throw new Error("一時URLを取得できません");
+    if(r.skip)return {verified:true,already:true};
+    raNoteDest(r);
+    return fetch(r.uploadUrl,{method:"PUT",headers:{"Content-Type":r.mimeType||"audio/mp4"},body:f})
+      .then(function(x){if(!x.ok)throw new Error("アップロード失敗（"+x.status+"）");return x.json().catch(function(){return {}})})
+      .then(function(j){
+        if(j&&j.size!==undefined&&Number(j.size)!==f.size)throw new Error("ドライブに届いた大きさが違います");
+        return j||{};
+      },function(ePut){
+        /* 送れていても、返事だけ読めないことがある。ファイルの番号なしで完了を知らせ、サーバーに確かめてもらう */
+        X123.rec.putErr=String(ePut&&ePut.message||ePut).slice(0,60);
+        return {};
+      })
+      .then(function(j){return directGasPost(Object.assign({type:"rec_upload_complete",fileId:(j&&j.id)||""},base),60000)})
+      .then(function(c){var cr=(c&&c.result)||{};if(!cr.ok||cr.verified===false)throw new Error(cr.message||"ドライブ上で確認できませんでした");return {verified:true}});
+  }).catch(function(e1){
+    /* 直接送れない環境の予備：小さいファイルは GAS 経由で送る（同じ録音がもう保存先にあれば、サーバーは作らずに「保存済み」と返す） */
+    if(f.size>25*1024*1024)throw e1;
+    return recFileToBase64(f).then(function(b64){return directGasPost(Object.assign({type:"rec_upload",data:b64},base),300000)}).then(function(res){
+      var r=(res&&res.result)||{};if(r.ok&&r.verified!==false){if(!r.skipped)raNoteDest(r);return {verified:true,already:!!r.skipped}}throw new Error(r.message||String(e1&&e1.message||e1));
+    });
+  });
+};
+
+/* ── きょうの電話の数・きょうの録音の数 → 「録音が見つからない」 ── */
+function x123LedToday(){var m=raLedger(),t0=x120TodayStart(),n=0;Object.keys(m).forEach(function(k){var r=m[k];if(!r||!r.done)return;var t=x120NameTime(k.split("|")[0])||r.lm||0;if(t>=t0)n++});return n}
+function x123Eval(){
+  var R=X123.rec,st=RA.stat||{},on=false;
+  try{on=x121Me()&&RA.supported&&!!RA.handle&&RA.perm==="granted"&&x121Dial()==="tel"}catch(e0){on=false}
+  var calls=0,lastAt=(RA.last&&RA.last.at)||0;
+  try{var lim=(lastAt||Date.now())-120000;calls=tdc().filter(function(c){return Number(c.fuAt||c.id)<=lim}).length}catch(e){}
+  var rec=Math.max(Number(st.today)||0,x123LedToday());
+  R.calls=calls;R.recToday=rec;
+  R.noRec=!!(on&&lastAt&&x112Key(lastAt)===x117Today()&&st.audio!==undefined&&calls>=R.min&&rec===0);
+  var key=raKey()+"-nr123";
+  try{
+    if(R.noRec)sv(key,{day:x117Today(),calls:calls,at:Date.now()});
+    else if(on&&rec>0&&ld(key))sv(key,null);     /* 録音が出てきた */
+    R.carry=ld(key)||null;
+  }catch(e2){}
+  return R.noRec;
+}
+/* 管理者への報告に、見ているフォルダ・中身・きょうの電話／録音を足す */
+var x123RecState0=x121RecState;
+x121RecState=function(){
+  var s=x123RecState0();
+  try{
+    x123Eval();
+    var R=X123.rec,st=RA.stat||{},I=R.info||{};
+    s.v123={folder:String(RA.folderName||(RA.handle&&RA.handle.name)||"").slice(0,80),audio:Number(st.audio)||0,today:R.recToday||0,newest:Number(st.newest)||0,
+      dirs:((st.dirs&&st.dirs.length)?st.dirs:(I.dirs||[])).slice(0,6),calls:R.calls||0,noRec:!!R.noRec,found:R.found||"",putErr:R.putErr||""};
+  }catch(e){}
+  return s;
+};
+/* ── 画面：赤い帯・直し方 ── */
+function x123RecShow(){
+  try{if(!x121Me()||!RA.supported||!x118RecUi()||x121Dial()!=="tel")return ""}catch(e){return ""}
+  if(!RA.handle||RA.perm!=="granted")return "";      /* つないでいない・許可待ちのときは、これまでの帯が出る */
+  var R=X123.rec,c=R.carry,today=x117Today();
+  if(R.noRec)return "now";
+  if(c&&c.day&&c.day!==today&&!(R.recToday>0))return "carry";
+  return "";
+}
+function x123RecStrip(){
+  var k=x123RecShow();if(!k)return "";
+  var R=X123.rec,c=R.carry||{};
+  var t=k==="now"?("きょう "+R.calls+"件 電話しましたが、録音が1件も見つかりません"):("前の稼働（"+x117Md(c.day)+"）は "+(c.calls||0)+"件 電話して、録音が1件も保存されませんでした");
+  return '<button data-x123="recHelp" class="x123NoRec" data-k="'+k+'" style="display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;text-align:left;background:#fef2f2;border:2px solid #ef4444;border-radius:12px;padding:9px 11px;margin:0 0 10px;font-family:inherit;cursor:pointer">'+
+    '<span style="font-size:20px">🎙</span><span style="flex:1;font-size:12px;color:#7f1d1d;line-height:1.5"><b>通話の録音が保存されていません</b><br>'+htmlEsc(t)+'</span>'+
+    '<span style="background:#dc2626;color:#fff;border-radius:9px;padding:7px 10px;font-weight:900;font-size:12px;white-space:nowrap">直し方を見る</span></button>';
+}
+function x123HomeTop(){return x123RecStrip()}
+function x123CallTop(){return x123RecStrip()}
+function x123When(ms){if(!ms)return "なし";try{return x117Md(x112Key(ms),x112Hm(ms))}catch(e){return ""}}
+function x123RecHelpHtml(){
+  var R=X123.rec;if(!R.help||!U||U==="admin")return "";
+  var st=RA.stat||{},I=R.info||{},dirs=((st.dirs&&st.dirs.length)?st.dirs:(I.dirs||[])).slice(0,6);
+  var BIG="display:block;width:100%;padding:13px;border:none;border-radius:11px;font-weight:800;font-size:14px;font-family:inherit;margin-top:8px;cursor:pointer";
+  var li=function(n,t){return '<div style="display:flex;gap:9px;align-items:flex-start;padding:7px 0;border-top:1px solid #f1f5f9"><div style="min-width:22px;height:22px;line-height:22px;border-radius:50%;background:#fee2e2;color:#b91c1c;font-size:12px;font-weight:800;text-align:center">'+n+'</div><div style="flex:1;font-size:13px;color:#0f172a;line-height:1.65">'+t+'</div></div>'};
+  var h='<div id="x123RecHelp" style="position:fixed;inset:0;background:rgba(15,23,42,.72);z-index:322;display:flex;align-items:center;justify-content:center;padding:12px"><div style="background:#fff;border-radius:18px;padding:16px;max-width:440px;width:100%;max-height:94vh;overflow-y:auto">';
+  h+='<div style="font-size:16px;font-weight:900;color:#b91c1c">🎙 通話の録音が見つかりません</div>';
+  h+='<div style="font-size:12px;color:#475569;line-height:1.6;margin:3px 0 8px">通話の録音は、スマホの中の「通話の録音のフォルダ」から、会社のドライブへ自動で送ります。いま、アプリが見ている場所に、きょうの録音がありません。上から順に確かめてください。</div>';
+  h+='<div class="x123See" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;font-size:11.5px;color:#334155;line-height:1.7"><b>アプリが見ている場所</b><br>フォルダ：<b>'+htmlEsc(RA.folderName||(RA.handle&&RA.handle.name)||"（つないでいません）")+'</b><br>'+
+    '録音 '+(st.audio===undefined?"—":st.audio)+'件（きょうの録音 '+(R.recToday||0)+'件・いちばん新しい録音 '+htmlEsc(x123When(st.newest))+'）'+
+    (dirs.length?'<br>中のフォルダ：'+htmlEsc(dirs.join("・")):'')+'<br>きょうの電話：'+(R.calls||0)+'件</div>';
+  if(R.msg)h+='<div class="x123Msg" style="margin-top:6px;font-size:12px;font-weight:800;color:'+(/^✅/.test(R.msg)?"#166534":"#9a3412")+';line-height:1.6">'+htmlEsc(R.msg)+'</div>';
+  h+=li(1,'<b>録音のフォルダを、アプリに探させる</b><button data-x123="recDig" style="'+BIG+';background:#1a237e;color:#fff;margin-top:5px"'+(R.busy?" disabled":"")+'>'+(R.busy?"⏳ 探しています…":"🔍 録音のフォルダを、もう一度探す")+'</button>');
+  h+=li(2,'<b>スマホの「通話の自動録音」が ON かを確かめる</b><br>ホーム画面の「電話」アプリ → 右上の「︙」→「設定」→「通話を録音」→<b>「通話の自動録音」を ON（すべての通話）</b>。<br>「保存先」が出るとき（SDカードを入れているとき）は<b>「内部ストレージ」</b>にする。');
+  h+=li(3,'<b>フォルダを選び直す</b>（1・2 で直らないとき）<br>下のボタン →「Recordings」を開く → いちばん下の<b>「このフォルダを使用」</b>→「許可」。<button data-x123="recPick" style="'+BIG+';background:#eef2ff;color:#3730a3;margin-top:5px">📂 フォルダを選び直す</button>');
+  h+=li(4,'<b>確かめる</b>：自分の携帯などに1回かけて、10秒ほど話す → この画面に戻って、1 の「もう一度探す」を押す。新しい録音が出れば、直っています。');
+  h+=li(5,'楽天リンクなど、<b>ふだんと違う電話アプリ</b>でかけると、録音されません。スマホに はじめから入っている「電話」アプリでかけてください。');
+  h+='<div style="margin-top:8px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:8px 10px;font-size:11.5px;color:#14532d;line-height:1.6">きょうの録音を、いますぐ送りたいとき：<button data-x123="recMan" style="display:block;width:100%;margin-top:5px;padding:10px;border:1px solid #6ee7b7;border-radius:9px;background:#ecfdf5;color:#047857;font-weight:800;font-size:12.5px;font-family:inherit">📤 録音を選んで送る</button></div>';
+  h+='<div style="font-size:10.5px;color:#94a3b8;margin-top:8px;line-height:1.6">この状態は、管理者の画面にも出ます。わからないときは、この画面を管理者に見せてください。</div>';
+  h+='<button data-x123="recClose" style="'+BIG+';background:#f1f5f9;color:#475569">閉じる</button>';
+  return h+'</div></div>';
+}
+function x123Overlay(){try{return x123RecHelpHtml()}catch(e){return ""}}
+function x123RecDig(){
+  var R=X123.rec;if(R.busy)return;
+  if(!RA.handle){R.msg="まだフォルダをつないでいません。3 の「フォルダを選び直す」を押してください";render();return}
+  R.msg="";render();
+  raPerm(true).then(function(p){
+    if(p!=="granted"){R.msg="⚠️ フォルダの許可がありません。「許可」を押してください";render();return null}
+    return x123Ensure("now").then(function(){return raScan("dig123")}).then(function(){
+      x123Eval();
+      var st=RA.stat||{};
+      R.msg=(st.audio>0)?("✅ 「"+(RA.folderName||"")+"」に録音 "+st.audio+"件（きょうの録音 "+(R.recToday||0)+"件）。"+(R.recToday>0?"きょうの録音を送ります":"きょうの録音は、まだありません。2 と 4 を確かめてください")):("⚠️ まだ見つかりません（"+((R.info&&R.info.cands)||1)+" か所を見ました）。2 → 3 の順に確かめてください");
+      render();
+    });
+  }).catch(function(e){R.busy=false;R.msg="⚠️ 確かめられませんでした："+String(e&&e.message||e).slice(0,60);render()});
+}
+document.addEventListener("click",function(e){
+  var b=e.target&&e.target.closest?e.target.closest("[data-x123]"):null;if(!b)return;
+  var a=b.getAttribute("data-x123");
+  if(a.indexOf("rec")!==0)return;
+  if(!U||U==="admin")return;
+  e.preventDefault();
+  var R=X123.rec;
+  if(a==="recHelp"){R.help=true;R.msg="";try{x117Blur()}catch(e1){}render();return}
+  if(a==="recClose"){R.help=false;render();return}
+  if(a==="recDig"){x123RecDig();return}
+  if(a==="recPick"){R.msg="";raConnect();return}
+  if(a==="recMan"){try{x120ManPick("help123")}catch(e2){}return}
+});
+/* 出勤を押したとき：前の稼働で録音が1件も保存されなかった人には、直し方を先に出す（1日1回） */
+var x123OnClockIn0=raOnClockIn;
+raOnClockIn=function(){
+  var r=x123OnClockIn0.apply(this,arguments);
+  try{
+    var R=X123.rec,c=ld(raKey()+"-nr123"),today=x117Today();
+    if(x121Me()&&RA.handle&&c&&c.day&&c.day!==today&&R.shownDay!==today&&x121Dial()==="tel"){
+      R.shownDay=today;R.carry=c;
+      setTimeout(function(){try{if(!RW.open&&!X117.gate&&x123RecShow()==="carry"){R.help=true;R.msg="";render()}}catch(e){}},3200);
+    }
+  }catch(e0){}
+  return r;
+};
+/* 管理者の画面：録音が保存されていない人を、先頭に出す */
+X121_ST["録音が見つからない"]=["#fee2e2","#991b1b","🚫"];
+function x123RecAdm(){
+  if(U!=="admin")return "";
+  var R=admTop&&admTop.rec;if(!R||!R.members)return "";
+  var bad=R.members.filter(function(m){return m.state==="録音が見つからない"});
+  if(!bad.length)return "";
+  var h='<div id="x123RecAdm" data-n="'+bad.length+'" style="background:#fef2f2;border:2px solid #f87171;border-radius:14px;padding:10px 12px;margin-bottom:12px"><div style="font-size:13.5px;font-weight:900;color:#991b1b">🎙 録音が保存されていない人がいます（'+bad.length+'名）</div>';
+  bad.forEach(function(m){h+='<div style="font-size:12px;color:#7f1d1d;margin-top:4px;line-height:1.6"><b>'+htmlEsc(m.name)+'</b>：きょうの架電 '+(m.callsToday||0)+'件・録音 0件'+(m.folder?'（見ているフォルダ：'+htmlEsc(m.folder)+'）':'')+'</div>'});
+  h+='<div style="font-size:11px;color:#7f1d1d;margin-top:5px;line-height:1.6">本人の画面に、赤い帯と「直し方」を出しています。下の「🎙 録音の自動保存の点検」から、本人のアプリへ知らせることもできます。</div>';
+  return h+'</div>';
+}
+/* ══════════════════════════════════════════════════════════════════════
+   v123 ⑵ 録音のHDD保管（保管用のパソコン）
+   ・管理者が「このパソコンを保管用に登録」→「外付けHDD のフォルダを選ぶ」（1回だけ）
+   ・このアプリを開いているあいだ（ログインの画面のままでもよい）、決めた間隔で、ドライブの録音を HDD へ写す
+   ・写したあと、HDD から読み直して、大きさと MD5（中身の指紋）がドライブと同じことを確かめてから、サーバーの「録音の保管台帳」に書く
+   ・台帳に書けた録音だけを、サーバーが、決めた日数のあとでドライブのゴミ箱へ入れる（このパソコンが消すのではない）
+   ・HDD が外れている・許可が無いときは、何も消さない
+   ══════════════════════════════════════════════════════════════════════ */
+/* ── MD5（ドライブの MD5 と比べる。大きな録音も少しずつ計算する） ── */
+var X123_MD5K=(function(){var k=[];for(var i=0;i<64;i++)k[i]=Math.floor(Math.abs(Math.sin(i+1))*4294967296)|0;return k})();
+var X123_MD5S=[7,12,17,22,7,12,17,22,7,12,17,22,7,12,17,22,5,9,14,20,5,9,14,20,5,9,14,20,5,9,14,20,4,11,16,23,4,11,16,23,4,11,16,23,4,11,16,23,6,10,15,21,6,10,15,21,6,10,15,21,6,10,15,21];
+function x123Md5New(){return {a:1732584193,b:-271733879,c:-1732584194,d:271733878,buf:new Uint8Array(64),n:0,len:0}}
+function x123Md5Block(S,p,o){
+  var M=new Int32Array(16),i;for(i=0;i<16;i++)M[i]=p[o+i*4]|(p[o+i*4+1]<<8)|(p[o+i*4+2]<<16)|(p[o+i*4+3]<<24);
+  var a=S.a,b=S.b,c=S.c,d=S.d,f,g,t,x,s;
+  for(i=0;i<64;i++){
+    if(i<16){f=(b&c)|(~b&d);g=i}else if(i<32){f=(d&b)|(~d&c);g=(5*i+1)%16}else if(i<48){f=b^c^d;g=(3*i+5)%16}else{f=c^(b|~d);g=(7*i)%16}
+    t=d;d=c;c=b;x=(a+f+X123_MD5K[i]+M[g])|0;s=X123_MD5S[i];b=(b+((x<<s)|(x>>>(32-s))))|0;a=t;
+  }
+  S.a=(S.a+a)|0;S.b=(S.b+b)|0;S.c=(S.c+c)|0;S.d=(S.d+d)|0;
+}
+function x123Md5Update(S,u8){
+  var i=0,L=u8.length;S.len+=L;
+  if(S.n){while(i<L&&S.n<64)S.buf[S.n++]=u8[i++];if(S.n===64){x123Md5Block(S,S.buf,0);S.n=0}}
+  for(;i+64<=L;i+=64)x123Md5Block(S,u8,i);
+  while(i<L)S.buf[S.n++]=u8[i++];
+  return S;
+}
+function x123Md5Hex(S){
+  var len=S.len,pad=new Uint8Array(((S.n<56)?56:120)-S.n+8),o=pad.length-8,lo=(len*8)>>>0,hi=Math.floor(len/536870912),k;
+  pad[0]=128;
+  for(k=0;k<4;k++){pad[o+k]=(lo>>>(k*8))&255;pad[o+4+k]=(hi>>>(k*8))&255}
+  var T={a:S.a,b:S.b,c:S.c,d:S.d,buf:S.buf.slice(0),n:S.n,len:S.len};x123Md5Update(T,pad);
+  var out="";[T.a,T.b,T.c,T.d].forEach(function(v){for(var q=0;q<4;q++)out+=("0"+((v>>>(q*8))&255).toString(16)).slice(-2)});
+  return out;
+}
+function x123B64(b64){var bin=atob(String(b64||"")),n=bin.length,u=new Uint8Array(n);for(var i=0;i<n;i++)u[i]=bin.charCodeAt(i);return u}
+function x123ArcFileMd5(file){
+  var S=x123Md5New(),pos=0,CH=4*1024*1024;
+  function step(){if(pos>=file.size)return Promise.resolve(x123Md5Hex(S));return file.slice(pos,pos+CH).arrayBuffer().then(function(ab){x123Md5Update(S,new Uint8Array(ab));pos+=CH;return step()})}
+  return step();
+}
+
+/* ── 小さな道具 ── */
+var X123_ARC_TXT={ok:"動いています",run:"写しています",perm:"HDD のフォルダの許可が必要です",hdd:"外付けHDD（保存先のフォルダ）が見つかりません",nofolder:"外付けHDD のフォルダを、まだ選んでいません",
+  unreg:"このパソコンの登録が見つかりません（管理者の画面で、登録し直してください）",off:"管理者の設定で「止める」になっています",err:"エラーで止まりました",unsup:"このブラウザーでは使えません（パソコンの Chrome か Edge で開いてください）"};
+function x123ArcSafe(n){return String(n||"").replace(/[\\\/:*?"<>|\u0000-\u001f]/g,"_").replace(/[. ]+$/,"").slice(0,180)||"_"}
+function x123ArcDirs(f){var L=(X123.arc.cfg&&X123.arc.cfg.layout)||"ym/d",w=f.who||"名前なし";return (L==="who/ym/d"?[w,f.ym,f.d]:(L==="ym/d/who"?[f.ym,f.d,w]:[f.ym,f.d])).map(x123ArcSafe)}
+function x123ArcMk(root,parts,create){var p=Promise.resolve(root);parts.forEach(function(n){p=p.then(function(d){return d.getDirectoryHandle(n,create?{create:true}:undefined)})});return p}
+function x123ArcAlt(name,id){var dot=name.lastIndexOf("."),stem=dot>0?name.slice(0,dot):name,ext=dot>0?name.slice(dot):"";return stem+"~"+String(id||"").replace(/[^A-Za-z0-9]/g,"").slice(-6)+ext}
+function x123ArcHddErr(e){
+  var n=e&&e.name;
+  if(n==="NotFoundError"||n==="NotAllowedError"||n==="InvalidStateError"||n==="NoModificationAllowedError"||n==="QuotaExceededError"||n==="SecurityError"){
+    var x=new Error(n==="QuotaExceededError"?"HDD の空きが足りません":(n==="NotAllowedError"||n==="SecurityError"?"HDD のフォルダの許可が外れました":"外付けHDD（保存先のフォルダ）が見つかりません。電源・ケーブルを確かめてください"));
+    x.hdd=true;x.kind=(n==="NotAllowedError"||n==="SecurityError")?"perm":"hdd";return x;
+  }
+  return e;
+}
+function x123ArcLog(s){
+  var A=X123.arc;
+  try{var d=new Date(x117Now()+9*3600000),t=(d.getUTCMonth()+1)+"/"+d.getUTCDate()+" "+pad(d.getUTCHours())+":"+pad(d.getUTCMinutes());A.log.push(t+" "+String(s).slice(0,160));if(A.log.length>40)A.log=A.log.slice(-40);sv("arc123-log",A.log)}catch(e){}
+}
+var X123_ARC_RT=0;
+function x123ArcRender(){if(X123_ARC_RT)return;X123_ARC_RT=setTimeout(function(){X123_ARC_RT=0;try{render()}catch(e){}},350)}
+function x123ArcPost(type,extra,timeoutMs){
+  var A=X123.arc,p=Object.assign({type:type},extra||{});
+  if(A.st&&A.st.token)p.stationToken=A.st.token;
+  return directGasPost(p,timeoutMs||60000).then(function(r){return (r&&r.result)||null});
+}
+function x123ArcPerm(ask){
+  var A=X123.arc;
+  if(!A.handle)return Promise.resolve("none");
+  var o={mode:"readwrite"};
+  var q=A.handle.queryPermission?A.handle.queryPermission(o):Promise.resolve("granted");
+  return Promise.resolve(q).then(function(p){
+    if(p==="granted"||!ask||!A.handle.requestPermission){A.perm=p;return p}
+    return A.handle.requestPermission(o).then(function(p2){A.perm=p2;return p2});
+  }).catch(function(){A.perm="prompt";return "prompt"});
+}
+/* HDD がつながっているか（フォルダの中を1つ読んでみる） */
+function x123ArcProbe(){
+  var A=X123.arc;
+  try{return Promise.resolve(A.handle.values().next()).then(function(){return true},function(e){throw x123ArcHddErr(e)})}catch(e0){return Promise.reject(x123ArcHddErr(e0))}
+}
+
+/* ── 1件を HDD へ写す：受け取る → 書く → HDD から読み直して確かめる ── */
+function x123ArcWrite(dir,name,f){
+  var fh=null,w=null,S=x123Md5New(),off=0,srvMd5=f.md5||"",size=Number(f.size)||0;
+  return dir.getFileHandle(name,{create:true}).then(function(h){fh=h;return fh.createWritable()}).then(function(ws){
+    w=ws;
+    function loop(){
+      return x123ArcPost("arc_get",{id:f.id,offset:off},180000).then(function(r){
+        if(!r||!r.ok)throw new Error((r&&r.message)||"録音を読めませんでした");
+        if(r.md5)srvMd5=r.md5;
+        if(r.size!==undefined)size=Number(r.size)||0;
+        var u=x123B64(r.b64);
+        if(u.length!==r.n)throw new Error("受け取った大きさが違います（"+u.length+"／"+r.n+"）");
+        x123Md5Update(S,u);off+=u.length;
+        return Promise.resolve(u.length?w.write(u):null).then(function(){
+          if(r.eof)return null;
+          if(!u.length)throw new Error("読み出しが進みません");
+          return loop();
+        });
+      });
+    }
+    return loop();
+  }).then(function(){var c=w;w=null;return c.close()}).then(function(){return fh.getFile()}).then(function(file){
+    if(file.size!==size)throw new Error("HDD に書いた大きさが違います（"+file.size+"／"+size+" バイト）");
+    return x123ArcFileMd5(file).then(function(m){
+      if(m!==x123Md5Hex(S))throw new Error("HDD に書いた中身が、受け取った中身と違います");
+      if(srvMd5&&m!==srvMd5)throw new Error("中身の指紋（MD5）が、ドライブと違います");
+      return {size:file.size,md5:m};
+    });
+  }).catch(function(e){
+    var e2=x123ArcHddErr(e);
+    var ab=(w&&w.abort)?w.abort():null;
+    return Promise.resolve(ab).catch(function(){}).then(function(){return dir.removeEntry(name)}).catch(function(){}).then(function(){throw e2});   /* 書きかけは残さない */
+  });
+}
+function x123ArcSaveOne(f){
+  var A=X123.arc,parts=x123ArcDirs(f),name=x123ArcSafe(f.name),dir=null;
+  return x123ArcMk(A.handle,parts,true).then(function(d){
+    dir=d;
+    /* 同じ名前の録音が、もう HDD にあるか（前の回に書いて、完了の知らせだけが届かなかったとき） */
+    return dir.getFileHandle(name).then(function(fh){return fh.getFile()}).then(function(file){
+      if(!f.md5)return "unknown";                              /* ドライブの MD5 が分からない：いまあるファイルには さわらず、別の名前で書いてから中身を比べる */
+      if(file.size!==Number(f.size))return "diff";
+      return x123ArcFileMd5(file).then(function(m){return m===f.md5?"same":"diff"});
+    },function(){return "new"});
+  },function(e){throw x123ArcHddErr(e)}).then(function(have){
+    if(have==="same")return {path:parts.concat([name]).join("/"),size:Number(f.size),md5:f.md5,skipped:true};
+    var use=have==="new"?name:x123ArcAlt(name,f.id);        /* 同じ名前のファイルがあるときは、上書きしない（別の名前で書く） */
+    return x123ArcWrite(dir,use,f).then(function(r){
+      var out={path:parts.concat([use]).join("/"),size:r.size,md5:r.md5,skipped:false};
+      if(have!=="unknown")return out;
+      /* 前からあるファイルと中身が同じなら、いま書いた方を消して、前からある方を使う（HDD に同じ録音を2つ置かない） */
+      return dir.getFileHandle(name).then(function(fh){return fh.getFile()}).then(function(file){
+        if(file.size!==r.size)return out;
+        return x123ArcFileMd5(file).then(function(m){
+          if(m!==r.md5)return out;
+          return dir.removeEntry(use).then(function(){return {path:parts.concat([name]).join("/"),size:r.size,md5:r.md5,skipped:true}},function(){return out});
+        });
+      },function(){return out});
+    });
+  });
+}
+
+/* ── 1回分：一覧 → 写す → 完了を知らせる → ドライブの片付けを頼む ── */
+function x123ArcRun(manual){
+  var A=X123.arc;
+  if(A.busy)return Promise.resolve(null);
+  if(!A.st){A.state="unreg";x123ArcRender();return Promise.resolve(null)}
+  if(!A.handle){A.state="nofolder";x123ArcRender();return Promise.resolve(null)}
+  if(!GAS||!navigator.onLine)return Promise.resolve(null);
+  A.busy=true;
+  var go=function(){return x123ArcRunInner(manual)};
+  try{
+    if(navigator.locks&&navigator.locks.request)return navigator.locks.request("kawashima-arc123",{ifAvailable:true},function(lock){
+      if(!lock){A.busy=false;A.note="ほかの画面で写しています";A.nextAt=Date.now()+60000;x123ArcRender();return null}
+      A.note="";return go();
+    });
+  }catch(e){}
+  return go();
+}
+function x123ArcRunInner(manual){
+  var A=X123.arc,failedNow=0;
+  A.busy=true;A.stop=false;A.err="";A.state="run";A.run={at:Date.now(),total:0,done:0,fail:0,skip:0,cur:"",trashed:0,left:0,dup:0};x123ArcRender();
+  return x123ArcPerm(false).then(function(p){
+    if(p!=="granted"){var e=new Error(X123_ARC_TXT.perm);e.hdd=true;e.kind="perm";throw e}
+    return x123ArcProbe();
+  }).then(function(){
+    return x123ArcPost("arc_list",{},180000);
+  }).then(function(L){
+    if(!L||!L.ok){var e=new Error((L&&L.message)||"一覧を読めませんでした");if(L&&L.code==="arc_auth")e.kind="unreg";throw e}
+    if(L.cfg){A.cfg=L.cfg;sv("arc123-cfg",A.cfg)}
+    if(L.off){A.state="off";return null}
+    A.run.total=L.files.length;A.run.left=Math.max(0,(Number(L.total)||0)-L.files.length);A.run.dup=Number(L.dupTrashed)||0;
+    var i=0,streak=0;
+    function next(){
+      if(i>=L.files.length||A.stop)return Promise.resolve();
+      var f=L.files[i++];A.run.cur=f.name;x123ArcRender();
+      return x123ArcSaveOne(f).then(function(r){
+        return x123ArcPost("arc_done",{id:f.id,size:r.size,md5:r.md5,path:r.path,label:(A.cfg&&A.cfg.label)||""},90000).then(function(d){
+          if(!d||!d.ok)throw new Error((d&&d.message)||"台帳に書けませんでした");
+          A.run.done++;if(r.skipped)A.run.skip++;streak=0;
+        });
+      }).catch(function(e){
+        if(e&&e.hdd)throw e;                                   /* HDD が外れた・許可が外れた：ここでやめる（何も消さない） */
+        A.run.fail++;failedNow++;streak++;
+        var m=String(e&&e.message||e).slice(0,120);A.err=m;x123ArcLog("⚠ "+f.name+"："+m);
+        if(streak>=3)throw new Error("3件つづけて失敗しました（"+m+"）");
+      }).then(function(){x123ArcRender();return next()});
+    }
+    return next().then(function(){
+      if(A.stop)A.run.left+=L.files.length-i;
+      return x123ArcPost("arc_sweep",{},280000).then(function(Sw){if(Sw&&Sw.ok)A.run.trashed=Number(Sw.trashed)||0},function(){});
+    });
+  }).then(function(){if(A.state==="run")A.state="ok"},function(e){
+    A.state=(e&&e.kind)||"err";A.err=String(e&&e.message||e).slice(0,160);
+    x123ArcLog("⚠ "+A.err);
+  }).then(function(){
+    A.busy=false;
+    var R=A.run||{};
+    A.last={at:Date.now(),saved:R.done||0,fail:R.fail||0,trashed:R.trashed||0,left:R.left||0,dup:R.dup||0,err:A.state==="ok"?"":A.err,state:A.state};
+    try{sv("arc123-last",A.last)}catch(e0){}
+    if(R.done||R.trashed||R.dup)x123ArcLog("写した "+(R.done||0)+"件"+(R.fail?"・失敗 "+R.fail+"件":"")+(R.trashed?"・ドライブから消した "+R.trashed+"件":"")+(R.dup?"・重複の片付け "+R.dup+"件":"")+(R.left?"・残り "+R.left+"件":""));
+    var every=((A.cfg&&A.cfg.everyMin)||10)*60000;
+    A.nextAt=Date.now()+((A.state==="ok"&&R.left>0&&!A.stop)?5000:every);     /* まだ残りがあるときは、すぐ次へ */
+    A.stop=false;
+    x123ArcReport(failedNow);
+    if(X123.arc.admOpen)try{x123ArcAdmLoad(true)}catch(e1){}
+    x123ArcRender();
+    return A.last;
+  });
+}
+function x123ArcReport(failedNow){
+  var A=X123.arc;if(!A.st)return;
+  x123ArcPost("arc_report",{state:{state:A.state,err:(A.state==="ok"||A.state==="off")?"":(A.err||X123_ARC_TXT[A.state]||""),folder:A.folderName||"",ver:APP_VERSION,failedNow:failedNow||0}},20000).catch(function(){});
+}
+function x123ArcTick(){
+  var A=X123.arc;
+  if(!A.st||!A.handle||A.busy||!GAS||!navigator.onLine)return;
+  if(Date.now()<A.nextAt)return;
+  x123ArcRun(false);
+}
+/* 起動：このパソコンが保管用に登録してあれば、覚えているフォルダを読み、決めた間隔で写す */
+function x123ArcBoot(){
+  var A=X123.arc;if(A.booted)return;A.booted=true;
+  try{A.st=ld("arc123-st")||null;A.cfg=ld("arc123-cfg")||null;A.last=ld("arc123-last")||null;A.log=ld("arc123-log")||[]}catch(e){}
+  if(!RA.supported||!A.st)return;
+  raIdbGet("arc123-hdd").then(function(h){
+    if(!h){A.state="nofolder";return null}
+    A.handle=h;A.folderName=h.name||"";
+    return x123ArcPerm(false).then(function(p){if(p!=="granted")A.state="perm"});
+  }).catch(function(){}).then(function(){
+    A.nextAt=Date.now()+6000;
+    if(!A.timer)A.timer=setInterval(x123ArcTick,20000);
+    setTimeout(x123ArcTick,7000);
+    x123ArcRender();
+  });
+}
+setTimeout(function(){try{x123ArcBoot()}catch(e){}},2500);
+/* 写している途中は、アプリの自動更新（読み込み直し）をしない */
+var x123UpdSafe0=x121UpdSafe;
+x121UpdSafe=function(){try{if(X123.arc.busy||X123.rec.help||X123.rec.busy)return false}catch(e){}return x123UpdSafe0()};
+
+/* ── 操作：登録・フォルダを選ぶ・許可 ── */
+function x123ArcRegister(){
+  var A=X123.arc;
+  if(U!=="admin"||!admTok){flash("⚠️ 管理者としてログインしてください");return}
+  if(A.admBusy)return;
+  A.admBusy="reg";x123ArcRender();
+  var nm=String((X117.v123&&X117.v123.stName)||"").trim()||admDevName();
+  directGasPost({type:"arc_station_register",name:nm,ua:String(navigator.userAgent||"").slice(0,160)},40000).then(function(r){
+    A.admBusy="";var x=r&&r.result;
+    if(!x||!x.ok||!x.token){flash("⚠️ 登録できませんでした："+x117Msg(r,""));x123ArcRender();return}
+    A.st={id:x.id,token:x.token,name:x.name,at:Date.now()};sv("arc123-st",A.st);A.state=A.handle?"":"nofolder";
+    if(!A.timer)A.timer=setInterval(x123ArcTick,20000);
+    flash("✅ このパソコンを、保管用に登録しました。つぎに、外付けHDD のフォルダを選んでください");
+    x123ArcAdmLoad(true);x123ArcRender();
+  }).catch(function(e){A.admBusy="";flash("⚠️ 登録できませんでした："+String(e&&e.message||e).slice(0,80));x123ArcRender()});
+}
+function x123ArcPick(){
+  var A=X123.arc;
+  if(!RA.supported){flash("⚠️ "+X123_ARC_TXT.unsup);return}
+  var pick,TEST="書き込みテスト（消してかまいません）.txt";
+  try{pick=window.showDirectoryPicker({id:"kawashima-hdd",mode:"readwrite"})}catch(e0){pick=Promise.reject(e0)}
+  pick.then(function(h){
+    /* 書けるかを確かめる（小さなファイルを書いて、消す） */
+    return h.getFileHandle(TEST,{create:true}).then(function(fh){return fh.createWritable()}).then(function(w){return Promise.resolve(w.write("ok")).then(function(){return w.close()})})
+      .then(function(){return h.removeEntry(TEST).catch(function(){})})
+      .then(function(){
+        A.handle=h;A.folderName=h.name||"";A.perm="granted";A.err="";A.state="";A.note="";
+        return raIdbPut("arc123-hdd",h).catch(function(){A.note="このブラウザーではフォルダを覚えられないため、開き直したら、もう一度選んでください"});
+      }).then(function(){
+        var want=(A.cfg&&A.cfg.folderName)||"";
+        flash(want&&h.name!==want?"⚠️ 選んだフォルダは「"+h.name+"」です（設定の名前は「"+want+"」）。違うときは、選び直してください":"✅ 保存先「"+h.name+"」を選びました。録音を写します");
+        x123ArcLog("保存先を選んだ："+h.name);
+        A.nextAt=0;x123ArcRender();setTimeout(x123ArcTick,600);
+      });
+  }).catch(function(e){
+    if(e&&e.name==="AbortError")return;
+    flash("⚠️ このフォルダは使えませんでした："+String(e&&e.message||e).slice(0,80));x123ArcRender();
+  });
+}
+function x123ArcAllow(){
+  var A=X123.arc;
+  x123ArcPerm(true).then(function(p){
+    if(p==="granted"){A.state="";flash("✅ 許可されました。録音を写します");A.nextAt=0;x123ArcRender();setTimeout(x123ArcTick,300)}
+    else{flash("⚠️ 許可されませんでした。もう一度押すか、フォルダを選び直してください");x123ArcRender()}
+  });
+}
+
+/* ── 画面：このパソコンの状態（ログインの画面・管理者の画面の先頭） ── */
+function x123ArcStateTxt(){
+  var A=X123.arc,s=A.state||"";
+  if(A.busy&&A.run)return "写しています… "+(A.run.done+A.run.fail)+"／"+A.run.total+(A.run.left?"（ほかに "+A.run.left+"件）":"");
+  if(!RA.supported)return X123_ARC_TXT.unsup;
+  if(!A.st)return "";
+  if(!A.handle)return X123_ARC_TXT.nofolder;
+  if(s==="perm"||(A.perm!=="granted"&&s!=="hdd"))return X123_ARC_TXT.perm;
+  if(s==="hdd")return X123_ARC_TXT.hdd;
+  if(s==="unreg"||s==="off")return X123_ARC_TXT[s];
+  if(s==="err")return "止まりました："+(A.err||"");
+  var L=A.last;
+  return "動いています"+(L&&L.at?"（最後 "+x123When(L.at)+"・写した "+(L.saved||0)+"件"+(L.left?"・残り "+L.left+"件":"")+"）":"（まもなく確かめます）");
+}
+function x123ArcNeed(){
+  var A=X123.arc;if(!A.st||A.busy)return "";
+  if(!RA.supported)return "";
+  if(!A.handle)return "pick";
+  if(A.state==="perm"||(A.perm!=="granted"&&A.state!=="hdd"))return "perm";
+  if(A.state==="hdd"||A.state==="err")return "retry";
+  return "";
+}
+function x123ArcBtn(act,label,style,v,dis){return '<button data-x123="'+act+'"'+(v!==undefined&&v!==null?' data-v="'+htmlEsc(String(v))+'"':'')+' style="'+(style||X117S.btn)+'"'+(dis?" disabled":"")+'>'+label+'</button>'}
+function x123ArcNeedBtn(big){
+  var n=x123ArcNeed(),st=big?"display:block;width:100%;padding:11px;border:none;border-radius:10px;font-weight:800;font-size:13px;font-family:inherit;margin-top:6px;cursor:pointer;":"padding:7px 11px;border:none;border-radius:9px;font-weight:800;font-size:12px;font-family:inherit;cursor:pointer;white-space:nowrap;";
+  if(n==="perm")return x123ArcBtn("arcAllow","🔓 許可する（1回タップ）",st+"background:#f97316;color:#fff");
+  if(n==="pick")return U==="admin"?x123ArcBtn("arcPick","📂 HDD のフォルダを選ぶ",st+"background:#1a237e;color:#fff"):"";
+  if(n==="retry")return x123ArcBtn("arcRun","🔄 もう一度",st+"background:#1a237e;color:#fff");
+  return "";
+}
+function x123ArcStrip(where){
+  var A=X123.arc;if(!A.st)return "";
+  var bad=!!x123ArcNeed()||A.state==="unreg",t=x123ArcStateTxt();
+  if(where==="admin"&&!bad)return "";         /* 管理者の画面の先頭には、直すところがあるときだけ */
+  return '<div class="x123ArcStrip" data-st="'+htmlEsc(A.state||(A.busy?"run":""))+'" style="display:flex;align-items:center;gap:8px;text-align:left;background:'+(bad?"#fff7ed":"#f0fdf4")+';border:'+(bad?"2px solid #f97316":"1px solid #bbf7d0")+';border-radius:12px;padding:9px 11px;margin:'+(where==="login"?"14px 0 0":"0 0 12px")+'">'+
+    '<span style="font-size:20px">💽</span><span style="flex:1;font-size:11.5px;color:'+(bad?"#7c2d12":"#14532d")+';line-height:1.5"><b>録音のHDD保管（このパソコン）</b><br>'+htmlEsc(t)+'</span>'+x123ArcNeedBtn(false)+'</div>';
+}
+function x123ArcLoginStrip(){try{return x123ArcStrip("login")}catch(e){return ""}}
+function x123ArcAdmTop(){try{return U==="admin"?x123ArcStrip("admin"):""}catch(e){return ""}}
+
+/* ── 管理者の画面：💽 録音のHDD保管 ── */
+function x123ArcForm(){
+  if(!X117.v123)X117.v123={cfg:null,stName:"",q:"",day:"",sec:{},ask:""};
+  return X117.v123;
+}
+function x123ArcAdmLoad(force){
+  var A=X123.arc;
+  if(U!=="admin"||!admTok)return;
+  if(A.admBusy==="load")return;
+  if(!force&&A.status&&Date.now()-(A.statusAt||0)<60000)return;
+  A.admBusy="load";A.statusAt=Date.now();
+  directGasPost({type:"arc_status"},60000).then(function(r){
+    A.admBusy="";var x=r&&r.result;
+    if(!x||!x.ok){A.admErr=x117Msg(r,"読み込めませんでした");x123ArcRender();return}
+    A.status=x;A.admErr="";
+    if(x.cfg){A.cfg=x.cfg;try{sv("arc123-cfg",A.cfg)}catch(e){}}
+    var F=x123ArcForm();
+    if(!F.cfg||F.cfgAt!==x.now){var c=x.cfg||{};F.cfg={on:c.on!==false?"1":"0",keepDays:String(c.keepDays),keepApoDays:String(c.keepApoDays),everyMin:String(c.everyMin),layout:c.layout,label:c.label,folderName:c.folderName,recMinCalls:String(c.recMinCalls),tidy:c.tidy!==false?"1":"0"};F.cfgAt=x.now}
+    if(A.st&&x.stations&&!x.stations.some(function(s){return s.id===A.st.id})){   /* サーバーで登録が消されている：このパソコンの合言葉も捨てる（登録し直せるようにする） */
+      A.st=null;try{sv("arc123-st",null)}catch(e2){}A.state="";x123ArcLog("このパソコンの登録が、サーバーで消されていました");
+    }
+    x123ArcRender();
+  }).catch(function(e){A.admBusy="";A.admErr=String(e&&e.message||e).slice(0,100);x123ArcRender()});
+}
+function x123ArcSel(path,opts,cur,rr){
+  var h='<select data-x117f="'+path+'"'+(rr?" data-x117r":"")+' style="'+X117S.inp+';padding:6px">';
+  opts.forEach(function(o){h+='<option value="'+htmlEsc(o[0])+'"'+(String(cur)===String(o[0])?" selected":"")+'>'+htmlEsc(o[1])+'</option>'});
+  return h+'</select>';
+}
+function x123ArcSize(n){n=Number(n)||0;return n>=1048576?(Math.round(n/104857.6)/10)+"MB":(Math.max(1,Math.round(n/1024))+"KB")}
+function x123AdmArc(){
+  var A=X123.arc,F=x123ArcForm(),open=!!X117.adm.open.a123,S=A.status,bad=!!x123ArcNeed()||A.state==="unreg";
+  A.admOpen=open;
+  var pend=S?(S.run.pending||0):0;
+  var h='<div id="x123ArcCard" style="'+X117S.card+(bad?"#fdba74":"#a5b4fc")+'">';
+  h+=x117Head("a123","💽 録音のHDD保管（v123）"+(A.st?(bad?' <span style="background:#f97316;color:#fff;border-radius:9px;padding:1px 7px;font-size:11px">このパソコン：要対応</span>':' <span style="background:#dcfce7;color:#166534;border-radius:9px;padding:1px 7px;font-size:11px">このパソコン：保管用</span>'):'')+(S&&pend?' <span style="background:#e0e7ff;color:#3730a3;border-radius:9px;padding:1px 7px;font-size:11px">写していない録音 '+pend+'</span>':''),"#312e81",
+    open?"":"ドライブにたまる通話の録音を、保管用のパソコンの外付けHDD へ自動で写し、写したことを確かめた録音だけを、ドライブから消します",null);
+  if(!open)return h+'</div>';
+  if(!S&&A.admBusy!=="load"&&!A.admErr)x123ArcAdmLoad(false);
+  h+='<div style="display:flex;align-items:center;gap:6px;margin-top:6px"><span style="flex:1;font-size:11px;color:#64748b">'+(A.admBusy==="load"?"読み込んでいます…":(A.admErr?htmlEsc(A.admErr):(S?x123When(S.now)+" 時点":"")))+'</span>'+x123ArcBtn("arcReload","🔄 読み直す")+'</div>';
+  var SEC=function(t){return '<div style="font-size:12.5px;font-weight:900;color:#0f172a;margin-top:12px;padding-top:8px;border-top:1px solid #e2e8f0">'+t+'</div>'};
+  var TGL=function(key,t,sub){var on=!!F.sec[key];return '<button data-x123="arcSec" data-v="'+key+'" style="display:block;width:100%;text-align:left;border:none;background:none;font-family:inherit;cursor:pointer;font-size:12.5px;font-weight:900;color:#0f172a;margin-top:12px;padding:8px 0 0;border-top:1px solid #e2e8f0">'+t+' <span style="font-size:11px;color:#64748b;font-weight:700">'+(on?"▲ 閉じる":"▼ 開く")+'</span>'+(sub&&!on?'<div style="font-size:10.5px;color:#64748b;font-weight:400;margin-top:1px">'+sub+'</div>':'')+'</button>'};
+  /* いまの数 */
+  if(S){
+    var c=S.counts||{},cell=function(n,t,col){return '<div style="flex:1;min-width:92px;background:#f8fafc;border-radius:10px;padding:8px;text-align:center"><div style="font-size:19px;font-weight:900;color:'+col+'">'+n+'</div><div style="font-size:10px;color:#64748b;line-height:1.4">'+t+'</div></div>'};
+    h+='<div id="x123ArcNums" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">'+cell(pend,"ドライブにあり、まだ写していない","#3730a3")+cell(c.saved||0,"HDD へ写した（ドライブにも、まだある）","#0f766e")+cell(c.gone||0,"HDD へ写して、ドライブから消した","#166534")+cell(c.today||0,"きょう写した","#1e293b")+'</div>';
+    h+='<div style="font-size:10.5px;color:#64748b;margin-top:5px;line-height:1.6">ドライブの保存先：'+(S.drive&&S.drive.ok?'「'+htmlEsc(S.drive.name)+'」':"（開けません）")+(S.run.listAt?'・最後に数えた '+x123When(S.run.listAt):'・まだ数えていません')+(c.dup?'・重複の片付け '+c.dup+'件':'')+'</div>';
+    if(S.run.errors&&S.run.errors.length)h+='<details style="margin-top:5px;font-size:10.5px;color:#b45309"><summary>最近のエラー（'+S.run.errors.length+'）</summary><div style="line-height:1.6;margin-top:3px">'+S.run.errors.slice().reverse().map(htmlEsc).join("<br>")+'</div></details>';
+  }
+  /* このパソコン */
+  h+=SEC("🖥 このパソコン");
+  if(!RA.supported){
+    h+='<div style="font-size:12px;color:#9a3412;margin-top:5px;line-height:1.7">'+X123_ARC_TXT.unsup+'。スマホ・タブレットでは、保管用にできません。</div>';
+  }else{
+    var step=function(n,done,t,body){return '<div class="x123Step" data-n="'+n+'" data-done="'+(done?1:0)+'" style="display:flex;gap:9px;align-items:flex-start;padding:8px 0;border-top:1px solid #f1f5f9"><div style="min-width:24px;height:24px;line-height:24px;border-radius:50%;background:'+(done?"#16a34a":"#e0e7ff")+';color:'+(done?"#fff":"#3730a3")+';font-size:12px;font-weight:800;text-align:center">'+(done?"✓":n)+'</div><div style="flex:1;font-size:12.5px;color:#0f172a;line-height:1.6"><b>'+t+'</b>'+body+'</div></div>'};
+    var s1=!!A.st,s2=!!A.handle,s3=s2&&A.perm==="granted";
+    h+=step(1,s1,"このパソコンを、保管用に登録する",s1?'<div style="font-size:11px;color:#475569">登録の名前：'+htmlEsc(A.st.name||"")+'　'+x123ArcBtn("arcForget",F.ask==="forget"?"⚠ もう一度押すと、登録を外します":"登録を外す",X117S.btn+";font-size:10.5px;padding:4px 8px"+(F.ask==="forget"?";color:#b91c1c;border-color:#fca5a5":""))+'</div>'
+      :'<div style="font-size:11px;color:#475569;margin:2px 0 4px">外付けHDD をつないである、事務所のパソコンで押してください（3台まで）。</div><div style="display:flex;gap:6px"><input data-x117f="v123.stName" value="'+htmlEsc(F.stName||"")+'" placeholder="名前（例：事務所のパソコン）" style="'+X117S.inp+';flex:1">'+x123ArcBtn("arcReg",A.admBusy==="reg"?"登録しています…":"登録する","padding:8px 14px;border:none;border-radius:9px;background:#1a237e;color:#fff;font-weight:800;font-size:12.5px;font-family:inherit;cursor:pointer;white-space:nowrap",null,A.admBusy==="reg")+'</div>');
+    var want=(A.cfg&&A.cfg.label)||"";
+    h+=step(2,s2,"外付けHDD の保存先のフォルダを選ぶ",'<div style="font-size:11px;color:#475569;margin:2px 0 4px">'+(s2?'選んであるフォルダ：<b>'+htmlEsc(A.folderName)+'</b>'+((A.cfg&&A.cfg.folderName&&A.folderName!==A.cfg.folderName)?' <span style="color:#b45309">（設定の名前「'+htmlEsc(A.cfg.folderName)+'」と違います）</span>':''):'フォルダを選ぶ画面で <b>'+htmlEsc(want)+'</b> を開いて、「フォルダーの選択」→「変更を保存」を押します。')+'</div>'+
+      (s1?x123ArcBtn("arcPick",s2?"📂 選び直す":"📂 HDD のフォルダを選ぶ",s2?X117S.btn:"padding:9px 14px;border:none;border-radius:9px;background:#1a237e;color:#fff;font-weight:800;font-size:12.5px;font-family:inherit;cursor:pointer"):'<span style="font-size:11px;color:#94a3b8">（先に 1 を済ませてください）</span>')+
+      (A.note?'<div style="font-size:10.5px;color:#b45309;margin-top:3px">'+htmlEsc(A.note)+'</div>':''));
+    h+=step(3,s3,"フォルダへの書き込みを許可する",s2&&!s3?'<div style="font-size:11px;color:#475569;margin:2px 0 4px">ブラウザーを開き直すと、許可の確認が出ます。<b>「毎回許可」</b>（Allow on every visit）を選ぶと、次からは押さなくて済みます。</div>'+x123ArcBtn("arcAllow","🔓 許可する","padding:9px 14px;border:none;border-radius:9px;background:#f97316;color:#fff;font-weight:800;font-size:12.5px;font-family:inherit;cursor:pointer")
+      :'<div style="font-size:11px;color:#475569">'+(s3?"許可されています。":"フォルダを選ぶと、許可も済みます。")+'</div>');
+    if(s1){
+      h+='<div id="x123ArcNow" data-st="'+htmlEsc(A.busy?"run":(A.state||""))+'" style="margin-top:8px;background:'+(bad?"#fff7ed":"#f0fdf4")+';border:1px solid '+(bad?"#fdba74":"#bbf7d0")+';border-radius:10px;padding:9px 10px"><div style="font-size:12.5px;font-weight:800;color:'+(bad?"#9a3412":"#166534")+'">'+htmlEsc(x123ArcStateTxt())+'</div>';
+      if(A.busy&&A.run){
+        var pct=A.run.total?Math.round((A.run.done+A.run.fail)*100/A.run.total):0;
+        h+='<div style="height:6px;background:#e2e8f0;border-radius:4px;margin:6px 0 3px;overflow:hidden"><div style="height:100%;width:'+pct+'%;background:#4f46e5"></div></div><div style="font-size:10.5px;color:#475569;word-break:break-all">'+htmlEsc(A.run.cur||"")+'</div>';
+        h+='<div style="margin-top:6px">'+x123ArcBtn("arcStop",A.stop?"止めています…":"⏸ この回を止める",X117S.btn,null,!!A.stop)+'</div>';
+      }else{
+        var L=A.last;
+        if(L&&L.at)h+='<div style="font-size:11px;color:#475569;margin-top:3px;line-height:1.6">最後の回（'+x123When(L.at)+'）：写した '+(L.saved||0)+'件'+(L.fail?'・失敗 '+L.fail+'件':'')+'・ドライブから消した '+(L.trashed||0)+'件'+(L.dup?'・重複の片付け '+L.dup+'件':'')+(L.left?'・残り '+L.left+'件':'')+(A.nextAt>Date.now()&&s3?'／次は '+x123When(A.nextAt)+' ごろ':'')+'</div>';
+        if(L&&L.err&&A.state!=="ok")h+='<div style="font-size:11px;color:#b91c1c;margin-top:2px">⚠️ '+htmlEsc(L.err)+'</div>';
+        h+='<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">'+(s3?x123ArcBtn("arcRun","▶ いますぐ写す","padding:8px 14px;border:none;border-radius:9px;background:#4f46e5;color:#fff;font-weight:800;font-size:12.5px;font-family:inherit;cursor:pointer"):x123ArcNeedBtn(false))+'</div>';
+      }
+      h+='</div>';
+      if(A.log&&A.log.length)h+='<details style="margin-top:5px;font-size:10.5px;color:#64748b"><summary>このパソコンの記録（'+A.log.length+'）</summary><div style="line-height:1.6;margin-top:3px;max-height:160px;overflow:auto">'+A.log.slice().reverse().map(htmlEsc).join("<br>")+'</div></details>';
+    }
+    h+='<div style="font-size:10.5px;color:#64748b;margin-top:6px;line-height:1.7">このパソコンで、このアプリ（管理者の画面、またはログインの画面）を<b>開いているあいだ</b>だけ動きます。パソコンの電源が切れている・HDD が外れている・アプリを閉じているあいだは、写しません（録音は、ドライブに残ったままです。消えません）。<br>ほかのタブを使っているあいだに止まらないように、Chrome の「設定」→「パフォーマンス」→「常にアクティブにするサイト」に、このアプリ（<span translate="no">'+htmlEsc(location.host||"sukima-group.github.io")+'</span>）を入れておくと確実です。</div>';
+  }
+  /* 登録してあるパソコン */
+  if(S&&S.stations&&S.stations.length){
+    h+=SEC("📋 登録してあるパソコン（"+S.stations.length+"台）");
+    S.stations.forEach(function(s){
+      var me=A.st&&A.st.id===s.id;
+      h+='<div class="x123Stn" data-id="'+htmlEsc(s.id)+'" style="padding:6px 0;border-top:1px solid #f1f5f9;font-size:11.5px;line-height:1.6"><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><b>'+htmlEsc(s.name)+'</b>'+(me?'<span style="background:#dcfce7;color:#166534;border-radius:9px;padding:0 6px;font-size:10px;font-weight:800">このパソコン</span>':'')+
+        '<span style="color:#64748b">写した '+(s.saved||0)+'件'+(s.lastOkAt?'・最後に動いた '+x123When(s.lastOkAt):'・まだ動いていません')+(s.folder?'・フォルダ「'+htmlEsc(s.folder)+'」':'')+'</span><span style="flex:1"></span>'+
+        x123ArcBtn("arcRevoke",F.ask==="rv:"+s.id?"⚠ もう一度押すと消します":"登録を消す",X117S.btn+";font-size:10.5px;padding:4px 8px"+(F.ask==="rv:"+s.id?";color:#b91c1c;border-color:#fca5a5":""),s.id)+'</div>'+
+        (s.lastMsg?'<div style="color:#b91c1c;font-size:10.5px">⚠️ '+htmlEsc(s.lastMsg)+'</div>':'')+'</div>';
+    });
+  }
+  /* 設定 */
+  h+=TGL("cfg","⚙️ 設定","ドライブに残す日数・確かめる間隔・フォルダの分け方");
+  if(F.sec.cfg&&F.cfg){
+    var C=F.cfg,lab=function(t){return '<label style="'+X117S.lab+'">'+t+'</label>'};
+    h+='<div id="x123ArcCfg">';
+    h+=lab("HDD保管")+x123ArcSel("v123.cfg.on",[["1","動かす"],["0","止める（写さない・消さない）"]],C.on);
+    h+='<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div>'+lab("HDD へ写したあと、ドライブに残す日数")+x123ArcSel("v123.cfg.keepDays",[["0","0日（写したら、すぐ消す）"],["1","1日（おすすめ）"],["2","2日"],["3","3日"],["7","7日"],["14","14日"],["30","30日"]],C.keepDays,true)+'</div>'+
+      '<div>'+lab("アポが取れた通話の録音を残す日数")+x123ArcSel("v123.cfg.keepApoDays",[["0","0日（ほかの録音と同じ）"],["7","7日"],["14","14日"],["30","30日"],["60","60日"],["90","90日（おすすめ）"],["180","180日"],["36500","消さない（ずっとドライブに残す）"]],C.keepApoDays)+'</div></div>';
+    h+='<div style="font-size:10.5px;color:#64748b;line-height:1.6;margin-top:3px">アポが取れた通話の録音は、アポの台帳・架電記録のリンクから聞けるように、録音の日から数えて長く残します。ドライブから消したあとは、そのリンクは開けません（HDD の録音を、下の「🔎 保管した録音を探す」から聞きます）。</div>';
+    if(String(C.keepDays)==="0")h+='<div style="font-size:10.5px;color:#b45309;line-height:1.6;margin-top:3px">「0日」にすると、自動照合（架電記録と録音のひも付け）より前に消えるため、架電記録に録音のリンクが付かず、<b>アポが取れた通話の録音も、ほかの録音と同じに すぐ消えます</b>。録音そのものは HDD に残ります。</div>';
+    else h+='<div style="font-size:10.5px;color:#64748b;line-height:1.6;margin-top:3px">日数は、HDD へ写した日から数えます。写したあとに、自動照合（架電記録と録音のひも付け）が1回済んだ録音から消します（写して2日たっても済まないときは、そこで消します）。</div>';
+    h+='<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div>'+lab("確かめる間隔")+x123ArcSel("v123.cfg.everyMin",[["5","5分ごと"],["10","10分ごと"],["15","15分ごと"],["30","30分ごと"],["60","60分ごと"]],C.everyMin)+'</div>'+
+      '<div>'+lab("HDD の中のフォルダの分け方")+x123ArcSel("v123.cfg.layout",[["ym/d","年-月 ＞ 日（ドライブと同じ）"],["who/ym/d","名前 ＞ 年-月 ＞ 日"],["ym/d/who","年-月 ＞ 日 ＞ 名前"]],C.layout)+'</div></div>';
+    h+=lab("保存先の場所（表示用。台帳に書きます）")+x117In("v123.cfg.label","例：E:\\a_アポインター音声\\ｈ_架電ログ");
+    h+='<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div>'+lab("保存先のフォルダの名前（選びまちがいの確認に使う）")+x117In("v123.cfg.folderName","例：ｈ_架電ログ")+'</div>'+
+      '<div>'+lab("空になったドライブの「日」のフォルダ")+x123ArcSel("v123.cfg.tidy",[["1","片付ける"],["0","残す"]],C.tidy)+'</div></div>';
+    h+=lab("アポインターへの知らせ：きょう この数だけ電話して、録音が1件も無いとき")+x117In("v123.cfg.recMinCalls","8","number");
+    h+='<div style="margin-top:8px">'+x123ArcBtn("arcCfgSave",A.admBusy==="cfg"?"保存しています…":"💾 設定を保存","padding:9px 16px;border:none;border-radius:9px;background:#1a237e;color:#fff;font-weight:800;font-size:12.5px;font-family:inherit;cursor:pointer",null,A.admBusy==="cfg")+'</div></div>';
+  }
+  /* 台帳を探す */
+  h+=TGL("find","🔎 保管した録音を探す（録音の保管台帳）","名前・電話番号・日付で探して、このパソコンの HDD から聞く／ドライブに戻す");
+  if(F.sec.find){
+    h+='<div id="x123ArcFind"><div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap"><input data-x117f="v123.q" value="'+htmlEsc(F.q||"")+'" placeholder="名前・電話番号（数字4けた以上）" style="'+X117S.inp+';flex:2;min-width:150px"><input data-x117f="v123.day" type="date" value="'+htmlEsc(F.day||"")+'" style="'+X117S.inp+';flex:1;min-width:130px">'+
+      x123ArcBtn("arcFind",A.find.busy?"探しています…":"探す","padding:8px 14px;border:none;border-radius:9px;background:#1a237e;color:#fff;font-weight:800;font-size:12.5px;font-family:inherit;cursor:pointer",null,A.find.busy)+'</div>';
+    var rows=A.find.rows;
+    if(rows){
+      h+='<div style="font-size:11px;color:#64748b;margin-top:5px">'+(A.find.total||0)+'件'+((A.find.total||0)>rows.length?'（新しい '+rows.length+'件を表示）':'')+'</div>';
+      rows.forEach(function(r){
+        var gone=r.state==="ドライブから削除済み",can30=gone&&r.goneMs&&(Date.now()-r.goneMs<29*86400000),play=A.play&&A.play.id===r.id;
+        h+='<div class="x123Row" data-id="'+htmlEsc(r.id)+'" style="padding:7px 0;border-top:1px solid #f1f5f9;font-size:11.5px;line-height:1.6"><div><b>'+htmlEsc(r.at)+'</b>　'+htmlEsc(r.who)+(r.phone?'　📞 '+htmlEsc(r.phone):'')+'　<span style="color:#64748b">'+x123ArcSize(r.size)+'</span> <span style="background:'+(gone?"#dcfce7":"#e0e7ff")+';color:'+(gone?"#166534":"#3730a3")+';border-radius:9px;padding:0 6px;font-size:10px;font-weight:800">'+htmlEsc(r.state)+'</span></div>'+
+          '<div style="color:#64748b;font-size:10.5px;word-break:break-all">💽 '+htmlEsc(((A.cfg&&A.cfg.label)?A.cfg.label+"\\":"")+String(r.path||"").split("/").join("\\"))+'</div><div style="display:flex;gap:6px;margin-top:3px;flex-wrap:wrap">'+
+          (r.path&&A.handle?x123ArcBtn("arcPlay","▶ HDD から聞く",X117S.btn+";font-size:11px;padding:4px 9px",r.id):'')+
+          (can30?x123ArcBtn("arcRestore",F.ask==="rs:"+r.id?"⚠ もう一度押すと戻します":"↩ ドライブに戻す",X117S.btn+";font-size:11px;padding:4px 9px",r.id):(gone?'<span style="font-size:10.5px;color:#94a3b8">（ドライブのゴミ箱は 30日で空になります）</span>':''))+'</div>'+
+          (play?(A.play.err?'<div style="color:#b91c1c;font-size:10.5px;margin-top:3px">⚠️ '+htmlEsc(A.play.err)+'</div>':'<audio controls autoplay src="'+htmlEsc(A.play.url)+'" style="width:100%;margin-top:5px;height:36px"></audio>'):'')+'</div>';
+      });
+      if(!rows.length)h+='<div style="font-size:12px;color:#64748b;padding:8px 0">見つかりませんでした。</div>';
+    }
+    h+='</div>';
+  }
+  /* しくみ */
+  h+=TGL("how","📖 しくみ（消してよい録音だけを消す）","");
+  if(F.sec.how){
+    h+='<div style="font-size:11.5px;color:#334155;line-height:1.8;margin-top:5px">① アポインターのスマホ → ドライブの保存先（年-月 ＞ 日）へ、通話の録音が自動で入ります。<br>② 保管用のパソコンが、決めた間隔で、まだ写していない録音を外付けHDD へ写します。<br>③ 写したあと、HDD から読み直し、<b>大きさと MD5（中身の指紋）がドライブと同じ</b>ことを確かめて、「録音の保管台帳」に1行書きます。<br>④ 台帳に書けた録音だけを、決めた日数のあとで、ドライブの<b>ゴミ箱</b>へ入れます（アポが取れた通話の録音は、長く残します）。<br>⑤ ゴミ箱の録音は、30日のあいだ「ドライブに戻す」で戻せます。そのあとは、HDD の録音だけになります。<br>・同じ日のフォルダにある、中身が同じ録音（「-2」が付いたもの）は、1つを残して片付けます。<br>・HDD は1台だけの保管です。大事な録音は、ときどき HDD ごと別の場所へ写しておくと安心です。</div>';
+  }
+  return h+'</div>';
+}
+function x123AdminCards(){
+  if(U!=="admin")return "";
+  try{return x123AdmArc()}catch(e){return '<div style="font-size:11px;color:#b91c1c;margin-bottom:10px">v123（録音のHDD保管）のカードを表示できませんでした：'+htmlEsc(String(e&&e.message||e))+'</div>'}
+}
+function x123ArcCfgSave(){
+  var A=X123.arc,F=x123ArcForm(),C=F.cfg;if(!C||A.admBusy)return;
+  A.admBusy="cfg";x123ArcRender();
+  var vals={on:C.on!=="0",keepDays:Number(C.keepDays),keepApoDays:Number(C.keepApoDays),everyMin:Number(C.everyMin),layout:C.layout,label:String(C.label||""),folderName:String(C.folderName||""),tidy:C.tidy!=="0",recMinCalls:Number(C.recMinCalls)};
+  directGasPost({type:"arc_cfg_set",values:vals},40000).then(function(r){
+    A.admBusy="";var x=r&&r.result;
+    if(!x||!x.ok){flash("⚠️ "+x117Msg(r,"保存できませんでした"));x123ArcRender();return}
+    A.cfg=x.cfg;try{sv("arc123-cfg",A.cfg)}catch(e){}
+    F.cfg=null;flash("✅ 設定を保存しました");x123ArcAdmLoad(true);x123ArcRender();
+  }).catch(function(e){A.admBusy="";flash("⚠️ 保存できませんでした："+String(e&&e.message||e).slice(0,80));x123ArcRender()});
+}
+function x123ArcFindGo(){
+  var A=X123.arc,F=x123ArcForm();if(A.find.busy)return;
+  A.find.busy=true;x123ArcRender();
+  directGasPost({type:"arc_find",q:String(F.q||""),day:String(F.day||"")},60000).then(function(r){
+    A.find.busy=false;var x=r&&r.result;
+    if(!x||!x.ok){flash("⚠️ "+x117Msg(r,"探せませんでした"));x123ArcRender();return}
+    A.find.rows=x.rows||[];A.find.total=x.total||0;x123ArcRender();
+  }).catch(function(e){A.find.busy=false;flash("⚠️ 探せませんでした："+String(e&&e.message||e).slice(0,80));x123ArcRender()});
+}
+function x123ArcPlay(id){
+  var A=X123.arc,row=null;(A.find.rows||[]).forEach(function(r){if(r.id===id)row=r});
+  if(!row||!A.handle)return;
+  try{if(A.play&&A.play.url)URL.revokeObjectURL(A.play.url)}catch(e){}
+  if(A.play&&A.play.id===id){A.play=null;render();return}
+  var parts=String(row.path||"").split("/"),name=parts.pop();
+  x123ArcPerm(true).then(function(p){
+    if(p!=="granted")throw new Error("HDD のフォルダの許可がありません");
+    return x123ArcMk(A.handle,parts,false);
+  }).then(function(d){return d.getFileHandle(name)}).then(function(fh){return fh.getFile()}).then(function(file){
+    A.play={id:id,url:URL.createObjectURL(file),name:name};render();
+  }).catch(function(e){
+    var e2=x123ArcHddErr(e);
+    A.play={id:id,url:"",err:(e2&&e2.hdd)?(e&&e.name==="NotFoundError"?"この HDD（選んであるフォルダ）に、その録音が見つかりません":e2.message):String(e&&e.message||e).slice(0,80)};render();
+  });
+}
+document.addEventListener("click",function(e){
+  var b=e.target&&e.target.closest?e.target.closest("[data-x123]"):null;if(!b)return;
+  var a=b.getAttribute("data-x123"),v=b.getAttribute("data-v")||"";
+  if(a.indexOf("arc")!==0)return;
+  e.preventDefault();
+  var A=X123.arc,F=x123ArcForm(),ask=F.ask;F.ask="";
+  if(a==="arcAllow"){x123ArcAllow();return}
+  if(a==="arcRun"){if(A.busy){flash("⏳ 写しています");return}A.nextAt=0;x123ArcRun(true);return}
+  if(a==="arcStop"){A.stop=true;x123ArcRender();return}
+  if(U!=="admin")return;                       /* ここから下は、管理者の画面だけ */
+  try{x117Blur()}catch(e1){}
+  if(a==="arcPick"){x123ArcPick();return}
+  if(a==="arcReg"){x123ArcRegister();return}
+  if(a==="arcReload"){x123ArcAdmLoad(true);render();return}
+  if(a==="arcSec"){F.sec[v]=!F.sec[v];render();return}
+  if(a==="arcCfgSave"){x123ArcCfgSave();return}
+  if(a==="arcFind"){x123ArcFindGo();return}
+  if(a==="arcPlay"){x123ArcPlay(v);return}
+  if(a==="arcForget"){
+    if(ask!=="forget"){F.ask="forget";render();return}
+    var id=A.st&&A.st.id;
+    A.st=null;try{sv("arc123-st",null)}catch(e2){}A.state="";
+    if(id)directGasPost({type:"arc_station_revoke",id:id},30000).then(function(){x123ArcAdmLoad(true)}).catch(function(){});
+    flash("このパソコンの登録を外しました");render();return;
+  }
+  if(a==="arcRevoke"){
+    if(ask!=="rv:"+v){F.ask="rv:"+v;render();return}
+    directGasPost({type:"arc_station_revoke",id:v},30000).then(function(r){
+      if(A.st&&A.st.id===v){A.st=null;try{sv("arc123-st",null)}catch(e3){}}
+      flash(r&&r.result&&r.result.ok?"登録を消しました":"⚠️ "+x117Msg(r,"消せませんでした"));x123ArcAdmLoad(true);
+    }).catch(function(e4){flash("⚠️ "+String(e4&&e4.message||e4).slice(0,80))});
+    return;
+  }
+  if(a==="arcRestore"){
+    if(ask!=="rs:"+v){F.ask="rs:"+v;render();return}
+    directGasPost({type:"arc_restore",id:v},60000).then(function(r){
+      var x=r&&r.result;
+      flash(x&&x.ok?"✅ ドライブに戻しました":"⚠️ "+x117Msg(r,"戻せませんでした"));
+      if(x&&x.ok){x123ArcFindGo();x123ArcAdmLoad(true)}
+    }).catch(function(e5){flash("⚠️ "+String(e5&&e5.message||e5).slice(0,80))});
+    return;
+  }
+});
 var X111={apl:null,aplBusy:false,aplSyncBusy:false,rep:null,repBusy:false,opt:{preset:"month",from:"",to:"",project:"",showMemo:true,showCaller:false,detail:"all"},res:null,resBusy:false,pdf:null,pdfBusy:false,board:null,boardBusy:false,open:{},edit:{}};
 var X111_CARD='background:#fff;border-radius:14px;padding:12px;margin-bottom:12px;border:1.5px solid ';
 /* 知らせ（flash）は HTML として表示される。サーバー・台帳・入力欄から来た文字は、文字として出す */
@@ -16093,6 +16978,7 @@ if(!isA){try{h+=x118Overlay()}catch(eX18o){}}   /* v118: 成果報酬の案件�
 if(!isA){try{h+=x119Overlay()}catch(eX19o){}}   /* v119: マイクのチェック・発信で困ったとき・スマホでかける（QR） */
 if(!isA){try{h+=x120OiOverlay()}catch(eX20o){}}   /* v120: 契約書回収のおいでんの一覧・反応の記録 */
 if(!isA){try{h+=x122FuOverlay()}catch(eX22o){}}   /* v122: 稼働前リストの一覧・結果の登録 */
+if(!isA){try{h+=x123Overlay()}catch(eX23o){}}   /* v123: 録音が見つからないときの直し方 */
 
 /* 確認ダイアログ */
 if(showConfirm){
@@ -16406,6 +17292,7 @@ if(V==="login"){
   for(var i=0;i<4;i++){var f=pin.length>i;h+='<div style="width:46px;height:54px;border-radius:12px;border:2px solid '+(f?"#1a237e":"#e0e0e0")+';background:'+(f?"#e8eaf6":"#fafafa")+';display:flex;align-items:center;justify-content:center;font-size:24px;color:#1a237e">'+(f?"●":"")+'</div>'}
   h+='</div><div id="pp" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;max-width:240px;margin:0 auto 12px"></div>';
   if(pinErr)h+='<div style="text-align:center;font-size:12px;color:#e53935;font-weight:700;margin-top:6px">'+pinErr+'</div>';
+  try{h+=x123ArcLoginStrip()}catch(eX23l){}   /* v123: このパソコンが保管用のとき、HDD保管の状態 */
   h+='<div style="text-align:center;margin-top:12px"><button data-adm="open" id="admOpenBtn" style="padding:9px 16px;border:1.5px solid #c7d2fe;border-radius:10px;background:#eef2ff;color:#1a237e;font-size:12px;font-weight:800;font-family:inherit">🔐 管理者ログイン</button></div>';
   h+='<div style="text-align:center;margin-top:16px;padding-top:14px;border-top:1px solid #f1f5f9"><div style="font-size:10px;color:#94a3b8;display:flex;align-items:center;justify-content:center;gap:5px"><span style="color:#10b981">🔒</span>暗号化された安全な接続</div><div style="font-size:10px;color:#cbd5e1;margin-top:6px">📱 ホーム画面に追加で起動が高速化されます</div><div style="font-size:9px;color:#cbd5e1;margin-top:8px;letter-spacing:.03em">© 2026 スキマグループ合同会社</div></div>';
   h+='</div></div>';root.innerHTML=h;
@@ -18221,6 +19108,7 @@ else if(V==="home"&&!isA){
   var pendingCBcount=cbs.filter(function(c){return!c.done}).length;
   h+=verBanner(false);   /* v109 */
   try{h+=x112HomeBanner()}catch(eX12){}   /* v112: SV不在（LINE の返事はすぐに来ません）・会社の休業・行事 */
+  try{h+=x123HomeTop()}catch(eX23t){}   /* v123: 通話の録音が見つからないとき（きょうの電話があるのに、録音が 0件） */
   try{h+=x121HomeTop()}catch(eX21t){}   /* v121: 録音の自動保存が止まっているとき・新しい版・いま稼いでいる報酬 */
   try{h+=x122HomeTop()}catch(eX22t){}   /* v122: 1時間のコール数の注意・稼働前リスト（きょう電話する先） */
   h+=raCard();   /* v109: 通話録音の自動送信 */
@@ -18612,6 +19500,7 @@ else if(V==="home"&&!isA){
 /* ========== 通話・チェックリスト ========== */
 else if(V==="call"){
   try{h+=x112CallStrip()}catch(eX12c){}   /* v112: SV不在の間は、LINE の返事がすぐに来ないことを出す */
+  try{h+=x123CallTop()}catch(eX23c){}   /* v123: 通話の録音が見つからないとき */
   try{h+=x121CallTop()}catch(eX21c){}   /* v121: 録音の自動保存が止まっているときの帯・きょうの報酬 */
   try{h+=x122CallTop()}catch(eX22c){}   /* v122: 1時間のコール数の注意・稼働前リストが残っているとき */
   /* v110: いまのリストに無い先（再架電のお知らせからの発信）は、固定した架電先を表示する（リストの行は表示しない） */

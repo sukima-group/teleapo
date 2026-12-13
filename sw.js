@@ -1,11 +1,11 @@
 /* ==========================================================================
-   川嶋メソッド PWA Service Worker v124
+   川嶋メソッド PWA Service Worker v125
    - HTMLは network-first (古いキャッシュ問題を回避)
    - 静的アセットは cache-first (バックグラウンド更新)
    - install時に全ての旧キャッシュを強制削除
    - skipWaiting + clients.claim で即座に新SWを適用
    ========================================================================== */
-const VERSION = "v124.0.0-2026-12-13";
+const VERSION = "v125.0.0-2026-12-13";
 const CACHE = "kawashima-" + VERSION;
 const STATIC_ASSETS = [
   "./manifest.json",

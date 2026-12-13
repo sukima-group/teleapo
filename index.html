@@ -16961,7 +16961,7 @@ function x124AdmLoad(force){
     x124Render();
   }).catch(function(e){A.busy="";A.loadedAt=Date.now();A.err=String(e&&e.message||e).slice(0,100);x124Render()});
 }
-function x124Btn(act,label,style,v,dis){return '<button data-x124="'+act+'"'+(v!==undefined&&v!==null?' data-v="'+htmlEsc(String(v))+'"':'')+' style="'+(style||X117S.btn)+'"'+(dis?" disabled":"")+'>'+label+'</button>'}
+function x124Btn(act,label,style,v,dis){return '<button data-x124="'+act+'"'+(v!==undefined&&v!==null?' data-v="'+htmlEsc(String(v))+'"':'')+' style="'+(style||X117S.btn)+(dis?";opacity:.45;cursor:default":"")+'"'+(dis?" disabled":"")+'>'+label+'</button>'}
 function x124Sel(path,opts,cur){
   var h='<select data-x117f="'+path+'" style="'+X117S.inp+';padding:6px">';
   opts.forEach(function(o){h+='<option value="'+htmlEsc(o[0])+'"'+(String(cur)===String(o[0])?" selected":"")+'>'+htmlEsc(o[1])+'</option>'});

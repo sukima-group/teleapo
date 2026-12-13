@@ -23441,14 +23441,18 @@ function ai124DayAll_(dayKey) {
   return out;
 }
 function ai124DayFiles_(pin, dayKey) {
-  var nm = FULL_NAME_MAP[pin] || "", out = [], seen = {};
+  var nm = FULL_NAME_MAP[pin] || "", out = [], seen = {}, same = {};
   if (!nm) return out;
-  ai124DayAll_(dayKey).forEach(function (f) {
-    if (String(f.name).indexOf(nm + "_") !== 0 || seen[f.id]) return;
-    seen[f.id] = true;
+  // 同じ録音が2つあるとき（名前の終わりに -2 が付いたもの。大きさも同じ）は、1つだけにする。どちらを残すかは、いつも同じ（名前の短い方）
+  var mine = ai124DayAll_(dayKey).filter(function (f) { return String(f.name).indexOf(nm + "_") === 0; });
+  mine.sort(function (a, b) { return String(a.name).length - String(b.name).length || (String(a.name) < String(b.name) ? -1 : (String(a.name) > String(b.name) ? 1 : (a.id < b.id ? -1 : 1))); });
+  mine.forEach(function (f) {
+    var key = (Number(f.size) || 0) + "|" + arc123Stem_(f.name);
+    if (seen[f.id] || same[key]) return;
+    seen[f.id] = true; same[key] = true;
     out.push({ id: f.id, name: f.name, size: Number(f.size) || 0, atMs: recParseStamp_(f.name, f.created || 0) || f.created || 0, mime: ai124Mime_(f.name) });
   });
-  out.sort(function (a, b) { return a.atMs - b.atMs; });
+  out.sort(function (a, b) { return a.atMs - b.atMs || (a.id < b.id ? -1 : 1); });
   return out;
 }
 // どれを分析するか（1人の1日に perDay 件まで）。

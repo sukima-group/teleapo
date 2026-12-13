@@ -85,6 +85,10 @@ kbd{display:inline-block;padding:1px 6px;border:1px solid #cbd5e1;border-bottom-
 /* ==========================================================================
    川嶋メソッド テレアポ管理 PWA  v32 (15分刻みシフト + 再架電保存バグ修正 + 管理者シフトExcel取得)
    ==========================================================================
+   v124 変更（2026-12-13。詳しくは README.md）:
+   - 🤖 通話の録音の AI 分析：ドライブに保存された通話の録音を、サーバーが AI（Gemini API）に聞かせて、4つのステップができたかを通話ごとに判定する。
+     退勤のあと、その人の1日分をまとめた「🪞 きょうの振り返り」を、本人にメールで送る（ホームにも出す。次の日は「きょうの重点」を架電の画面に出す）。
+     管理者の画面「🤖 通話のAI分析」：API キー・接続テスト・動かす／止める・人ごとの様子・判定の見直し・4つのステップの文。はじめは止まっている。
    v123 変更（2026-12-11。詳しくは README.md）:
    - ⑴ 🎙 録音が保存されない人をなくす：通話の録音のフォルダを、確かめるたびに自動で探し直す（これまでは、つないだ瞬間だけ）。きょうの電話が 8件あって録音が1件も無いときは、本人の画面に赤い帯と「直し方」、管理者の画面の先頭にも出す。同じ録音を2重に送らない
    - ⑵ 💽 録音のHDD保管：管理者が登録したパソコンが、ドライブの録音を外付けHDD へ自動で写す → 大きさと MD5 を確かめて台帳に書く → 台帳に書けた録音だけを、決めた日数のあとでドライブから消す（ログインの画面のままでも動く）
@@ -280,7 +284,7 @@ var SHIFT_NOTIFY_TO = CONFIG.NOTIFY.SHIFT_TO;
 var DAILY_REPORT_TO = CONFIG.NOTIFY.DAILY_REPORT_TO;  /* v14: 退勤レポート通知先 */
 
 /* v26: 起動時キャッシュクリア - 旧バージョンのキャッシュを強制削除 */
-var APP_VERSION="v123";
+var APP_VERSION="v124";
 /* v35: 会社ロゴ(スキマ) 埋め込み - オフラインでも表示 */
 var LOGO="data:image/png;base64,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";
 (function(){
@@ -3650,6 +3654,7 @@ function applyServerState(staff,d,opts,cb){
     if(d.v120){try{x120Extras(staff,d.v120)}catch(eX20x){}}   /* v120: 契約書回収のおいでん（きょう電話する先） */
     if(d.v122){try{x122Extras(staff,d.v122)}catch(eX22x){}}   /* v122: 稼働前リスト（再アポ取得・契約書回収）・1時間のコール数の注意の設定 */
     if(d.v123){try{x123Extras(staff,d.v123)}catch(eX23x){}}   /* v123: 録音が1件も無いときに知らせる、電話の数 */
+    if(d.v124){try{x124Extras(staff,d.v124)}catch(eX24x){}}   /* v124: 通話のAI分析が動いているか・きょうの振り返り */
     /* v28: NGリスト (全アポインター共有 - サーバーが正) */
     if(d.ngList!==undefined){
       ngList=d.ngList||[];
@@ -7972,6 +7977,7 @@ function admTopCards(){
   try{h+=x121UpdBanner()}catch(eX21u){}
   try{h+=x121AdmRec()}catch(eX21r){h+='<div style="font-size:11px;color:#b91c1c;margin-bottom:10px">v121 の録音の点検を表示できませんでした：'+htmlEsc(String(eX21r&&eX21r.message||eX21r))+'</div>'}
   try{h+=x123AdminCards()}catch(eX23a){}   /* v123: 録音のHDD保管 */
+  try{h+=x124AdminCard()}catch(eX24a){h+='<div style="font-size:11px;color:#b91c1c;margin-bottom:10px">v124（通話のAI分析）のカードを表示できませんでした：'+htmlEsc(String(eX24a&&eX24a.message||eX24a))+'</div>'}   /* v124: 通話のAI分析・きょうの振り返り */
   try{h+=x121AdmOps()}catch(eX21o){}   /* v121: 架電の流れ（コールセンター式の指標） */
   try{h+=x118AdminCards()}catch(eX18){h+='<div style="font-size:11px;color:#b91c1c;margin-bottom:10px">v118 のカードを表示できませんでした：'+htmlEsc(String(eX18&&eX18.message||eX18))+'</div>'}   /* v118: 取り込み・成果報酬の案件・案件の設定 */
   try{h+=x120AdminCards()}catch(eX20){}   /* v120: 契約書回収のおいでん */
@@ -16678,6 +16684,560 @@ document.addEventListener("click",function(e){
     return;
   }
 });
+/* ══════════════════════════════════════════════════════════════════════
+   v124 通話の録音の AI 分析・きょうの振り返り
+    ・ドライブに保存された通話の録音を、サーバー（GAS）が AI に聞かせて、4つのステップができたかを通話ごとに判定する
+    ・アプリの役目：⑴ 録音を送ったあと、サーバーに「1件、先に聞いておいて」と頼む（ai_tick）
+                    ⑵ 退勤のあと、残りを聞いてもらい、できあがった「きょうの振り返り」を出す（メールでも届く）
+                    ⑶ 次の日、ホーム・架電の画面に「きょうの重点」を出す
+    ・管理者の画面：API キー・接続テスト・動かす／止める・人ごとの様子・通話ごとの判定の見直し・4つのステップの文
+    ・API キーは、入力してサーバーへ送るだけ（アプリには残さない。サーバーも、画面へは返さない）
+    ・AI が書いた文は、すべて文字として出す（htmlEsc）
+   ══════════════════════════════════════════════════════════════════════ */
+var X124={on:false,my:null,myAt:0,myBusy:false,today:"",open:false,tickAt:0,tickBusy:false,close:null,closeT:0,ackBusy:false,pump:{busy:false,nextAt:0,last:null,n:0},
+  adm:{st:null,busy:"",err:"",msg:"",calls:null,test:null,tried:null,models:null,prev:null,loadedAt:0}};
+var X124_MARK=["①","②","③","④"],X124_R={ok:"○",part:"△",ng:"×",na:"－"},X124_RT={ok:"できた",part:"もう一歩",ng:"できなかった",na:"そこまで進まなかった"};
+var X124_BTN="padding:9px 14px;border:none;border-radius:9px;background:#6d28d9;color:#fff;font-weight:800;font-size:12.5px;font-family:inherit;cursor:pointer";
+function x124Me(){try{return !!(X124.on&&x121Me())}catch(e){return false}}
+function x124Post(type,extra,timeoutMs){return directGasPost(Object.assign({type:type,pin:U.pin,ah:x117Ah()},extra||{}),timeoutMs||60000)}
+function x124Render(){try{render()}catch(e){}}
+function x124Md(k){try{return x117Md(k,"")}catch(e){return String(k||"")}}
+function x124Pct(a,b){return b?Math.round(a*100/b):0}
+function x124Dur(s){s=Number(s)||0;return s>=60?Math.floor(s/60)+"分"+(s%60?(s%60)+"秒":""):s+"秒"}
+function x124CloseKey(){return "x124-close-"+(U&&U!=="admin"?U.id:"x")}
+/* 同期：AI 分析が動いているか。動いていれば、いちばん新しい振り返りを読む。退勤のあとの続きがあれば、再開する */
+function x124Extras(staff,v){
+  var was=X124.on;
+  X124.on=!!(v&&v.ai&&v.ai.on);
+  if(!U||U==="admin"||asAppointer||U.id!==staff.id)return;
+  if(!X124.on)return;
+  if(!was||!X124.myAt)x124LoadMy(false);
+  if(!X124.close){var c=ld(x124CloseKey());if(c&&c.day===td()&&c.state==="run"&&Date.now()-c.at<40*60000){X124.close=c;x124CloseSoon(2000)}}
+}
+function x124LoadMy(force){
+  if(!x124Me()||X124.myBusy||!navigator.onLine)return;
+  if(!force&&Date.now()-X124.myAt<5*60000)return;
+  X124.myBusy=true;
+  x124Post("ai_my",{},30000).then(function(res){
+    var r=res&&res.result;X124.myBusy=false;X124.myAt=Date.now();
+    if(r&&r.ok){X124.my=r.report||null;X124.today=r.today||"";if(r.on===false)X124.on=false}
+    x124Render();
+  }).catch(function(){X124.myBusy=false;X124.myAt=Date.now()-4*60000});
+}
+/* 仕事のあいだ：録音を送れたら、サーバーに1件だけ、先に聞いておいてもらう（2分半に1回まで） */
+function x124Kick(){
+  if(!x124Me()||X124.tickBusy||X124.close||!navigator.onLine)return;
+  if(Date.now()-X124.tickAt<150000)return;
+  X124.tickBusy=true;X124.tickAt=Date.now();
+  x124Post("ai_tick",{},120000).then(function(res){X124.tickBusy=false;var r=res&&res.result;if(r&&r.on===false)X124.on=false}).catch(function(){X124.tickBusy=false});
+}
+/* 退勤のあと：残りを聞いてもらい、できあがりを待つ */
+function x124AfterCo(){
+  if(!x124Me())return;
+  var a=todayAtt(),rep={totalCalls:0,totalApos:0};try{rep=summarizeDaily()}catch(e){}
+  X124.close={day:td(),at:Date.now(),first:true,state:"run",done:0,left:0,msg:"",calls:Number(rep.totalCalls)||0,apos:Number(rep.totalApos)||0,co:String(a.co||now()).slice(0,5)};
+  sv(x124CloseKey(),X124.close);
+  x124CloseSoon(1500);
+}
+function x124CloseSoon(ms){clearTimeout(X124.closeT);X124.closeT=setTimeout(x124CloseStep,ms)}
+function x124CloseEnd(state,msg){
+  var c=X124.close;if(!c)return;
+  c.state=state;c.msg=msg||"";sv(x124CloseKey(),c);
+  if(state==="done"){X124.close=null}
+  x124Render();
+}
+function x124CloseStep(){
+  var c=X124.close;
+  if(!c||c.state!=="run"||!U||U==="admin")return;
+  if(!X124.on){X124.close=null;return}
+  if(Date.now()-c.at>30*60000){x124CloseEnd("later","できあがったら、メールで届きます。次にアプリを開いたときにも、ここに出ます。");return}
+  if(X124.tickBusy){x124CloseSoon(3000);return}
+  if(!navigator.onLine){c.msg="オフラインです。つながったら続けます";x124Render();x124CloseSoon(15000);return}
+  /* 録音を送っている途中なら、少し待つ（1分まで）。送り終わっていれば、サーバーは待たずにまとめる */
+  var raBusy=false,pend=0;
+  try{raBusy=!!RA.busy;pend=(typeof RA.pendingToday==="number")?RA.pendingToday:(RA.pending||0)}catch(e){}
+  if(c.first&&raBusy&&Date.now()-c.at<60000){c.msg="録音を送っています…";x124Render();x124CloseSoon(3000);return}
+  var synced=false;
+  try{synced=!!(RA.handle&&RA.perm==="granted"&&!raBusy&&pend===0)}catch(e2){}
+  var body=c.first?{closing:true,synced:synced,dateKey:c.day,calls:c.calls,apos:c.apos,clockOut:c.co}:(synced&&!c.synced?{closing:true,synced:true,dateKey:c.day}:{});
+  if(synced)c.synced=true;
+  X124.tickBusy=true;c.msg="";x124Render();
+  x124Post("ai_tick",body,150000).then(function(res){
+    X124.tickBusy=false;
+    var r=res&&res.result;
+    if(!X124.close||X124.close!==c)return;
+    if(!r||r.ok===false){c.msg=x117Msg(res,"確かめられませんでした");x124Render();x124CloseSoon(30000);return}
+    if(r.on===false){X124.on=false;X124.close=null;sv(x124CloseKey(),null);x124Render();return}
+    c.first=false;c.done=r.done||0;c.left=r.left||0;c.msg=r.paused?("AI が混んでいます。少し待って、続けます（"+String(r.paused).slice(0,40)+"）"):"";
+    sv(x124CloseKey(),c);
+    if(r.report||!r.due){
+      X124.my=r.report||X124.my;X124.myAt=Date.now();X124.today=c.day;
+      x124CloseEnd("done","");
+      if(!r.report)x124LoadMy(true);
+      else{try{vib([60,40,60])}catch(eV){}flash(r.report.none?"🪞 きょうの振り返り：分析できる通話がありませんでした":"🪞 きょうの振り返りができました")}
+      return;
+    }
+    x124Render();
+    x124CloseSoon(r.did>0?4000:(r.paused?45000:20000));
+  }).catch(function(e){
+    X124.tickBusy=false;
+    if(X124.close!==c)return;
+    c.msg="つながりませんでした。もう一度ためします";x124Render();x124CloseSoon(30000);
+  });
+}
+function x124Ack(){
+  var m=X124.my;if(!m||X124.ackBusy||m.ackAt)return;
+  X124.ackBusy=true;x124Render();
+  x124Post("ai_ack",{day:m.day},30000).then(function(res){
+    X124.ackBusy=false;var r=res&&res.result;
+    if(r&&r.ok){m.ackAt=r.ackAt||Date.now();flash("✅ 読みました、を記録しました")}else flash("⚠️ "+x117Msg(res,"記録できませんでした"));
+    x124Render();
+  }).catch(function(e){X124.ackBusy=false;flash("⚠️ "+String(e&&e.message||e).slice(0,60));x124Render()});
+}
+/* 退勤・録音の送信に、つなぐ */
+var x124DoPunch0=doPunch;
+doPunch=function(type){
+  var r=x124DoPunch0.apply(this,arguments);
+  if(type==="co"){try{x124AfterCo()}catch(e){}}
+  if(type==="ci"){try{if(X124.close){X124.close=null;sv(x124CloseKey(),null)}}catch(e2){}}
+  return r;
+};
+var x124RaScan0=raScan;
+raScan=function(){
+  var p=x124RaScan0.apply(this,arguments);
+  try{if(p&&p.then)p.then(function(r){try{if(r&&r.ok>0)x124Kick()}catch(e){}},function(){})}catch(e2){}
+  return p;
+};
+
+/* 保管用のパソコン（v123 の HDD保管）：録音を写し終えるたびに、サーバーに「みんなの通話を、少し先に聞いておいて」と頼む。
+   本人のスマホのアプリが閉じていても、分析が進む（このパソコンは、アプリを開いたままにしてあるので） */
+function x124Pump(){
+  var A=X123.arc,P=X124.pump;
+  if(!A||!A.st||!A.st.token||P.busy||!GAS||!navigator.onLine)return;
+  if(Date.now()<P.nextAt)return;
+  P.busy=true;P.n++;
+  x123ArcPost("ai_pump",{},150000).then(function(r){
+    P.busy=false;P.last=r;
+    if(!r||r.ok===false||r.on===false){P.nextAt=Date.now()+30*60000;return}      /* 止まっている・サーバーが古い → 30分は頼まない */
+    var more=(r.left>0&&!r.stop);
+    P.nextAt=Date.now()+(more?15000:5*60000);
+    if(more)setTimeout(x124Pump,20000);                                           /* 残りがあるあいだは、続けて頼む */
+  }).catch(function(){P.busy=false;P.nextAt=Date.now()+5*60000});
+}
+var x124ArcRun0=x123ArcRun;
+x123ArcRun=function(){
+  var p=x124ArcRun0.apply(this,arguments);
+  try{if(p&&p.then)p.then(function(){try{x124Pump()}catch(e){}},function(){})}catch(e2){}
+  return p;
+};
+
+/* 新しい版への自動の読み込み直し（v121）：振り返りを読んでいるあいだ・管理者が AI の操作をしているあいだは、読み込み直さない */
+var x124UpdSafe0=x121UpdSafe;
+x121UpdSafe=function(){try{if(X124.open||X124.ackBusy||X124.adm.busy)return false}catch(e){}return x124UpdSafe0()};
+
+/* ── 見た目：ホームのカード・架電の画面の帯・くわしい画面 ── */
+function x124Focus(m){
+  if(!m||m.none||!m.focus||!m.steps)return null;
+  var i=["s1","s2","s3","s4"].indexOf(m.focus);if(i<0)return null;
+  return {i:i,title:(m.steps[i]&&m.steps[i].title)||"",model:(m.rubric&&m.rubric[i]&&m.rubric[i].model)||"",tomorrow:m.tomorrow||"",why:m.focusWhy||""};
+}
+function x124HomeTop(){
+  if(!x124Me())return "";
+  var c=X124.close,m=X124.my,today=td(),h="";
+  if(c&&c.state==="run"){
+    var tot=(c.done||0)+(c.left||0),pct=tot?Math.round((c.done||0)*100/tot):8;
+    h+='<div id="x124Close" data-st="run" style="background:#f5f3ff;border:1.5px solid #c4b5fd;border-radius:14px;padding:12px;margin-bottom:10px"><div style="font-size:14px;font-weight:900;color:#5b21b6">🪞 きょうの振り返りを作っています…</div>'+
+      '<div style="font-size:12px;color:#4c1d95;line-height:1.65;margin-top:3px">AI が、きょうの通話の録音を聞いています'+(tot?'（済み '+(c.done||0)+'件・残り '+(c.left||0)+'件）':'')+'。<b>この画面を閉じても大丈夫です。</b>できあがると、メールで届きます。</div>'+
+      '<div style="height:6px;background:#ddd6fe;border-radius:4px;margin-top:7px;overflow:hidden"><div style="height:100%;width:'+pct+'%;background:#7c3aed"></div></div>'+
+      (c.msg?'<div style="font-size:11px;color:#6b21a8;margin-top:5px">'+htmlEsc(c.msg)+'</div>':'')+'</div>';
+    return h;
+  }
+  if(c&&c.state==="later"&&c.day===today&&(!m||m.day!==today)){
+    h+='<div id="x124Close" data-st="later" style="background:#f5f3ff;border:1.5px solid #c4b5fd;border-radius:14px;padding:11px 12px;margin-bottom:10px;font-size:12px;color:#4c1d95;line-height:1.65"><b>🪞 きょうの振り返り</b>：'+htmlEsc(c.msg||"")+
+      ' <button data-x124="myReload" style="'+X117S.btn+';margin-left:4px">🔄 確かめる</button></div>';
+  }
+  if(!m){
+    var a=todayAtt();
+    if(a.ci&&!a.co&&!h)h+='<div id="x124Hint" style="background:#faf5ff;border:1px dashed #d8b4fe;border-radius:12px;padding:8px 11px;margin-bottom:10px;font-size:11.5px;color:#6b21a8;line-height:1.6">🪞 退勤すると、AI がきょうの通話の録音を聞いて、「きょうの振り返り」を作ります（メールでも届きます）。</div>';
+    return h;
+  }
+  var isToday=m.day===today,f=x124Focus(m);
+  h+='<div id="x124Card" data-day="'+htmlEsc(m.day)+'" style="background:#fff;border:1.5px solid #c4b5fd;border-radius:14px;padding:12px;margin-bottom:10px">';
+  h+='<div style="display:flex;align-items:center;gap:6px"><div style="flex:1;font-size:14px;font-weight:900;color:#5b21b6">🪞 '+(isToday?"きょうの振り返り":"前回の振り返り")+' <span style="font-size:11px;color:#64748b;font-weight:700">'+htmlEsc(x124Md(m.day))+'</span></div>'+
+    (m.ackAt?'<span style="font-size:10.5px;color:#166534;background:#dcfce7;border-radius:9px;padding:1px 7px;font-weight:800">読んだ</span>':'<span style="font-size:10.5px;color:#9a3412;background:#ffedd5;border-radius:9px;padding:1px 7px;font-weight:800">まだ読んでいません</span>')+'</div>';
+  if(m.none){
+    h+='<div style="font-size:12px;color:#475569;line-height:1.65;margin-top:5px">'+htmlEsc(m.none)+'</div>';
+  }else{
+    var N=m.numbers||{};
+    h+='<div style="font-size:12px;color:#334155;margin-top:5px;line-height:1.6">会話になった通話 <b>'+(N.talk||0)+'</b>件・4つのステップの点 <b>'+(m.avg||0)+'</b> / 8</div>';
+    h+='<div style="display:flex;gap:5px;margin-top:6px">'+(m.steps||[]).map(function(s,i){
+      var den=s.ok+s.part+s.ng,p=x124Pct(s.ok,den),col=!den?"#94a3b8":(p>=70?"#166534":(p>=40?"#b45309":"#b91c1c")),bg=!den?"#f1f5f9":(p>=70?"#dcfce7":(p>=40?"#fef3c7":"#fee2e2"));
+      return '<div style="flex:1;background:'+bg+';border-radius:9px;padding:6px 3px;text-align:center"><div style="font-size:10px;color:#475569;line-height:1.3;height:26px;overflow:hidden">'+X124_MARK[i]+htmlEsc(s.title)+'</div><div style="font-size:15px;font-weight:900;color:'+col+'">'+(den?p+"%":"－")+'</div></div>';
+    }).join("")+'</div>';
+    if(f)h+='<div style="margin-top:8px;background:#faf5ff;border-radius:10px;padding:8px 10px"><div style="font-size:12px;font-weight:900;color:#6b21a8">🎯 '+(isToday?"あした":"きょう")+'の重点：'+X124_MARK[f.i]+' '+htmlEsc(f.title)+'</div>'+
+      ((f.tomorrow||f.model)?'<div style="font-size:12.5px;color:#1e293b;line-height:1.65;margin-top:3px">「'+htmlEsc(f.tomorrow||f.model)+'」</div>':'')+'</div>';
+  }
+  h+='<div style="display:flex;gap:6px;margin-top:8px">'+(m.none?'':'<button data-x124="myOpen" style="'+X124_BTN+';flex:1">📖 くわしく読む</button>')+
+    (m.ackAt?'':'<button data-x124="myAck" style="'+X117S.btn+';padding:9px 12px"'+(X124.ackBusy?" disabled":"")+'>✅ 読みました</button>')+'</div>';
+  return h+'</div>';
+}
+/* 架電の画面：きょうの重点を1行で（押すと、くわしい画面） */
+function x124CallTop(){
+  if(!x124Me())return "";
+  var f=x124Focus(X124.my);if(!f)return "";
+  return '<button id="x124Strip" data-x124="myOpen" style="display:block;width:100%;text-align:left;background:#faf5ff;border:1px solid #ddd6fe;border-radius:10px;padding:6px 10px;margin-bottom:8px;font-family:inherit;font-size:11.5px;color:#5b21b6;font-weight:800;cursor:pointer;line-height:1.5">🎯 重点：'+
+    X124_MARK[f.i]+' '+htmlEsc(f.title)+((f.tomorrow||f.model)?' <span style="font-weight:600;color:#475569">「'+htmlEsc(String(f.tomorrow||f.model).slice(0,46))+(String(f.tomorrow||f.model).length>46?"…":"")+'」</span>':'')+'</button>';
+}
+function x124StepRow(s,i,tr){
+  var den=s.ok+s.part+s.ng,p=x124Pct(s.ok,den),t=tr&&tr.steps&&tr.steps[i]&&tr.steps[i].den?x124Pct(tr.steps[i].ok,tr.steps[i].den):null;
+  var seg=function(n,col){return n?'<div style="flex:'+n+';background:'+col+'"></div>':""};
+  var h='<div class="x124Step" data-k="'+htmlEsc(s.k)+'" style="padding:9px 0;border-top:1px solid #f1f5f9"><div style="display:flex;align-items:baseline;gap:6px"><div style="flex:1;font-size:13px;font-weight:900;color:#0f172a">'+X124_MARK[i]+' '+htmlEsc(s.title)+'</div>'+
+    '<div style="font-size:12px;font-weight:900;color:'+(!den?"#94a3b8":(p>=70?"#166534":(p>=40?"#b45309":"#b91c1c")))+'">'+(den?"できた "+p+"%":"－")+(t!==null?' <span style="font-size:10.5px;color:#64748b;font-weight:700">（これまで '+t+'%）</span>':'')+'</div></div>';
+  h+='<div style="display:flex;height:8px;border-radius:4px;overflow:hidden;background:#f1f5f9;margin-top:4px">'+seg(s.ok,"#22c55e")+seg(s.part,"#f59e0b")+seg(s.ng,"#ef4444")+seg(s.na,"#cbd5e1")+'</div>';
+  h+='<div style="font-size:10.5px;color:#64748b;margin-top:3px">できた '+s.ok+'・もう一歩 '+s.part+'・できなかった '+s.ng+(s.na?'・そこまで進まなかった '+s.na:'')+'</div>';
+  if(s.comment)h+='<div style="font-size:12.5px;color:#1e293b;line-height:1.65;margin-top:4px">'+htmlEsc(s.comment)+'</div>';
+  if(s.ex&&s.ex.evidence)h+='<div style="font-size:11.5px;color:#475569;line-height:1.6;margin-top:4px;background:#f8fafc;border-radius:8px;padding:6px 8px">きょうの言い方（'+htmlEsc(s.ex.time)+' ごろ）<br>「'+htmlEsc(s.ex.evidence)+'」'+(s.ex.advice?'<br><span style="color:#6d28d9;font-weight:800">→ 次は「'+htmlEsc(s.ex.advice)+'」</span>':'')+'</div>';
+  else if(s.ex&&s.ex.advice)h+='<div style="font-size:11.5px;color:#475569;line-height:1.6;margin-top:4px;background:#f8fafc;border-radius:8px;padding:6px 8px">'+htmlEsc(s.ex.time)+' ごろの通話では、言えていませんでした<br><span style="color:#6d28d9;font-weight:800">→ 次は「'+htmlEsc(s.ex.advice)+'」</span></div>';
+  if(s.best&&s.best.evidence)h+='<div style="font-size:11.5px;color:#166534;line-height:1.6;margin-top:4px;background:#f0fdf4;border-radius:8px;padding:6px 8px">できていた言い方（'+htmlEsc(s.best.time)+' ごろ）<br>「'+htmlEsc(s.best.evidence)+'」</div>';
+  return h+'</div>';
+}
+function x124ReportHtml(m){
+  var N=m.numbers||{},f=x124Focus(m),h="";
+  h+='<div style="font-size:11.5px;color:#475569;line-height:1.6">'+(N.calls!==undefined?'架電 '+N.calls+'件・':'')+'録音 '+(N.rec||0)+'件・AI が聞いた通話 '+(N.analyzed||0)+'件・会話になった通話 <b>'+(N.talk||0)+'</b>件'+(N.apos!==undefined?'・アポ '+N.apos+'件':'')+
+    (m.left?'<br><span style="color:#b45309">まだ AI が聞けていない通話が '+m.left+'件あります</span>':'')+'</div>';
+  h+='<div style="font-size:12px;color:#334155;margin-top:4px">4つのステップの点：<b style="font-size:15px;color:#5b21b6">'+(m.avg||0)+'</b> / 8'+(m.trend?' <span style="font-size:10.5px;color:#64748b">（これまでの'+m.trend.days+'日は '+m.trend.avg+'）</span>':'')+'</div>';
+  if(m.praise&&m.praise.length)h+='<div style="margin-top:9px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:8px 10px"><div style="font-size:12px;font-weight:900;color:#166534">👍 よかったところ</div>'+m.praise.map(function(p){return '<div style="font-size:12.5px;color:#14532d;line-height:1.65;margin-top:3px">・'+htmlEsc(p)+'</div>'}).join("")+'</div>';
+  if(f)h+='<div id="x124FocusBox" style="margin-top:9px;background:#faf5ff;border:1.5px solid #c4b5fd;border-radius:10px;padding:9px 10px"><div style="font-size:13px;font-weight:900;color:#6b21a8">🎯 あしたの重点：'+X124_MARK[f.i]+' '+htmlEsc(f.title)+'</div>'+
+    (f.why?'<div style="font-size:12px;color:#4c1d95;line-height:1.65;margin-top:3px">'+htmlEsc(f.why)+'</div>':'')+
+    (f.model?'<div style="font-size:11px;color:#64748b;margin-top:6px">お手本</div><div style="font-size:12.5px;color:#1e293b;line-height:1.65">「'+htmlEsc(f.model)+'」</div>':'')+
+    (f.tomorrow?'<div style="font-size:11px;color:#64748b;margin-top:6px">あしたの1本目から</div><div style="font-size:13px;color:#1e293b;font-weight:800;line-height:1.65">「'+htmlEsc(f.tomorrow)+'」</div>':'')+'</div>';
+  h+='<div style="font-size:12.5px;font-weight:900;color:#0f172a;margin-top:12px">📋 ステップごとの反省点</div>';
+  (m.steps||[]).forEach(function(s,i){h+=x124StepRow(s,i,m.trend)});
+  if(m.calls&&m.calls.length){
+    h+='<div style="font-size:12.5px;font-weight:900;color:#0f172a;margin-top:12px;padding-top:9px;border-top:1px solid #e2e8f0">📞 通話ごとのメモ <span style="font-size:10.5px;color:#64748b;font-weight:700">○できた △もう一歩 ×できなかった －進まなかった</span></div>';
+    m.calls.forEach(function(c){
+      h+='<div class="x124Call" style="padding:7px 0;border-top:1px solid #f1f5f9"><div style="font-size:12px;color:#0f172a"><b>'+htmlEsc(c.t)+' ごろ</b> <span style="color:#64748b">（'+x124Dur(c.sec)+(c.kind?'・'+htmlEsc(c.kind):'')+(c.appo?'・<b style="color:#047857">アポ</b>':'')+'）</span> <span style="font-weight:800;letter-spacing:.5px">'+
+        (c.r||[]).map(function(r,i){return X124_MARK[i]+(X124_R[r]||"－")}).join(" ")+'</span></div>'+
+        (c.good?'<div style="font-size:11.5px;color:#166534;line-height:1.6;margin-top:2px">👍 '+htmlEsc(c.good)+'</div>':'')+(c.improve?'<div style="font-size:11.5px;color:#9a3412;line-height:1.6;margin-top:2px">✏️ '+htmlEsc(c.improve)+'</div>':'')+'</div>';
+    });
+  }
+  return h;
+}
+function x124Overlay(){
+  if(!X124.open||!U||U==="admin")return "";
+  var m=X124.my;if(!m){X124.open=false;return ""}
+  var BIG="display:block;width:100%;padding:13px;border:none;border-radius:11px;font-weight:800;font-size:14px;font-family:inherit;margin-top:8px;cursor:pointer";
+  var h='<div id="x124Ov" style="position:fixed;inset:0;background:rgba(15,23,42,.72);z-index:321;display:flex;align-items:center;justify-content:center;padding:12px"><div style="background:#fff;border-radius:18px;padding:16px;max-width:460px;width:100%;max-height:94vh;overflow-y:auto">';
+  h+='<div style="font-size:16px;font-weight:900;color:#5b21b6">🪞 '+(m.day===td()?"きょう":"前回")+'の振り返り <span style="font-size:12px;color:#64748b;font-weight:700">'+htmlEsc(x124Md(m.day))+'</span></div>';
+  if(m.none)h+='<div style="font-size:13px;color:#475569;line-height:1.7;margin-top:8px">'+htmlEsc(m.none)+'</div>';
+  else h+='<div style="margin-top:6px">'+x124ReportHtml(m)+'</div>';
+  var ms=m.mail||{};
+  h+='<div style="font-size:10.5px;color:#94a3b8;margin-top:10px;line-height:1.6">'+(ms.state==="送信済み"?'同じ内容を、メール（'+htmlEsc(ms.to||"")+'）にも送りました。':(ms.state==="送信失敗"?'メールは、まだ送れていません（自動で送り直します）。':(ms.state==="アプリに表示"&&m.memo?htmlEsc(m.memo)+'。':'')))+
+    ' AI による自動の分析です。聞き取りの違いや、判定の違いがあるかもしれません。気になる点は、管理者に聞いてください。</div>';
+  if(!m.ackAt)h+='<button data-x124="myAck" style="'+BIG+';background:#6d28d9;color:#fff"'+(X124.ackBusy?" disabled":"")+'>✅ 読みました</button>';
+  h+='<button data-x124="myClose" style="'+BIG+';background:#f1f5f9;color:#475569">閉じる</button>';
+  return h+'</div></div>';
+}
+
+/* ══════════ 管理者：🤖 通話のAI分析 ══════════ */
+function x124Form(){
+  if(!X117.v124)X117.v124={key:"",cfg:null,cfgAt:0,rub:null,rubAt:0,day:"",pin:"",tryPin:"",sec:{},ask:"",fix:{},note:{},openCall:""};
+  return X117.v124;
+}
+function x124AdmPost(action,extra,timeoutMs){return directGasPost(Object.assign({type:"ai_admin",action:action},extra||{}),timeoutMs||60000)}
+function x124AdmLoad(force){
+  var A=X124.adm,F=x124Form();
+  if(A.busy==="load")return;
+  if(!force&&A.st&&Date.now()-A.loadedAt<60000)return;
+  A.busy="load";A.err="";
+  x124AdmPost("status",F.day?{day:F.day}:{},60000).then(function(res){
+    var x=res&&res.result;A.busy="";A.loadedAt=Date.now();
+    if(!x||!x.ok){A.err=x117Msg(res,"読み込めませんでした");x124Render();return}
+    A.st=x;
+    if(!F.day)F.day=x.day;
+    /* 入力の途中の値は、読み直しても消さない（保存・「読み直す」のあとだけ、サーバーの値に合わせる） */
+    if(!F.cfg){var c=x.cfg||{};F.cfg={model:c.model,perDay:String(c.perDay),shortMax:String(c.shortMax),minKB:String(c.minKB),waitMin:String(c.waitMin),mail:c.mail?"1":"0",ccAdmin:c.ccAdmin?"1":"0",keepText:c.keepText?"1":"0"}}
+    if(!F.rub){F.rub=(x.rubric||[]).map(function(s){return {title:s.title,check:s.check,model:s.model}})}
+    x124Render();
+  }).catch(function(e){A.busy="";A.loadedAt=Date.now();A.err=String(e&&e.message||e).slice(0,100);x124Render()});
+}
+function x124Btn(act,label,style,v,dis){return '<button data-x124="'+act+'"'+(v!==undefined&&v!==null?' data-v="'+htmlEsc(String(v))+'"':'')+' style="'+(style||X117S.btn)+(dis?";opacity:.45;cursor:default":"")+'"'+(dis?" disabled":"")+'>'+label+'</button>'}
+function x124Sel(path,opts,cur){
+  var h='<select data-x117f="'+path+'" style="'+X117S.inp+';padding:6px">';
+  opts.forEach(function(o){h+='<option value="'+htmlEsc(o[0])+'"'+(String(cur)===String(o[0])?" selected":"")+'>'+htmlEsc(o[1])+'</option>'});
+  return h+'</select>';
+}
+function x124When(ms){try{return ms?x123When(ms):""}catch(e){return ""}}
+function x124RepBadge(b){
+  var r=b.rep;
+  if(b.due)return '<span style="background:#ede9fe;color:#5b21b6;border-radius:9px;padding:1px 7px;font-size:10px;font-weight:800">退勤 → 作成中</span>';
+  if(!r)return '<span style="color:#94a3b8;font-size:10.5px">まだ</span>';
+  var col={"送信済み":["#dcfce7","#166534","📧 送信済み"],"アプリに表示":["#e0f2fe","#075985","📱 アプリだけ"],"送らない":["#f1f5f9","#475569","— なし"],"送信失敗":["#fee2e2","#b91c1c","⚠ 送信失敗"]}[r.state]||["#f1f5f9","#475569",r.state];
+  return '<span style="background:'+col[0]+';color:'+col[1]+';border-radius:9px;padding:1px 7px;font-size:10px;font-weight:800">'+htmlEsc(col[2])+'</span>'+(r.ack?' <span style="font-size:10px;color:#166534">✓読んだ</span>':'');
+}
+function x124AdminCard(){
+  if(U!=="admin")return "";
+  var A=X124.adm,F=x124Form(),open=!!X117.adm.open.a124,S=A.st;
+  var live=!!(S&&S.cfg&&S.cfg.on&&S.keySet),warn=!!(S&&((S.cfg.on&&!S.keySet)||(S.health&&(S.health.lastErr||S.health.paused))));
+  var h='<div id="x124AdmCard" style="'+X117S.card+(warn?"#fdba74":"#c4b5fd")+'">';
+  h+=x117Head("a124","🤖 通話のAI分析・きょうの振り返り（v124）"+(S?(live?' <span style="background:#dcfce7;color:#166534;border-radius:9px;padding:1px 7px;font-size:11px">動いています</span>':' <span style="background:#f1f5f9;color:#475569;border-radius:9px;padding:1px 7px;font-size:11px">止まっています</span>'):'')+
+    (warn?' <span style="background:#f97316;color:#fff;border-radius:9px;padding:1px 7px;font-size:11px">要確認</span>':''),"#5b21b6",
+    open?"":"通話の録音を AI が聞いて、4つのステップができたかを判定。退勤のあと、本人に「きょうの振り返り」をメールで送ります",null);
+  if(!open)return h+'</div>';
+  if(!S&&A.busy!=="load"&&!A.err)x124AdmLoad(false);
+  h+='<div style="display:flex;align-items:center;gap:6px;margin-top:6px"><span style="flex:1;font-size:11px;color:#64748b">'+(A.busy==="load"?"読み込んでいます…":(A.err?'<span style="color:#b91c1c">'+htmlEsc(A.err)+'</span>':(S?x124When(S.now)+" 時点":"")))+'</span>'+x124Btn("admReload","🔄 読み直す")+'</div>';
+  if(A.msg)h+='<div id="x124AdmMsg" style="margin-top:6px;font-size:12px;font-weight:800;line-height:1.6;color:'+(/^✅/.test(A.msg)?"#166534":"#9a3412")+'">'+htmlEsc(A.msg)+'</div>';
+  if(!S)return h+'</div>';
+  var SEC=function(t){return '<div style="font-size:12.5px;font-weight:900;color:#0f172a;margin-top:12px;padding-top:8px;border-top:1px solid #e2e8f0">'+t+'</div>'};
+  var TGL=function(key,t){var on=!!F.sec[key];return '<button data-x124="admSec" data-v="'+key+'" style="display:block;width:100%;text-align:left;border:none;background:none;font-family:inherit;cursor:pointer;font-size:12.5px;font-weight:900;color:#0f172a;margin-top:12px;padding:8px 0 0;border-top:1px solid #e2e8f0">'+t+' <span style="font-size:11px;color:#64748b;font-weight:700">'+(on?"▲ 閉じる":"▼ 開く")+'</span></button>'};
+  var step=function(n,done,t,body){return '<div class="x124Set" data-n="'+n+'" data-done="'+(done?1:0)+'" style="display:flex;gap:9px;align-items:flex-start;padding:8px 0;border-top:1px solid #f1f5f9"><div style="min-width:24px;height:24px;line-height:24px;border-radius:50%;background:'+(done?"#16a34a":"#ede9fe")+';color:'+(done?"#fff":"#5b21b6")+';font-size:12px;font-weight:800;text-align:center">'+(done?"✓":n)+'</div><div style="flex:1"><div style="font-size:12.5px;font-weight:800;color:#0f172a">'+t+'</div>'+body+'</div></div>'};
+  /* ── はじめの設定 ── */
+  h+=SEC("🔧 はじめの設定");
+  var T=A.test,okT=!!(S.health&&S.health.okAt&&!S.health.lastErr);
+  h+=step(1,S.keySet,"Gemini の API キーを入れる",
+    '<div style="font-size:11px;color:#475569;line-height:1.65;margin:2px 0 5px">'+(S.keySet?'キーが入っています（末尾 <b>…'+htmlEsc(S.keyTail)+'</b>）。':'Google AI Studio（aistudio.google.com）で作ったキーを、ここに貼り付けます。')+
+    ' 請求先（お支払いの設定）をつないだプロジェクトのキーを使ってください。<b>無料のままのキーでは、送った録音が Google の製品の改善に使われます。</b></div>'+
+    '<div style="display:flex;gap:6px"><input data-x117f="v124.key" type="password" autocomplete="off" value="'+htmlEsc(F.key||"")+'" placeholder="'+(S.keySet?"入れ替えるときだけ、新しいキーを貼る":"API キーを貼る")+'" style="'+X117S.inp+';flex:1">'+
+    x124Btn("admKey",A.busy==="key"?"保存しています…":"保存",X124_BTN,null,A.busy==="key")+'</div>'+
+    (S.keySet?'<div style="margin-top:5px">'+x124Btn("admKeyClear",F.ask==="keyClear"?"⚠ もう一度押すと、キーを消して、分析を止めます":"キーを消す",X117S.btn+";font-size:10.5px;padding:4px 8px"+(F.ask==="keyClear"?";color:#b91c1c;border-color:#fca5a5":""))+'</div>':'')+
+    '<div style="font-size:10.5px;color:#94a3b8;margin-top:4px;line-height:1.6">キーは、サーバー（Apps Script の スクリプト プロパティ）にだけ置きます。このアプリには残しません。入れたあとは、だれの画面にも出ません。</div>');
+  h+=step(2,okT,"つながるかを確かめる",
+    '<div style="margin:3px 0">'+x124Btn("admTest",A.busy==="test"?"確かめています…":"▶ 接続テスト",S.keySet?X124_BTN:X117S.btn,null,A.busy==="test"||!S.keySet)+'</div>'+
+    (T?'<div id="x124Test" data-ok="'+(T.ok?1:0)+'" style="font-size:11.5px;line-height:1.6;color:'+(T.ok?"#166534":"#b91c1c")+'">'+(T.ok?'✅ つながりました（モデル：'+htmlEsc(T.model)+(T.fallback?'。設定の「'+htmlEsc(T.want)+'」は使えなかったので、代わりのモデルで動いています':'')+'）':'⚠ '+htmlEsc(T.message||"つながりませんでした"))+'</div>'
+      :(S.health&&S.health.okAt?'<div style="font-size:11px;color:#475569">最後につながった：'+x124When(S.health.okAt)+'（'+htmlEsc(S.health.model||"")+'）</div>':''))+
+    (S.health&&S.health.lastErr&&!T?'<div style="font-size:11.5px;color:#b91c1c;line-height:1.6">⚠ いちばん新しい失敗（'+x124When(S.health.lastErrAt)+'）：'+htmlEsc(S.health.lastErr)+'</div>':''));
+  h+=step(3,live,"動かす",
+    '<div style="font-size:11px;color:#475569;line-height:1.65;margin:2px 0 5px">'+(live?'動いています。録音がドライブに届くと、長い通話から順に AI が聞きます。退勤のあと、本人にメールが届きます。':'「動かす」にするまで、AI へは何も送りません。')+'</div>'+
+    (S.cfg.on?x124Btn("admOff",F.ask==="off"?"⚠ もう一度押すと、止めます":"⏸ 止める",X117S.btn+(F.ask==="off"?";color:#b91c1c;border-color:#fca5a5":"")):x124Btn("admOn",A.busy==="on"?"…":"▶ 動かす",S.keySet?X124_BTN+";background:#16a34a":X117S.btn,null,!S.keySet||A.busy==="on")));
+  /* ── きょうの様子 ── */
+  h+=SEC("📊 "+htmlEsc(x124Md(S.day))+(S.day===S.today?"（きょう）":"")+" の様子");
+  h+='<div style="display:flex;gap:6px;align-items:center;margin-top:6px">'+x124Btn("admDay","◀ 前の日",null,"-1")+x124Btn("admDay","次の日 ▶",null,"1",S.day>=S.today)+(S.day!==S.today?x124Btn("admDay","きょう",null,"0"):"")+'</div>';
+  if(S.driveErr)h+='<div style="font-size:11px;color:#b91c1c;margin-top:5px">⚠ ドライブを開けませんでした：'+htmlEsc(S.driveErr)+'</div>';
+  if(!S.board.length)h+='<div style="font-size:12px;color:#64748b;margin-top:8px">この日の録音・分析は、ありません。</div>';
+  S.board.forEach(function(b){
+    var sel=F.pin===b.pin;
+    h+='<div class="x124Row" data-pin="'+htmlEsc(b.pin)+'" style="padding:8px 0;border-top:1px solid #f1f5f9"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><b style="font-size:13px;color:#0f172a">'+htmlEsc(b.name)+'</b>'+x124RepBadge(b)+
+      (b.mail?'':'<span style="font-size:10px;color:#b45309">メールアドレスなし</span>')+'<span style="flex:1"></span><span style="font-size:11px;color:#475569">点 <b>'+(b.talk?b.avg:"－")+'</b></span></div>';
+    h+='<div style="font-size:11px;color:#64748b;margin-top:2px">録音 '+b.rec+'件・AI が聞いた '+b.analyzed+'件'+(b.failed?'（失敗 '+b.failed+'）':'')+'・会話 '+b.talk+'件'+(b.rep&&b.rep.focus?'・重点 '+htmlEsc(b.rep.focus):'')+'</div>';
+    if(b.talk)h+='<div style="display:flex;gap:4px;margin-top:4px">'+b.steps.map(function(s,i){var den=s.ok+s.part+s.ng,p=x124Pct(s.ok,den);return '<div style="flex:1;font-size:10.5px;text-align:center;border-radius:7px;padding:3px 0;background:'+(!den?"#f1f5f9":(p>=70?"#dcfce7":(p>=40?"#fef3c7":"#fee2e2")))+';color:#334155">'+X124_MARK[i]+' '+(den?s.ok+"/"+den:"－")+'</div>'}).join("")+'</div>';
+    if(b.rep&&b.rep.memo)h+='<div style="font-size:10.5px;color:#9a3412;margin-top:3px">'+htmlEsc(b.rep.memo)+'</div>';
+    h+='<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:5px">'+x124Btn("admCalls",sel?"▲ 通話を閉じる":"📞 通話を見る",null,b.pin)+
+      x124Btn("admRun",A.busy==="run:"+b.pin?"分析しています…":"▶ いま分析する",null,b.pin,!live||!!A.busy)+
+      x124Btn("admPrev","📄 文を見る",null,b.pin,!live||!!A.busy)+
+      x124Btn("admSend",A.busy==="send:"+b.pin?"送っています…":(F.ask==="send:"+b.pin?"⚠ もう一度押すと、本人へ送ります":(b.rep?"📧 送り直す":"📧 まとめて送る")),X117S.btn+(F.ask==="send:"+b.pin?";color:#b91c1c;border-color:#fca5a5":""),b.pin,!live||!!A.busy)+'</div>';
+    if(A.prev&&A.prev.pin===b.pin)h+='<div id="x124Prev" style="margin-top:6px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px"><div style="font-size:11.5px;font-weight:800;color:#0f172a">'+htmlEsc(A.prev.subject||"（送る内容がありません）")+'</div><div style="font-size:11px;color:#334155;line-height:1.65;white-space:pre-wrap;margin-top:4px;max-height:320px;overflow:auto">'+htmlEsc(A.prev.body||(A.prev.none||""))+'</div></div>';
+    if(sel)h+=x124AdmCalls(b);
+    h+='</div>';
+  });
+  var u=S.usage||{};
+  h+='<div style="font-size:10.5px;color:#64748b;margin-top:8px;line-height:1.7">AI への問い合わせ：きょう '+(u.calls||0)+'回（上限 '+(u.dayCap||0)+'回）・今月 '+(u.mCalls||0)+'回（入力 '+Math.round((u.mTin||0)/1000)+'千・出力 '+Math.round((u.mTout||0)/1000)+'千トークン）・振り返りのメール 今月 '+(u.mMails||0)+'通'+
+    (S.review&&S.review.calls?'・管理者が見直した通話 '+S.review.calls+'件（直した判定 '+S.review.marks+'個）':'')+'</div>';
+  /* ── 試しに1件 ── */
+  h+=TGL("try","🧪 試しに1件、分析してみる");
+  if(F.sec["try"]){
+    var opts=[["","（人を選ぶ）"]].concat(STAFF.map(function(s){return [s.pin,s.nm]}));
+    h+='<div style="font-size:11px;color:#475569;line-height:1.6;margin-top:5px">その人の、この5日の録音から1件を AI に聞かせて、結果を見ます（保存しません・メールも送りません）。4つのステップの文を書きかえたあとの確かめに使えます。</div>'+
+      '<div style="display:flex;gap:6px;margin-top:5px">'+x124Sel("v124.tryPin",opts,F.tryPin)+x124Btn("admTry",A.busy==="try"?"分析しています…":"▶ 試す",X124_BTN,null,!S.keySet||!!A.busy)+'</div>';
+    var R=A.tried;
+    if(R)h+='<div id="x124Tried" data-ok="'+(R.ok?1:0)+'" style="margin-top:6px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;font-size:11.5px;line-height:1.65;color:#334155">'+(R.ok?
+      '<b>'+htmlEsc(R.name||"")+'</b> '+htmlEsc(x124Md(R.day))+' '+htmlEsc(R.time||"")+' ごろ（'+(R.sizeKB||0)+'KB・'+(R.sec||0)+'秒かかりました・'+htmlEsc(R.model||"")+'）<br>'+
+      (R.result.talk?'会話あり（'+x124Dur(R.result.seconds)+'）'+(R.result.appo?'・アポ':''):'会話なし')+'　'+(R.result.steps||[]).map(function(s,i){return X124_MARK[i]+(X124_R[s.r]||"－")}).join(" ")+'　'+R.result.pt+'点<br>'+
+      (R.result.steps||[]).map(function(s,i){return (s.evidence||s.advice)?X124_MARK[i]+' '+(s.evidence?'「'+htmlEsc(s.evidence)+'」':'')+(s.advice?' → '+htmlEsc(s.advice):'')+'<br>':''}).join("")+
+      (R.result.good?'👍 '+htmlEsc(R.result.good)+'<br>':'')+(R.result.improve?'✏️ '+htmlEsc(R.result.improve)+'<br>':'')+htmlEsc(R.result.summary||"")
+      :'<span style="color:#b91c1c">⚠ '+htmlEsc(R.message||"分析できませんでした")+'</span>')+'</div>';
+  }
+  /* ── 4つのステップ ── */
+  h+=TGL("rub","📐 4つのステップ（AI が判定に使う文）");
+  if(F.sec.rub&&F.rub){
+    h+='<div style="font-size:11px;color:#475569;line-height:1.65;margin-top:5px">AI は、この文を読んで判定します。<b>{自分}</b> と書いたところは、その人の姓に置きかわります（例：「〇〇の{自分}と申します」→「〇〇の山田と申します」）。'+(S.rubricCustom?'<br>いまは、<b>書きかえた文</b>を使っています。':'')+'</div>';
+    F.rub.forEach(function(s,i){
+      h+='<div class="x124Rub" style="margin-top:8px;background:#faf5ff;border-radius:10px;padding:8px 10px"><div style="font-size:12px;font-weight:900;color:#5b21b6">'+X124_MARK[i]+' ステップ'+(i+1)+'</div>'+
+        '<label style="'+X117S.lab+'">名前</label>'+x117In("v124.rub."+i+".title","例：不信感払しょく")+
+        '<label style="'+X117S.lab+'">見分け方（何ができていれば「できた」か。400字まで）</label>'+x117Ta("v124.rub."+i+".check","",3)+
+        '<label style="'+X117S.lab+'">お手本の言い方（メールにも出ます。400字まで）</label>'+x117Ta("v124.rub."+i+".model","",3)+'</div>';
+    });
+    h+='<div style="display:flex;gap:6px;margin-top:8px">'+x124Btn("admRubSave",A.busy==="rub"?"保存しています…":"💾 この文で保存",X124_BTN,null,!!A.busy)+
+      (S.rubricCustom?x124Btn("admRubReset",F.ask==="rubReset"?"⚠ もう一度押すと、はじめの文に戻します":"はじめの文に戻す",X117S.btn+(F.ask==="rubReset"?";color:#b91c1c;border-color:#fca5a5":"")):"")+'</div>';
+  }
+  /* ── 設定 ── */
+  h+=TGL("cfg","⚙️ くわしい設定");
+  if(F.sec.cfg&&F.cfg){
+    var C=F.cfg,ch=S.choices||{},ms=(A.models||S.models||[]).slice();
+    if(ms.indexOf(C.model)<0)ms.unshift(C.model);
+    var row=function(t,sub,ctl){return '<div style="margin-top:8px"><label style="'+X117S.lab+';margin-top:0">'+t+'</label>'+(sub?'<div style="font-size:10.5px;color:#64748b;line-height:1.5;margin-bottom:3px">'+sub+'</div>':'')+ctl+'</div>'};
+    h+=row("AI のモデル","はじめは gemini-3.8-flash です。料金を下げたいときは「flash-lite」の付くモデルを選べます（判定の細かさは下がります）。選んだモデルが使えなくなったときは、自動で次のモデルに切り替えて、接続テストに出します。",
+      '<div style="display:flex;gap:6px">'+x124Sel("v124.cfg.model",ms.map(function(m){return [m,m]}),C.model)+x124Btn("admModels",A.busy==="models"?"…":"一覧を読む",null,null,!S.keySet||!!A.busy)+'</div>');
+    h+=row("1人の1日に、AI が聞く通話の数（上限）","長い通話から順に聞きます。",x124Sel("v124.cfg.perDay",(ch.perDay||[]).map(function(n){return [n,n+"件まで"]}),C.perDay));
+    h+=row("そのうち、短い通話の数","退勤のあと、時間帯がかたよらないように選びます。",x124Sel("v124.cfg.shortMax",(ch.shortMax||[]).map(function(n){return [n,n?n+"件まで":"聞かない"]}),C.shortMax));
+    h+=row("これより小さい録音は、聞かない","1分の通話で、およそ 1,000KB です。",x124Sel("v124.cfg.minKB",(ch.minKB||[]).map(function(n){return [n,n+"KB 以上を聞く"]}),C.minKB));
+    h+=row("退勤のあと、分析が終わらないときに待つ時間","この時間を過ぎたら、いまある分でまとめて送ります。",x124Sel("v124.cfg.waitMin",(ch.waitMin||[]).map(function(n){return [n,n+"分"]}),C.waitMin));
+    h+=row("本人へのメール","",x124Sel("v124.cfg.mail",[["1","送る"],["0","送らない（アプリにだけ出す）"]],C.mail));
+    h+=row("同じメールを、管理者にも送る","",x124Sel("v124.cfg.ccAdmin",[["0","送らない"],["1","送る"]],C.ccAdmin));
+    h+=row("通話の文字起こしを、シートに残す","相手の会社名・お名前が入ることがあります。ふだんは「残さない」のままにしてください。",x124Sel("v124.cfg.keepText",[["0","残さない"],["1","残す"]],C.keepText));
+    h+='<div style="margin-top:8px">'+x124Btn("admCfgSave",A.busy==="cfg"?"保存しています…":"💾 設定を保存",X124_BTN,null,!!A.busy)+'</div>';
+  }
+  h+='<div style="font-size:10.5px;color:#64748b;margin-top:10px;line-height:1.7">AI へ送るのは、通話の録音・上の4つのステップの文・アポインターの姓だけです（ファイル名や、相手の電話番号は送りません）。判定の結果は、シート「通話のAI分析」「振り返りメール」に残ります。<br>分析を進めるのは、本人のアプリ（録音を送ったあと・退勤のあと）と、「💽 録音のHDD保管」の保管用のパソコン（開いているあいだ）です。どちらも閉じているときは、退勤のあとに、サーバーが10分おきに進めます。</div>';
+  return h+'</div>';
+}
+function x124AdmCalls(b){
+  var A=X124.adm,F=x124Form(),L=A.calls,h='<div id="x124Calls" style="margin-top:7px;background:#f8fafc;border-radius:10px;padding:8px 10px">';
+  if(!L||L.pin!==b.pin||L.day!==A.st.day)return h+'<div style="font-size:11.5px;color:#64748b">'+(A.busy==="calls"?"読み込んでいます…":"（読み込めませんでした）")+'</div></div>';
+  if(!L.calls.length)h+='<div style="font-size:11.5px;color:#64748b">AI が聞いた通話は、まだありません。</div>';
+  var RO=[["ok","○ できた"],["part","△ もう一歩"],["ng","× できなかった"],["na","－ 場面なし"]];
+  L.calls.forEach(function(c){
+    var op=F.openCall===c.id,talk=c.status==="済み";
+    h+='<div class="x124AdmCall" data-id="'+htmlEsc(c.id)+'" style="padding:6px 0;border-top:1px solid #e2e8f0"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px"><b>'+htmlEsc(String(c.time).slice(0,5))+'</b>'+
+      (talk?'<span style="color:#64748b">'+x124Dur(c.seconds)+'・'+htmlEsc(c.kind)+(c.appo?'・<b style="color:#047857">アポ</b>':'')+'</span><span style="font-weight:800">'+c.rs.map(function(r,i){return X124_MARK[i]+(X124_R[r]||"－")}).join(" ")+'</span><span style="color:#5b21b6;font-weight:800">'+c.pt+'点</span>'+(c.fixed?'<span style="font-size:10px;background:#fef3c7;color:#92400e;border-radius:8px;padding:0 6px">管理者が修正</span>':'')
+        :'<span style="color:'+(c.status==="失敗"?"#b91c1c":"#64748b")+'">'+htmlEsc(c.status)+(c.status==="失敗"?'（'+c.tries+'回）':'')+'</span>')+
+      '<span style="flex:1"></span>'+x124Btn("admCallOpen",op?"▲":"▼ くわしく",X117S.btn+";font-size:10.5px;padding:3px 8px",c.id)+'</div>';
+    if(op){
+      h+='<div style="font-size:11.5px;color:#334155;line-height:1.65;margin-top:4px">'+(c.summary?htmlEsc(c.summary)+'<br>':'')+(c.good?'👍 '+htmlEsc(c.good)+'<br>':'')+(c.improve?'✏️ '+htmlEsc(c.improve)+'<br>':'')+(c.memo?'<span style="color:#b91c1c">'+htmlEsc(c.memo)+'</span><br>':'')+
+        '<a href="'+htmlEsc(c.url)+'" target="_blank" rel="noopener" style="color:#2563eb">🎧 録音を開く（ドライブ）</a></div>';
+      if(talk){
+        (L.rubric||[]).forEach(function(s,i){
+          var st=(c.steps||[]).filter(function(x){return x.k===s.k})[0]||{},cur=(F.fix[c.id]&&F.fix[c.id][i])||c.rs[i];
+          if(!F.fix[c.id])F.fix[c.id]=c.rs.slice();
+          h+='<div style="margin-top:5px;padding-top:5px;border-top:1px dashed #e2e8f0"><div style="display:flex;gap:6px;align-items:center"><div style="flex:1;font-size:11.5px;font-weight:800;color:#0f172a">'+X124_MARK[i]+' '+htmlEsc(s.title)+(c.ai[i]!==c.rs[i]?' <span style="font-size:10px;color:#92400e">（AI は '+(X124_R[c.ai[i]]||"－")+'）</span>':'')+'</div><div style="width:150px">'+x124Sel("v124.fix."+c.id+"."+i,RO,cur)+'</div></div>'+
+            ((st.evidence||st.advice)?'<div style="font-size:11px;color:#475569;line-height:1.6;margin-top:2px">'+(st.evidence?'「'+htmlEsc(st.evidence)+'」':'')+(st.advice?'<br><span style="color:#6d28d9">→ '+htmlEsc(st.advice)+'</span>':'')+'</div>':'')+'</div>';
+        });
+        if(F.note[c.id]===undefined)F.note[c.id]=c.note||"";
+        h+='<div style="display:flex;gap:6px;margin-top:6px">'+x117In("v124.note."+c.id,"メモ（なぜ直したか。本人には出ません）","",";flex:1;font-size:12px")+x124Btn("admFix",A.busy==="fix:"+c.id?"…":"判定を直す",X124_BTN+";padding:7px 11px;font-size:11.5px",c.id,!!A.busy)+'</div>';
+        if(c.text)h+='<details style="margin-top:5px;font-size:11px;color:#475569"><summary>文字起こし</summary><div style="white-space:pre-wrap;line-height:1.6;margin-top:3px;max-height:260px;overflow:auto">'+htmlEsc(c.text)+'</div></details>';
+      }
+    }
+    h+='</div>';
+  });
+  if(L.report)h+='<details style="margin-top:6px;font-size:11px;color:#475569"><summary>送ったメール（'+htmlEsc(L.report.state)+(L.report.at?'・'+x124When(L.report.at):'')+(L.report.to?'・'+htmlEsc(L.report.to):'')+'）</summary><div style="font-weight:800;color:#0f172a;margin-top:4px">'+htmlEsc(L.report.subject||"")+
+    '</div><div style="white-space:pre-wrap;line-height:1.65;margin-top:3px;max-height:320px;overflow:auto">'+htmlEsc(L.report.body||L.report.memo||"")+'</div></details>';
+  return h+'</div>';
+}
+function x124AdmCallsLoad(pin){
+  var A=X124.adm;
+  A.busy="calls";x124Render();
+  x124AdmPost("calls",{pin:pin,day:A.st.day},60000).then(function(res){
+    var x=res&&res.result,F=x124Form();A.busy="";
+    F.fix={};F.note={};                           /* 選びかけの判定は、読み直したら サーバーの値に合わせる */
+    if(x&&x.ok)A.calls=x;else{A.calls=null;A.msg="⚠ "+x117Msg(res,"通話を読み込めませんでした")}
+    x124Render();
+  }).catch(function(e){A.busy="";A.msg="⚠ "+String(e&&e.message||e).slice(0,80);x124Render()});
+}
+function x124AdmDo(action,extra,busy,timeoutMs,done){
+  var A=X124.adm;
+  if(A.busy)return;
+  A.busy=busy;A.msg="";x124Render();
+  x124AdmPost(action,extra,timeoutMs||60000).then(function(res){
+    A.busy="";
+    var x=(res&&res.result)||{};
+    try{done(x,res)}catch(e){A.msg="⚠ "+String(e&&e.message||e).slice(0,80)}
+    x124Render();
+  }).catch(function(e){A.busy="";A.msg="⚠ "+String(e&&e.message||e).slice(0,100);x124Render()});
+}
+document.addEventListener("click",function(e){
+  var b=e.target&&e.target.closest?e.target.closest("[data-x124]"):null;if(!b)return;
+  var a=b.getAttribute("data-x124"),v=b.getAttribute("data-v")||"";
+  e.preventDefault();
+  /* 本人の画面 */
+  if(a==="myOpen"){X124.open=true;render();return}
+  if(a==="myClose"){X124.open=false;render();return}
+  if(a==="myAck"){x124Ack();return}
+  if(a==="myReload"){X124.myAt=0;x124LoadMy(true);flash("確かめています…");return}
+  if(a.indexOf("adm")!==0||U!=="admin")return;
+  /* ここから下は、管理者の画面だけ */
+  try{x117Blur()}catch(e1){}
+  var A=X124.adm,F=x124Form(),ask=F.ask;F.ask="";
+  var reload=function(){A.loadedAt=0;x124AdmLoad(true)};
+  if(a==="admReload"){A.msg="";F.cfg=null;F.rub=null;reload();render();return}
+  if(a==="admSec"){F.sec[v]=!F.sec[v];render();return}
+  if(a==="admDay"){
+    var S=A.st;if(!S)return;
+    F.day=v==="0"?S.today:x117AddDays(S.day,Number(v));
+    if(F.day>S.today)F.day=S.today;
+    F.pin="";A.calls=null;A.prev=null;reload();render();return;
+  }
+  if(a==="admKey"){
+    var k=String(F.key||"").trim();
+    if(!k){flash("キーを貼ってから、保存を押してください");return}
+    x124AdmDo("key",{key:k},"key",60000,function(x,res){
+      F.key="";                                  /* 入力は、すぐ消す（アプリに残さない） */
+      if(x.ok){A.msg="✅ キーを保存しました（末尾 …"+x.tail+"）。次に「接続テスト」を押してください";A.test=null;reload()}else A.msg="⚠ "+x117Msg(res,"保存できませんでした");
+    });
+    return;
+  }
+  if(a==="admKeyClear"){
+    if(ask!=="keyClear"){F.ask="keyClear";render();return}
+    x124AdmDo("key",{clear:true},"key",60000,function(x){A.msg=x.ok?"✅ キーを消しました。分析は止まっています":"⚠ 消せませんでした";A.test=null;reload()});
+    return;
+  }
+  if(a==="admTest"){x124AdmDo("test",{mode:"text"},"test",120000,function(x){A.test=x;reload()});return}
+  if(a==="admModels"){x124AdmDo("test",{mode:"models"},"models",60000,function(x,res){if(x.ok){A.models=x.models;A.msg="✅ 使えるモデルを "+x.models.length+"件 読みました"}else A.msg="⚠ "+x117Msg(res,"読めませんでした")});return}
+  if(a==="admOn"){x124AdmDo("cfg",{values:{on:true}},"on",60000,function(x,res){A.msg=x.ok?"✅ 動かしました。録音が届くと、AI が聞きはじめます":"⚠ "+x117Msg(res,"動かせませんでした");reload()});return}
+  if(a==="admOff"){
+    if(ask!=="off"){F.ask="off";render();return}
+    x124AdmDo("cfg",{values:{on:false}},"on",60000,function(x){A.msg=x.ok?"✅ 止めました":"⚠ 止められませんでした";reload()});
+    return;
+  }
+  if(a==="admCfgSave"){
+    var C=F.cfg||{};
+    x124AdmDo("cfg",{values:{model:C.model,perDay:Number(C.perDay),shortMax:Number(C.shortMax),minKB:Number(C.minKB),waitMin:Number(C.waitMin),mail:C.mail==="1",ccAdmin:C.ccAdmin==="1",keepText:C.keepText==="1"}},"cfg",60000,function(x,res){
+      A.msg=x.ok?"✅ 設定を保存しました":"⚠ "+x117Msg(res,"保存できませんでした");if(x.ok){F.cfg=null;reload()}
+    });
+    return;
+  }
+  if(a==="admRubSave"){
+    x124AdmDo("rubric",{steps:(F.rub||[]).map(function(s){return {title:s.title,check:s.check,model:s.model}})},"rub",60000,function(x,res){
+      A.msg=x.ok?"✅ 4つのステップの文を保存しました。「試しに1件」で、判定を確かめてください":"⚠ "+x117Msg(res,"保存できませんでした");if(x.ok){F.rub=null;reload()}
+    });
+    return;
+  }
+  if(a==="admRubReset"){
+    if(ask!=="rubReset"){F.ask="rubReset";render();return}
+    x124AdmDo("rubric",{reset:true},"rub",60000,function(x){A.msg=x.ok?"✅ はじめの文に戻しました":"⚠ 戻せませんでした";F.rub=null;reload()});
+    return;
+  }
+  if(a==="admTry"){
+    if(!F.tryPin){flash("人を選んでください");return}
+    A.tried=null;
+    x124AdmDo("test",{mode:"try",pin:F.tryPin},"try",240000,function(x){A.tried=x});
+    return;
+  }
+  if(a==="admCalls"){
+    if(F.pin===v){F.pin="";render();return}
+    F.pin=v;F.openCall="";A.calls=null;x124AdmCallsLoad(v);return;
+  }
+  if(a==="admCallOpen"){F.openCall=F.openCall===v?"":v;render();return}
+  if(a==="admRun"){
+    x124AdmDo("run",{pin:v,day:A.st.day},"run:"+v,330000,function(x,res){
+      A.msg=x.ok?("✅ "+(x.did||0)+"件を分析しました"+(x.left?"（残り "+x.left+"件。もう一度押すと続きます）":"")+(x.stop?"。⚠ "+x.stop:"")):"⚠ "+x117Msg(res,"分析できませんでした");
+      reload();if(F.pin===v)x124AdmCallsLoad(v);
+    });
+    return;
+  }
+  if(a==="admPrev"){
+    if(A.prev&&A.prev.pin===v){A.prev=null;render();return}
+    x124AdmDo("run",{pin:v,day:A.st.day,preview:true},"run:"+v,330000,function(x,res){
+      if(x.ok)A.prev={pin:v,subject:x.subject,body:x.body,none:(x.report&&x.report.none)||""};else A.msg="⚠ "+x117Msg(res,"作れませんでした");
+      reload();
+    });
+    return;
+  }
+  if(a==="admSend"){
+    if(ask!=="send:"+v){F.ask="send:"+v;render();return}
+    var has=!!((A.st.board||[]).filter(function(b){return b.pin===v})[0]||{}).rep;
+    x124AdmDo("run",{pin:v,day:A.st.day,send:true,resend:has},"send:"+v,330000,function(x,res){
+      A.msg=x.ok?(x.sent?"✅ 本人へ、メールを送りました":(x.same?"前に送った内容と同じです（新しく分析した通話がありません）":"メールは送っていません："+(x.memo||(x.report&&x.report.none)||x.state||""))):"⚠ "+x117Msg(res,"送れませんでした");
+      A.prev=null;reload();if(F.pin===v)x124AdmCallsLoad(v);
+    });
+    return;
+  }
+  if(a==="admFix"){
+    var rs=(F.fix[v]||[]).slice(0,4);
+    x124AdmDo("review",{id:v,rs:rs,note:F.note[v]||""},"fix:"+v,60000,function(x,res){
+      A.msg=x.ok?(x.fixed?"✅ 判定を直しました（次に作る振り返りから使います。送り直すときは「📧 送り直す」）":"✅ AI の判定に戻しました"):"⚠ "+x117Msg(res,"直せませんでした");
+      A.calls=null;F.fix={};F.note={};reload();if(F.pin)x124AdmCallsLoad(F.pin);
+    });
+    return;
+  }
+});
 var X111={apl:null,aplBusy:false,aplSyncBusy:false,rep:null,repBusy:false,opt:{preset:"month",from:"",to:"",project:"",showMemo:true,showCaller:false,detail:"all"},res:null,resBusy:false,pdf:null,pdfBusy:false,board:null,boardBusy:false,open:{},edit:{}};
 var X111_CARD='background:#fff;border-radius:14px;padding:12px;margin-bottom:12px;border:1.5px solid ';
 /* 知らせ（flash）は HTML として表示される。サーバー・台帳・入力欄から来た文字は、文字として出す */
@@ -16979,6 +17539,7 @@ if(!isA){try{h+=x119Overlay()}catch(eX19o){}}   /* v119: マイクのチェッ�
 if(!isA){try{h+=x120OiOverlay()}catch(eX20o){}}   /* v120: 契約書回収のおいでんの一覧・反応の記録 */
 if(!isA){try{h+=x122FuOverlay()}catch(eX22o){}}   /* v122: 稼働前リストの一覧・結果の登録 */
 if(!isA){try{h+=x123Overlay()}catch(eX23o){}}   /* v123: 録音が見つからないときの直し方 */
+if(!isA){try{h+=x124Overlay()}catch(eX24o){}}   /* v124: きょうの振り返り（くわしい画面） */
 
 /* 確認ダイアログ */
 if(showConfirm){
@@ -19111,6 +19672,7 @@ else if(V==="home"&&!isA){
   try{h+=x123HomeTop()}catch(eX23t){}   /* v123: 通話の録音が見つからないとき（きょうの電話があるのに、録音が 0件） */
   try{h+=x121HomeTop()}catch(eX21t){}   /* v121: 録音の自動保存が止まっているとき・新しい版・いま稼いでいる報酬 */
   try{h+=x122HomeTop()}catch(eX22t){}   /* v122: 1時間のコール数の注意・稼働前リスト（きょう電話する先） */
+  try{h+=x124HomeTop()}catch(eX24t){}   /* v124: きょうの振り返り（通話の録音の AI 分析）・きょうの重点 */
   h+=raCard();   /* v109: 通話録音の自動送信 */
   h+=syncBanner();   /* v110: サーバーと同期できていないときの警告（リストが古い可能性） */
   try{h+=x117HomeTop()}catch(eX17t){}   /* v117: 録音の警告・お知らせ・おいでん・本日の架電指示 */
@@ -19502,6 +20064,7 @@ else if(V==="call"){
   try{h+=x112CallStrip()}catch(eX12c){}   /* v112: SV不在の間は、LINE の返事がすぐに来ないことを出す */
   try{h+=x123CallTop()}catch(eX23c){}   /* v123: 通話の録音が見つからないとき */
   try{h+=x121CallTop()}catch(eX21c){}   /* v121: 録音の自動保存が止まっているときの帯・きょうの報酬 */
+  try{h+=x124CallTop()}catch(eX24c){}   /* v124: きょうの重点（前の日の振り返りから） */
   try{h+=x122CallTop()}catch(eX22c){}   /* v122: 1時間のコール数の注意・稼働前リストが残っているとき */
   /* v110: いまのリストに無い先（再架電のお知らせからの発信）は、固定した架電先を表示する（リストの行は表示しない） */
   var offCx=(callCtx&&callCtx.off&&ctxIndex(callCtx)<0)?callCtx:null;

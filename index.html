@@ -85,6 +85,13 @@ kbd{display:inline-block;padding:1px 6px;border:1px solid #cbd5e1;border-bottom-
 /* ==========================================================================
    川嶋メソッド テレアポ管理 PWA  v32 (15分刻みシフト + 再架電保存バグ修正 + 管理者シフトExcel取得)
    ==========================================================================
+   v125 変更（2026-12-15 追加。詳しくは README.md）:
+   - 📝 書いている途中の文字を守る：架電の画面の「メモ」「切り返しできなかったアウト」は、画面を作り直すたびに空に戻っていた
+     （チェックを付ける・結果を選ぶ・上に出るお知らせが出る／消える・再架電の登録を開く、のたびに消えていた）。打つたびに控えて、作り直しても残す。
+     再架電の登録（日時・お名前・メモ）・アポの入力も同じ。入力中の欄は、作り直したあとも、そのまま続きを打てる（日本語の変換の途中は、作り直しを待つ）。
+   - 👥 退職の手続きが済んだアカウントは、ログインできない（記録はサーバーに残る）。名簿に1名追加。
+   - 📠 OA機器（複合機）の案件：アポの報告は10項目（すべて必須）。訪問先の住所は、先方へ改めて確認したかを必ず選ぶ。
+   - ⏱ 記録にかかった時間（電話のあと、保存するまで）を測る。メモ・アウトに「よく使う言葉」のボタン。
    v125 変更（2026-12-13。詳しくは README.md）:
    - 🤖 通話のAI分析の「どの通話を聞くか」：1人1日の件数が「10件まで」のときは、仕事のあいだは聞かず、退勤のあとに、その日の長い通話から順に聞く
      （はじめの値を 30件 → 10件に）。管理者の画面の説明を、実際の進め方に合わせた。10件までのとき、アプリは仕事のあいだ ai_tick を呼ばない。
@@ -259,18 +266,19 @@ var CONFIG={
   MEETING_URL:"https://timerex.net/s/tereapo01.sukima_a78e/993f8644",
   MEETING_PARTNERS:[{id:"sv",nm:"伊東由美",role:"SV / 係長"},{id:"kacho",nm:"山口素菜緒",role:"課長"}],   /* 面談の相手 */
   STAFF_DEFAULT:[
-    {id:"s091",nm:"柏木幸代",pin:"091",sh:"柏木"},
     {id:"s101",nm:"藤田直美",pin:"101",sh:"藤田"},
     {id:"s110",nm:"田中久美子",pin:"110",sh:"田中"},
     {id:"s112",nm:"中村花林",pin:"112",sh:"中村"},
     {id:"s114",nm:"片山佳代",pin:"114",sh:"片山"},
     {id:"s093",nm:"石井和子",pin:"093",sh:"石井"},   /* v115 */
-    {id:"s095",nm:"石河巧",pin:"095",sh:"石河"},     /* v115 */
-    {id:"s097",nm:"阿部竜彦",pin:"097",sh:"阿部"},   /* v116 */
-    {id:"s120",nm:"石井克己",pin:"120",sh:"石井克"}  /* v122: 石井和子さんと姓が同じため、タブの名前は「石井克」 */
+    {id:"s120",nm:"石井克己",pin:"120",sh:"石井克"}, /* v122: 石井和子さんと姓が同じため、タブの名前は「石井克」 */
+    {id:"s103",nm:"宗光実千代",pin:"103",sh:"宗光"}  /* v125 */
   ],
   /* v110: 削除したアカウント。端末に残っている名簿の控え・その人のデータ・ログイン状態を消し、この PIN ではログインできなくする */
   DELETED_ACCOUNTS:[{pin:"093",nm:"坂上順子"},{pin:"095",nm:"浜田敏幸"}],
+  /* v125: 退職の手続きが済んだアカウント。この PIN ではログインできない（端末に残っている、その人の控え・ログイン状態を消す）。
+           架電結果・勤怠・アポイントなどの記録は、サーバーに残る。サーバーの名簿で「稼働」に戻した方は、ここに書いてあってもログインできる */
+  RETIRED_ACCOUNTS:[{pin:"091",nm:"柏木幸代"},{pin:"095",nm:"石河巧"},{pin:"097",nm:"阿部竜彦"}],
   /* v111: アポ取得報告の確認項目（報告のときに YES／NO を必ず選ぶ。must と違う答えは、管理者の画面・台帳・報告書に出る）。
            項目を増やすときは、ここと gas-code.txt の CONFIG.APPO_CHECKS の両方に、同じ key で足す */
   APPO_CHECKS:[
@@ -706,6 +714,9 @@ function passHash(pinCode,pass){
 var rows=[],cm=null,ci=0,skipped={};
 var hist=[],appos=[],att={},cbs=[];
 var ck={},bousou=[],endStep="",selRes=null;  /* v19: bousou=複数選択(配列), endStep=終話ステップ */
+/* v125: 架電の画面の「メモ」「切り返しできなかったアウト」（打つたびに、ここへ控える。画面を作り直しても残る） */
+var CT125={memo:"",out:""};
+var X125={comp:false,compAt:0,typeAt:0,userAt:0,pending:false,pendSince:0,ptimer:null,sig:"",dtm:null,acwFrom:0,oaLast:false};
 var uploadProgress=null;  /* v20: アップロード進捗 {total, done, sn} or null */
 var tsec=0,tref=null;
 var toast="",ttmr=null;
@@ -2192,6 +2203,7 @@ function fetchRoster(silent){
         rosterInfo=res.result;
         /* v110: サーバーが知らせる「削除したアカウント」を控える（端末に残っているデータ・ログイン状態を消す） */
         try{if(res.result.deleted)localStorage.setItem("deleted_accts",JSON.stringify(res.result.deleted))}catch(eDl){}
+        try{x125RosterNote(res.result)}catch(eRn){}   /* v125: サーバーの「退職」の一覧を控える */
         var changed=JSON.stringify(STAFF.map(function(x){return x.pin}))!==JSON.stringify(res.result.members.map(function(x){return x.pin}));
         applyRoster(res.result.members);
         if(U&&U!=="admin"&&!asAppointer&&isDeletedAcct(U)){onAccountDeleted();return true}
@@ -2840,9 +2852,10 @@ function queuePosToServer(force){
 function saveDraft(){
   if(!U||U==="admin")return;
   if(V!=="call")return;                 /* 通話画面で入力中のときだけ */
-  var memoEl=document.getElementById("memoTA");
+  var memoEl=document.getElementById("memoTA"),outEl125=document.getElementById("outTA");
   var d={i:ci,ck:ck,selRes:selRes,bousou:bousou,endStep:endStep,tsec:tsec,
-    memo:memoEl?memoEl.value:"",tr:trText||"",at:Date.now(),dev:deviceId(),ctx:curCtx()};   /* v110: どの会社の入力か（行の番号だけでは、リストが変わるとズレる） */
+    out:outEl125?outEl125.value:(CT125.out||""),acwFrom:X125.acwFrom||0,   /* v125: アウト・記録を始めた時刻も守る */
+    memo:memoEl?memoEl.value:(CT125.memo||""),tr:trText||"",at:Date.now(),dev:deviceId(),ctx:curCtx()};   /* v110: どの会社の入力か（行の番号だけでは、リストが変わるとズレる） */
   try{sv("draft-"+U.id,d)}catch(e){}
   try{sessionStorage.setItem("draft-"+U.id,JSON.stringify(d))}catch(e){}
 }
@@ -2862,7 +2875,7 @@ function clearDraft(){
 function restoreDraft(){
   var d=loadDraft();
   if(!d||typeof d.i!=="number"||d.i<0)return false;
-  var hasInput=(d.selRes)||(d.memo&&d.memo.length)||(d.ck&&Object.keys(d.ck).length)||(d.tr&&d.tr.length);
+  var hasInput=(d.selRes)||(d.memo&&d.memo.length)||(d.out&&d.out.length)||(d.ck&&Object.keys(d.ck).length)||(d.tr&&d.tr.length);
   if(!hasInput)return false;
   /* v110: 入力していた会社を、いまのリストから探す（見つからなければ復元しない＝別の会社に付けない） */
   var di=d.ctx?ctxIndex(d.ctx):(d.i<rows.length?d.i:-1);
@@ -2872,6 +2885,7 @@ function restoreDraft(){
   if(di>=0)ci=di;
   ck=d.ck||{};selRes=d.selRes||null;bousou=d.bousou||[];
   endStep=d.endStep||"";tsec=d.tsec||0;trText=d.tr||"";
+  CT125.memo=String(d.memo||"");CT125.out=String(d.out||"");X125.acwFrom=Number(d.acwFrom)||0;   /* v125: メモ・アウトは、状態に戻す（このあと画面を作り直しても消えない） */
   V="call";
   setTimeout(function(){
     var m=document.getElementById("memoTA");
@@ -3329,6 +3343,7 @@ function listLocalReset(uid){
    ══════════════════════════════════════════════════════════════════════ */
 function deletedAccts(){
   var a=(CONFIG.DELETED_ACCOUNTS||[]).slice();
+  try{a=a.concat(retiredAccts())}catch(eRt){}   /* v125: 退職の手続きが済んだアカウント */
   try{(JSON.parse(localStorage.getItem("deleted_accts")||"[]")||[]).forEach(function(x){if(x&&x.pin&&x.nm)a.push({pin:String(x.pin),nm:String(x.nm)})})}catch(e){}
   return a;
 }
@@ -3362,7 +3377,7 @@ function onAccountDeleted(msg){
     U=null;V="login";pin="";asAppointer=null;
     try{STAFF=STAFF.filter(function(s){return !isDeletedAcct(s)})}catch(e5){}
     try{purgeDeletedLocal()}catch(e6){}
-    pinErr=msg||"このアカウントは削除されています。管理者にお問い合わせください";
+    pinErr=msg||((typeof mine!=="undefined"&&mine&&x125IsRetired(mine))?"このアカウントは、退職の手続きが済んでいます。ログインできません":"このアカウントは削除されています。管理者にお問い合わせください");   /* v125 */
     try{render()}catch(e7){}
   }
 }
@@ -4085,7 +4100,8 @@ function beginAuth(f){
       authStage=(res&&res.set)?"checkpass":"setpass";
       render();
     })
-    .catch(function(){
+    .catch(function(err125){
+      if(x125AuthDeleted(err125))return;   /* v125: 退職・削除のアカウント */
       authBusy=false;
       authStage=localHash?"checkpass":"setpass";
       render();
@@ -4123,7 +4139,7 @@ function submitSetPass(){
         passErr="既に設定済みです。暗証番号を入力してください。";authStage="checkpass";passBuf="";passBuf2="";render();
       }else{passErr="設定に失敗しました: "+((res&&res.message)||"不明");passBuf="";passBuf2="";render()}
     })
-    .catch(function(err){authBusy=false;passErr="通信エラー: "+err.message;passBuf="";passBuf2="";render()});
+    .catch(function(err){if(x125AuthDeleted(err))return;authBusy=false;passErr="通信エラー: "+err.message;passBuf="";passBuf2="";render()});
 }
 function submitCheckPass(){
   var hash=passHash(authPin,passBuf);
@@ -4142,6 +4158,7 @@ function submitCheckPass(){
       else{passErr="暗証番号が違います";passBuf="";vib([100,60,100]);render()}
     })
     .catch(function(err){
+      if(x125AuthDeleted(err))return;   /* v125: 退職・削除のアカウントは、端末の中の照合に進まない */
       authBusy=false;
       /* 通信失敗時はローカル照合にフォールバック */
       if(localHash&&localHash===hash){var f=authStaff;authStage="pin";authStaff=null;doAppointerLogin(f)}
@@ -4181,8 +4198,8 @@ function tryLogin(){
     /* v108: 名簿に同じPINが2人以上いたら、取り違えを防ぐためログインさせない */
     if(fn>1){pinErr="このPINは名簿で重複しています。管理者に連絡してください";pin="";vib([60,30,60]);render();return}
     /* v110: 削除したアカウントの PIN ではログインできない */
-    if(!f){var delHit=null;deletedAccts().forEach(function(a){if(String(a.pin)===pin)delHit=a});
-      if(delHit){pinErr="このアカウント（"+delHit.nm+"）は削除されています。管理者にお問い合わせください";pin="";vib([60,30,60]);render();return}}
+    if(!f){var delHit=null;deletedAccts().forEach(function(a){if(String(a.pin)===pin&&(a.ret||!delHit||!delHit.ret))delHit=a});   /* v125: 同じ PIN なら、退職の方を先に */
+      if(delHit){pinErr=delHit.ret?("このアカウント（"+delHit.nm+" さん）は、退職の手続きが済んでいます。ログインできません"):("このアカウント（"+delHit.nm+"）は削除されています。管理者にお問い合わせください");pin="";vib([60,30,60]);render();return}}
     if(f){
       /* v42: 暗証番号認証へ (なりすまし防止) */
       beginAuth(f);
@@ -4239,7 +4256,9 @@ function onPhoneTap(){
   if(callCtx&&callCtx.co)setLastCalled(callCtx.co);else if(cur)setLastCalled(gf(cur,"co"));  /* v27: 最終架電会社 */
   vib(40);
   /* 自動でチェックリストを準備しておく */
+  var keep125=keepCx?{memo:CT125.memo,out:CT125.out}:null;   /* v125: 結果の入力画面からの、同じ相手へのかけ直しでは、書いたメモ・アウトを残す */
   ck={};selRes=null;bousou=[];endStep="";tsec=0;clearInterval(tref);trReset();
+  if(keep125){CT125.memo=keep125.memo;CT125.out=keep125.out}
   /* v79: PCは画面が切り替わらないので、その場で「通話中」に進める */
   if(pcDialMode){
     /* v79: Windows以外（Mac等）は tel: が端末に届かないため、番号をコピーして手元で発信できるようにする */
@@ -4305,7 +4324,7 @@ document.addEventListener("visibilitychange",function(){
     }
     if(dur>=4&&(!AUTO_MODE||dur>=AUTO_NO_ANSWER_SEC)){
       /* 通話が成立したと判定 (通常4秒以上、オートコール時はAUTO_NO_ANSWER_SEC以上) */
-      CALL_ACT_DUR=dur;tsec=dur;
+      CALL_ACT_DUR=dur;tsec=dur;X125.acwFrom=Date.now();   /* v125: ここから保存までが「記録にかかった時間」 */
       clearInterval(tref);
       tref=setInterval(function(){tsec++;var el=document.getElementById("tmr");if(el)el.textContent=timerStr(tsec)},1000);
       V="call";lockScreen();vib([30,40,30]);
@@ -4600,8 +4619,9 @@ function saveCall(skipCbDialog){
   /* 再架電なら先にコールバック登録ダイアログ (v32: confirmCB経由は skipCbDialog=true でバイパスし、確実に履歴へ保存) */
   if(selRes==="cb"&&!showCB&&!skipCbDialog){showCB=true;cbCustomDt="";cbMemo="";cbPerson="";render();return}
 
-  var outEl=document.getElementById("outTA");var outText=outEl?outEl.value:"";
-  var memoEl=document.getElementById("memoTA");var memo=memoEl?memoEl.value:"";
+  var outEl=document.getElementById("outTA");var outText=outEl?outEl.value:(CT125.out||"");   /* v125: 画面に欄が無いときは、控えから */
+  var memoEl=document.getElementById("memoTA");var memo=memoEl?memoEl.value:(CT125.memo||"");
+  var acw125=0;try{acw125=x125AcwNow()}catch(eAc){}   /* v125: 電話のあと、ここまでにかかった秒数（スマホの電話アプリから戻った通話だけ測る） */
   if(pcDialMode&&pcCalling){ var pcSec=pcEndCall(); if(pcSec>0){ tsec=pcSec; } }   /* v79 */
   /* v110: 発信した瞬間に固定した架電先（会社・電話・元行・リスト）に記録する。
            v109 は「保存した瞬間に表示していた行」に記録していたため、通話中に同期や復帰の処理が位置を動かすと、別の会社に結果が付いた */
@@ -4623,7 +4643,7 @@ function saveCall(skipCbDialog){
     ck:checked+"/"+CHECKS.length,bs:bLabel,
     bsArr:bousou.slice(),  /* v19: 配列も保存(集計用) */
     endStep:endStepLabel,
-    out:outText,memo:memo,
+    out:outText,memo:memo,acw:acw125,
     tr:capTranscript(trText,300),  /* v55: 端末には要点のみ保存（全文はサーバーの「文字起こし」シート）*/
     kw:kwScan(trText,kwList),spd:talkSpeed(trText,tsec),steps:stepCheck(trText),  /* v44: 分析 */
     d:td(),tm:now().slice(0,5),i:cxI};
@@ -4649,7 +4669,7 @@ function saveCall(skipCbDialog){
     company:cx.co,phone:cx.ph,person:cx.pe,
     result:resLabel,duration:timerStr(tsec),checkedCount:checked+"/"+CHECKS.length,
     bousou:bLabel,bousouArr:bousou.slice(),endStep:endStepLabel,
-    outText:outText,memo:memo,cid:entry.id,
+    outText:outText,memo:memo,cid:entry.id,acwSec:acw125,
     talkSec:tsec,transcript:capTranscript(trText,15000),
     srcRow:cx.src||"",   /* v49: 元スプレッドシートの行番号 */
     listId:cx.lid||"",   /* v108: どのリストからかけた電話か（元シートへの反映をリスト単位にする） */
@@ -4723,7 +4743,7 @@ function companyTalk(histArr,ph){
   return{sec:sec,cnt:cnt};
 }
 function avgTalk(histArr){var s=0,c=0;(histArr||[]).forEach(function(e){var v=(typeof e.s==="number"&&e.s>=0)?e.s:parseDur(e.dur);if(v>0){s+=v;c++}});return c?Math.round(s/c):0}
-function trReset(){trStop(true);trText="";trInterim="";trErr=""}
+function trReset(){trStop(true);trText="";trInterim="";trErr="";try{x125CallReset()}catch(e125){}}   /* v125: 新しい通話のはじめ・保存のあとに、メモ・アウトの控えも空にする */
 function trBuild(){
   var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   var rec=new SR();
@@ -5030,6 +5050,8 @@ function doPunch(type){
       "アポ獲得: "+rep.totalApos+"件\n"+
       "アポ率: "+rate+"%\n"+
       "通話時間合計: "+fmtSec(rep.totalSec)+"\n"+
+      (function(){try{var a125=x125Acw();return a125.n?"記録にかかった時間（電話のあと、保存まで）: 平均 "+x125Dur(a125.avg)+"・最長 "+x125Dur(a125.max)+"（"+a125.n+"件）\n":""}catch(e125){return ""}})()+   /* v125 */
+      
       "稼働時間あたり平均: "+avgPerHr+"件/時\n"+
       "📍 最後に架電した会社: "+lastCoToday+"\n\n"+
       "----- 1時間ごと内訳 -----\n"+
@@ -5092,8 +5114,10 @@ function doPunch(type){
       vib([100,60,100,60,100]);
       /* それでも送信は続ける (管理者が判断できるように) */
     }
+    var acw125d={n:0,avg:0,max:0};try{acw125d=x125Acw()}catch(eAw){}   /* v125 */
     gasPost({
       type:"daily_report",
+      acwN:acw125d.n,acwAvg:acw125d.avg,acwMax:acw125d.max,   /* v125: 記録にかかった時間（測れた通話の数・平均・最長。秒） */
       name:U.nm,pin:U.pin,sheet:U.sh,
       date:dateJP(),dateKey:d,
       clockIn:a.ci||"",clockOut:a.co||"",
@@ -5288,6 +5312,7 @@ function sendAppo(force){
     company:a.company,person:a.person,gender:a.gender,phone:a.phone,role:a.role,address:a.address,
     datetime:a.datetime,email:a.email,personality:a.personality,reporter:U.nm,date:dateJP(),
     apoId:apoId,checks:a.checks||{},handoff:a.handoff||"",callCid:a.callCid||"",listId:a.lid||"",
+    oa:(function(){try{return x125OaPayload(a)}catch(eOa){return null}})(),   /* v125: OA機器の案件の答え（リースの有無・最終の決裁・訪問先住所の再確認） */
     hearing:(function(){try{return x118HearingTxt(a,true)}catch(eH){return ""}})(),srvMail:(function(){try{return x118SrvMailOn()}catch(eM){return false}})()});   /* v111・v118: ヒアリング・メールはサーバーから */
   AF_HOLD=true;afDraftClear();   /* 送ったので、入力途中の控えを消す（このあとメールの画面へ移っても、控えを作り直さない） */
   vib([60,40,60,40,120]);
@@ -19685,6 +19710,7 @@ else if(V==="home"&&!isA){
   try{h+=x123HomeTop()}catch(eX23t){}   /* v123: 通話の録音が見つからないとき（きょうの電話があるのに、録音が 0件） */
   try{h+=x121HomeTop()}catch(eX21t){}   /* v121: 録音の自動保存が止まっているとき・新しい版・いま稼いでいる報酬 */
   try{h+=x122HomeTop()}catch(eX22t){}   /* v122: 1時間のコール数の注意・稼働前リスト（きょう電話する先） */
+  try{h+=x125HomeTop()}catch(eX25t){}   /* v125: 記録にかかった時間（きょうの平均） */
   try{h+=x124HomeTop()}catch(eX24t){}   /* v124: きょうの振り返り（通話の録音の AI 分析）・きょうの重点 */
   h+=raCard();   /* v109: 通話録音の自動送信 */
   h+=syncBanner();   /* v110: サーバーと同期できていないときの警告（リストが古い可能性） */
@@ -20203,7 +20229,8 @@ else if(V==="call"){
 
   /* アウト */
   h+='<div style="font-size:13px;font-weight:800;color:#64748b;margin:14px 0 6px">📝 切り返しできなかったアウト</div>';
-  h+='<textarea id="outTA" style="width:100%;padding:10px;border:1.5px solid #e2e8f0;border-radius:10px;background:#f8fafc;box-sizing:border-box;font-size:14px;resize:vertical" rows="2" placeholder="相手から言われて切り返せなかった言葉..."></textarea>';
+  h+='<textarea id="outTA" style="width:100%;padding:10px;border:1.5px solid #e2e8f0;border-radius:10px;background:#f8fafc;box-sizing:border-box;font-size:14px;resize:vertical" rows="2" placeholder="相手から言われて切り返せなかった言葉...">'+htmlEsc(CT125.out)+'</textarea>';   /* v125: 書いた文字を残す */
+  try{h+=x125OutChips()}catch(eC125o){}
 
   /* 結果 */
   h+='<div style="font-size:13px;font-weight:800;color:#1a237e;margin:14px 0 6px">📊 架電結果</div>';
@@ -20214,7 +20241,8 @@ else if(V==="call"){
     h+='<div style="font-size:11px;color:#64748b;margin:6px 0 4px">⚡ 断り理由スタンプ（メモ欄に挿入）</div>';
     h+='<div id="rsmp" style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px"></div>';
   }
-  h+='<textarea id="memoTA" style="width:100%;padding:10px;border:1.5px solid #e2e8f0;border-radius:10px;background:#f8fafc;box-sizing:border-box;font-size:14px;resize:vertical" rows="2" placeholder="📝 メモ（顧客の反応・特記事項など）"></textarea>';
+  h+='<textarea id="memoTA" style="width:100%;padding:10px;border:1.5px solid #e2e8f0;border-radius:10px;background:#f8fafc;box-sizing:border-box;font-size:14px;resize:vertical" rows="2" placeholder="📝 メモ（顧客の反応・特記事項など）">'+htmlEsc(CT125.memo)+'</textarea>';   /* v125: 書いた文字を残す */
+  try{h+=x125MemoChips()}catch(eC125m){}
   /* v28: NGリスト登録ボタン (コール拒否・クレーム時) */
   h+='<button id="addNgBtn" style="width:100%;margin-top:8px;padding:10px;border:1.5px dashed #dc2626;border-radius:10px;background:#fff;color:#dc2626;font-size:12px;font-weight:700">🚫 この番号をNGリストに登録（今後架電しない）</button>';
   h+='<button id="sv" style="display:block;width:100%;padding:16px;border:none;border-radius:12px;color:#fff;font-size:16px;font-weight:800;margin:12px 0 24px;opacity:'+(selRes?1:.4)+';background:'+(selRes==="appo"?"#1a237e":selRes==="cb"?"#f59e0b":"linear-gradient(135deg,#10b981,#059669)")+'">'+(selRes==="appo"?"🎯 アポ詳細を入力":selRes==="cb"?"📞 再架電予定を登録":"✅ 保存して次の架電へ")+'</button>';
@@ -20276,6 +20304,8 @@ else if(V==="appo"){
   h+='<div style="background:#fff;border-radius:14px;padding:12px;border:1px solid #e2e8f0;margin-bottom:10px">';
   h+=fld("project","案件名",false,"text","例: NKT",true);
   h+=plProjectChips();   /* v105: 案件名は候補から選ぶ（表記ゆれ防止） */
+  var oa125=false;try{oa125=x125OaOn()}catch(eOa){}X125.oaLast=oa125;   /* v125: OA機器（複合機）の案件は、10項目の入力に変える */
+  if(oa125){try{h+=x125OaForm(fld)}catch(eOaF){h+='<div style="font-size:11px;color:#b91c1c;margin:8px 0">OA機器の入力を表示できませんでした：'+htmlEsc(String(eOaF&&eOaF.message||eOaF))+'</div>'}}else{
   try{h+=x118HearHtml()}catch(eX18h){}   /* v118: 案件の設定のヒアリング項目 */
   /* 商談日付・時間（横並び） */
   h+='<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">';
@@ -20315,6 +20345,7 @@ else if(V==="appo"){
     h+='<input id="af_decider" type="text" value="'+htmlEsc(af.decider||"")+'" placeholder="例：社長 / 施設長 山田様 / 本部人事" style="width:100%;padding:11px;border:1.5px solid #ddd6fe;border-radius:8px;background:#fff;box-sizing:border-box;font-size:14px"></div>';
   }
   h+='</div>';
+  }   /* v125: OA機器でない案件の入力は、ここまで */
   /* v60: 録音音声の送付案内 */
   h+='<div style="border:2px solid #f59e0b;border-radius:12px;padding:12px;margin-bottom:12px;background:#fffbeb">';
   h+='<div style="font-size:12px;font-weight:800;color:#92400e;margin-bottom:5px">🎙 アポ取得時の録音音声をお送りください</div>';
@@ -21973,7 +22004,7 @@ if(rsmp){
     b.style.cssText="padding:6px 12px;border:1px solid #fecaca;border-radius:14px;background:#fef2f2;color:#b91c1c;font-size:12px;font-weight:700;font-family:inherit";
     b.onclick=function(){
       var ta=document.getElementById("memoTA");
-      if(ta){ta.value=(ta.value?ta.value+" / ":"")+s;vib(15)}
+      if(ta){ta.value=(ta.value?ta.value+" / ":"")+s;vib(15);CT125.memo=ta.value;x125DraftSoon()}   /* v125 */
     };
     rsmp.appendChild(b);
   });
@@ -22240,6 +22271,384 @@ if("serviceWorker" in navigator){
     }).catch(function(){})
   });
 }
+
+/* ══════════════════════════════════════════════════════════════════════
+   v125（2026-12-15）
+   ⑴ 退職の手続きが済んだアカウント：ログインできない（名簿の行・架電結果・勤怠・アポイントなどの記録は、サーバーに残る）
+   ⑵ 書いている途中の文字を守る：架電の画面の「メモ」「切り返しできなかったアウト」・再架電の登録・アポの入力
+   ⑶ OA機器（複合機）の案件：アポの報告は10項目（訪問先の住所は、先方へ改めて確認）
+   ⑷ 記録にかかった時間（電話のあと、保存するまで）・よく使う言葉のボタン
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* ── ⑴ 退職の手続きが済んだアカウント ──
+   アプリに書いてある一覧（CONFIG.RETIRED_ACCOUNTS）と、サーバーの名簿の「退職」の一覧。
+   サーバーの名簿で「稼働」になっている方（復職）は、アプリに書いてあっても、ここには入れない */
+function retiredAccts(){
+  var ok=[];try{ok=JSON.parse(localStorage.getItem("ret125_ok")||"[]")||[]}catch(e){}
+  var a=(CONFIG.RETIRED_ACCOUNTS||[]).filter(function(x){return ok.indexOf(String(x.pin)+"|"+nmKey(x.nm))<0}).map(function(x){return {pin:String(x.pin),nm:String(x.nm),ret:true}});
+  try{(JSON.parse(localStorage.getItem("retired_accts")||"[]")||[]).forEach(function(x){if(x&&x.pin&&x.nm&&!a.some(function(y){return y.pin===String(x.pin)&&nmKey(y.nm)===nmKey(x.nm)}))a.push({pin:String(x.pin),nm:String(x.nm),ret:true})})}catch(e2){}
+  return a;
+}
+function x125IsRetired(m){
+  if(!m)return false;
+  var L=retiredAccts();
+  for(var i=0;i<L.length;i++)if(String(L[i].pin)===String(m.pin)&&nmKey(L[i].nm)===nmKey(m.nm))return true;
+  return false;
+}
+/* サーバーの名簿を受け取ったとき：「退職」の一覧を控える（いまその PIN を、稼働中の方が使っていれば入れない） */
+function x125RosterNote(r){
+  var mem=(r&&r.members)||[],act={},pins={};
+  mem.forEach(function(m){
+    act[String(m.pin)+"|"+nmKey(m.nm)]=1;pins[String(m.pin)]=1;
+    try{localStorage.removeItem("purged-"+String(m.pin)+"-"+nmKey(m.nm))}catch(eP){}   /* 稼働中の方：「控えを消した」の印を外す（あとで退職の手続きが入ったら、そのときに消す） */
+  });
+  var ok=(CONFIG.RETIRED_ACCOUNTS||[]).map(function(x){return String(x.pin)+"|"+nmKey(x.nm)}).filter(function(k){return act[k]});
+  try{localStorage.setItem("ret125_ok",JSON.stringify(ok))}catch(e){}
+  if(r&&r.retired){
+    var list=r.retired.filter(function(x){return x&&x.pin&&x.nm&&!pins[String(x.pin)]}).map(function(x){return {pin:String(x.pin),nm:String(x.nm)}});
+    try{localStorage.setItem("retired_accts",JSON.stringify(list))}catch(e2){}
+  }
+}
+/* ログインの途中で、サーバーが「退職・削除のアカウント」と返したとき：暗証番号の画面をやめて、わけを出す（端末の中の照合には進まない） */
+function x125AuthDeleted(err){
+  if(!err||err.code!=="account_deleted")return false;
+  var who=authStaff?{pin:String(authStaff.pin),nm:String(authStaff.nm)}:null,ret=!!(err.resp&&err.resp.retired);
+  authBusy=false;authStage="pin";authStaff=null;authPin="";passBuf="";passBuf2="";passErr="";pin="";
+  pinErr=err.message||(ret?"このアカウントは、退職の手続きが済んでいます。ログインできません":"このアカウントは削除されています。管理者にお問い合わせください");
+  try{
+    if(who){
+      var key=ret?"retired_accts":"deleted_accts",cur=[];
+      try{cur=JSON.parse(localStorage.getItem(key)||"[]")||[]}catch(e1){}
+      if(!cur.some(function(x){return String(x.pin)===who.pin&&nmKey(x.nm)===nmKey(who.nm)})){cur.push(who);localStorage.setItem(key,JSON.stringify(cur))}
+      STAFF=STAFF.filter(function(s){return !isDeletedAcct(s)});
+      try{localStorage.setItem("roster_cache",JSON.stringify({members:STAFF,at:Date.now()}))}catch(e3){}
+      try{purgeDeletedLocal()}catch(e4){}
+    }
+  }catch(e2){}
+  vib([60,30,60]);render();
+  return true;
+}
+
+/* ── ⑵ 書いている途中の文字を守る ──
+   これまで：架電の画面の「メモ」「切り返しできなかったアウト」は、画面を作り直すたびに、空の欄として作り直していた。
+   画面は、チェックを付ける・暴走や終話のステップを選ぶ・結果を選ぶ・上に出るお知らせが出る／消える・再架電の登録を開く・同期が終わる、
+   のたびに作り直すので、書いた文字が、保存までに何度も消えていた。再架電の登録（日時・お名前・メモ）も、開いている間にお知らせが出ると消えていた。
+   直し方：① 打つたびに、状態（CT125・cbMemo・af など）へ控える → 作り直しても、同じ文字で描く
+           ② 入力中の欄は、作り直したあとも、同じ欄にカーソルを戻す（続きを打てる）
+           ③ 打っている最中・日本語の変換の途中に、自分で押した操作ではない作り直し（お知らせ・同期）が来たら、手が止まるまで待つ
+           ④ 入力途中の控え（スマホの画面が消えたとき・アプリが閉じられたとき用）に、アウトも入れる。打つたびに控えを更新する */
+function x125CallReset(){CT125.memo="";CT125.out="";X125.acwFrom=0}
+function x125DraftSoon(){clearTimeout(X125.dtm);X125.dtm=setTimeout(function(){try{saveDraft()}catch(e){}},700)}
+function x125TextEl(el){
+  if(!el||!el.tagName)return false;
+  if(el.tagName==="TEXTAREA")return true;
+  if(el.tagName!=="INPUT")return false;
+  var t=String(el.type||"text").toLowerCase();
+  return t==="text"||t==="tel"||t==="email"||t==="search"||t==="url"||t==="number";
+}
+/* 日付・時刻・選ぶ欄（スマホでは、選ぶ画面が開く。開いている間に作り直すと、選ぶ画面が閉じてしまう） */
+function x125PickEl(el){
+  if(!el||!el.tagName)return false;
+  if(el.tagName==="SELECT")return true;
+  if(el.tagName!=="INPUT")return false;
+  var t=String(el.type||"").toLowerCase();
+  return t==="date"||t==="time"||t==="datetime-local"||t==="month";
+}
+/* 文章を打つ欄（メモ・アウト・再架電の登録・アポの入力）。打っている最中は、作り直しを待つ。検索の欄などは、待たない（打つたびに絞り込むため） */
+function x125DeferEl(el){
+  if(!x125TextEl(el))return false;
+  if(el.tagName==="TEXTAREA")return true;
+  var id=String(el.id||"");
+  return id==="cbPerson"||id.indexOf("af_")===0||!!(el.classList&&el.classList.contains("afHearIn"));
+}
+/* 作り直したあとに、同じ欄を探すための目印 */
+function x125Key(el){
+  if(el.id)return "#"+el.id;
+  var a=["data-x117f","data-x112f","data-x111f","data-plf"];
+  for(var i=0;i<a.length;i++){var v=el.getAttribute(a[i]);if(v!==null&&v!=="")return "["+a[i]+'="'+String(v).replace(/["\\]/g,"\\$&")+'"]'}
+  if(el.classList&&el.classList.contains("afHearIn"))return '.afHearIn[data-q="'+String(el.getAttribute("data-q")||"").replace(/["\\]/g,"\\$&")+'"]';
+  return "";
+}
+function x125Find(k){try{return k.charAt(0)==="#"?document.getElementById(k.slice(1)):document.querySelector(k)}catch(e){return null}}
+function x125Sig(){return String(V)+"|"+(showCB?1:0)+"|"+(showConfirm?1:0)+"|"+(showShiftDay?1:0)+"|"+(U&&U!=="admin"?U.id:String(U))}
+/* 打つたびに、状態へ控える */
+document.addEventListener("input",function(e){
+  var t=e.target;if(!t)return;
+  if(x125TextEl(t))X125.typeAt=Date.now();
+  if(!t.id)return;
+  if(t.id==="memoTA"){CT125.memo=t.value;x125DraftSoon()}
+  else if(t.id==="outTA"){CT125.out=t.value;x125DraftSoon()}
+  else if(t.id==="cbMemo")cbMemo=t.value;
+  else if(t.id==="cbPerson")cbPerson=t.value;
+  else if(t.id==="cbCustom")cbCustomDt=t.value;
+  else if(t.id==="af_oaDecider"){try{x125OaSt().decider=t.value}catch(e1){}}
+  else if(t.id.indexOf("af_")===0&&V==="appo"&&af){var f=t.id.slice(3);if(AF_FIELDS.indexOf(f)>=0)af[f]=t.value}
+},true);
+document.addEventListener("change",function(e){
+  var t=e.target;if(!t||!t.id)return;
+  if(t.id==="cbCustom")cbCustomDt=t.value;
+  else if((t.id==="af_meetingDate"||t.id==="af_meetingTime")&&V==="appo"&&af)af[t.id.slice(3)]=t.value;
+},true);
+/* 日本語の変換の途中か・自分で押した操作か */
+document.addEventListener("compositionstart",function(){X125.comp=true;X125.compAt=Date.now()},true);
+document.addEventListener("compositionupdate",function(){X125.comp=true;X125.compAt=Date.now()},true);
+document.addEventListener("compositionend",function(){X125.comp=false;X125.compAt=Date.now();if(X125.pending)x125Later()},true);
+["pointerdown","mousedown","touchstart","click","change","submit"].forEach(function(t){document.addEventListener(t,function(){X125.userAt=Date.now()},true)});
+document.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key==="Escape"||e.key==="Tab"||!x125TextEl(e.target))X125.userAt=Date.now()},true);
+document.addEventListener("focusout",function(){if(X125.pending)x125Later()},true);
+function x125Typing(){
+  var now=Date.now();
+  if(X125.comp&&now-X125.compAt<20000)return true;      /* 変換の途中（20秒、何も打たなければ、途中ではないとみなす） */
+  return now-X125.typeAt<1200;                           /* 打っている最中 */
+}
+function x125Later(){
+  clearTimeout(X125.ptimer);
+  X125.ptimer=setTimeout(function(){
+    if(!X125.pending)return;
+    render();                                            /* まだ打っていれば、下の決まりで、もう一度待つ */
+  },400);
+}
+/* 画面の作り直し（いちばん外側）。アポインターの画面で、入力中の欄があるときだけ、手を入れる */
+var x125Render0=render;
+render=function(){
+  var keep=null;
+  try{
+    var ae=document.activeElement,root=document.getElementById("root");
+    if(U&&U!=="admin"&&ae&&root&&root.contains(ae)&&(x125TextEl(ae)||x125PickEl(ae))){   /* ログインしているアポインターの画面だけ */
+      var now=Date.now(),user=now-X125.userAt<500,sig=x125Sig();
+      /* ③ 打っている最中（文章を打つ欄）・選ぶ画面を開いているかもしれない間（日付・時刻・選ぶ欄）の、自分で押した操作ではない作り直しは、待つ
+            （画面が変わるとき・8秒待ったときは、待たない） */
+      var busy=x125PickEl(ae)||(x125DeferEl(ae)&&x125Typing());
+      if(!user&&sig===X125.sig&&busy&&(!X125.pending||now-X125.pendSince<8000)){
+        if(!X125.pending){X125.pending=true;X125.pendSince=now}
+        x125Later();
+        return;
+      }
+      var k=x125TextEl(ae)?x125Key(ae):"";
+      if(k)keep={k:k,s:null,e:null,top:ae.scrollTop,val:ae.value,y:window.pageYOffset,user:user};
+      if(keep){try{keep.s=ae.selectionStart;keep.e=ae.selectionEnd}catch(eS0){}}
+    }
+  }catch(e){}
+  X125.pending=false;X125.pendSince=0;clearTimeout(X125.ptimer);
+  var r=x125Render0.apply(this,arguments);
+  try{X125.sig=x125Sig()}catch(eSg){}
+  if(keep){
+    try{
+      var el=x125Find(keep.k),cur=document.activeElement;
+      if(el&&x125TextEl(el)&&el!==cur&&(!cur||cur===document.body)){
+        /* 自分で押した操作ではない作り直しで、欄の中身が変わっていたら（状態に入っていなかった文字）、書いていた文字に戻す */
+        if(!keep.user&&el.value!==keep.val){el.value=keep.val;try{el.dispatchEvent(new Event("input",{bubbles:true}))}catch(eI){}}
+        try{el.focus({preventScroll:true})}catch(eF){try{el.focus()}catch(eF2){}}
+        try{if(keep.s!==null&&keep.s!==undefined){var n=el.value.length;el.setSelectionRange(Math.min(keep.s,n),Math.min(keep.e===null?keep.s:keep.e,n))}}catch(eS){}
+        try{el.scrollTop=keep.top}catch(eT){}
+        try{if(Math.abs(window.pageYOffset-keep.y)>2)window.scrollTo(0,keep.y)}catch(eY){}
+      }
+    }catch(e2){}
+  }
+  return r;
+};
+
+/* ── ⑷ よく使う言葉のボタン（タップで、メモ・アウトに入る。打つ量を減らす） ── */
+var X125_OUT=["いまは間に合っている","忙しい","必要ない","担当者がいない","資料だけ送って","お金がかかるなら不要","他社と取引がある","検討する（時期は未定）"];
+var X125_MEMO={absent:["担当者が不在","受付で止まった","留守番電話","呼び出しのみ","戻りの時間を聞いた"],cb:["折り返しを希望","時間をあらためて電話","資料を見てから"],
+  wrong:["使われていない番号","別の会社につながった","FAX につながった"],appo:["日程を調整して確定","資料を先に送る"],other:["資料の送付を希望","担当の部署を聞いた","メールで案内する"]};
+function x125Chips(list,attr,title){
+  if(!list||!list.length)return "";
+  var h='<div class="x125Chips" style="margin:5px 0 2px"><div style="font-size:10.5px;color:#64748b;margin-bottom:3px">'+title+'</div><div style="display:flex;flex-wrap:wrap;gap:4px">';
+  list.forEach(function(s){h+='<button type="button" '+attr+'="'+htmlEsc(s)+'" style="padding:6px 10px;border:1px solid #cbd5e1;border-radius:14px;background:#f8fafc;color:#334155;font-size:12px;font-weight:700;font-family:inherit">'+htmlEsc(s)+'</button>'});
+  return h+'</div></div>';
+}
+function x125OutChips(){return x125Chips(X125_OUT,"data-x125o","⚡ よく言われる言葉（タップで入ります）")}
+function x125MemoChips(){return (selRes&&selRes!=="refused")?x125Chips(X125_MEMO[selRes],"data-x125m","⚡ よく使う言葉（タップでメモに入ります）"):""}
+document.addEventListener("click",function(e){
+  var b=e.target&&e.target.closest?e.target.closest("[data-x125m],[data-x125o]"):null;if(!b)return;
+  var isM=b.hasAttribute("data-x125m"),txt=b.getAttribute(isM?"data-x125m":"data-x125o")||"",k=isM?"memo":"out";
+  var ta=document.getElementById(isM?"memoTA":"outTA"),cur=String(ta?ta.value:CT125[k]).replace(/\s+$/,"");
+  var nv=cur?(cur+" / "+txt):txt;
+  CT125[k]=nv;if(ta)ta.value=nv;
+  try{vib(15)}catch(e1){}
+  x125DraftSoon();
+});
+
+/* ── ⑷ 記録にかかった時間（電話のあと、結果を保存するまで） ── */
+function x125AcwNow(){
+  if(!X125.acwFrom||pcDialMode)return 0;
+  var s=Math.round((Date.now()-X125.acwFrom)/1000);
+  return (s>0&&s<=3600)?s:0;
+}
+function x125Acw(){
+  var L=[];
+  try{tdc().forEach(function(e){var v=Number(e&&e.acw)||0;if(v>0&&v<=3600)L.push(v)})}catch(e0){}
+  if(!L.length)return {n:0,avg:0,max:0};
+  var s=0,m=0;L.forEach(function(v){s+=v;if(v>m)m=v});
+  return {n:L.length,avg:Math.round(s/L.length),max:m};
+}
+function x125Dur(sec){sec=Math.round(Number(sec)||0);return sec>=60?Math.floor(sec/60)+"分"+(sec%60?(sec%60)+"秒":""):sec+"秒"}
+function x125HomeTop(){
+  if(!U||U==="admin")return "";
+  var a=x125Acw();if(a.n<3)return "";
+  var slow=a.avg>90;
+  return '<div id="x125Acw" style="background:#fff;border-radius:12px;padding:8px 11px;margin-bottom:10px;border:1px solid '+(slow?"#fcd34d":"#e2e8f0")+';font-size:11.5px;color:#475569;line-height:1.6">⏱ 記録にかかった時間（電話のあと、保存するまで）：きょうの平均 <b style="color:'+(slow?"#b45309":"#047857")+'">'+x125Dur(a.avg)+'</b>（'+a.n+'件）'+
+    (slow?'<br>メモ・アウトは、「よく使う言葉」のボタンを使うと、早く書けます。':'')+'</div>';
+}
+
+/* ── ⑶ OA機器（複合機）の案件：アポの報告は10項目 ──
+   会社名／担当者名・性別／電話番号／役職／訪問先住所／訪問日時／メールアドレス／担当者の人柄／複合機のリース利用有無／契約する場合、最終的に誰が決裁するのか
+   訪問先の住所は、認識違いを防ぐため、先方へ改めて確認したかを必ず選ぶ。
+   OA機器の案件＝案件名に「OA機器」「複合機」「コピー機」の言葉がある／サーバーの「案件の設定」で OA機器 になっている／下の名前に当たる */
+var OA125={words:/複合機|コピー機|OA\s*機器|(^|[^A-Za-z])OA($|[^A-Za-z])/i,names:["アーチコミュニケーション"]};
+/* 名前をそろえる：「－」などの線 → 「ー」、ひらがな → カタカナ（「あ-ち…」「ア－チ…」と打っても、同じ案件と分かるように） */
+function x125OaNorm(s){return x118Key(s).replace(/[－﹣ｰ]/g,"ー").replace(/[\u3041-\u3096]/g,function(c){return String.fromCharCode(c.charCodeAt(0)+0x60)})}
+function x125OaIs(name){
+  var s=x118Z2h(name==null?"":name);
+  if(!String(s).trim())return false;
+  if(OA125.words.test(s))return true;
+  var k=x125OaNorm(name);
+  for(var i=0;i<OA125.names.length;i++)if(k.indexOf(x125OaNorm(OA125.names[i]))>=0)return true;
+  try{var p=x118ProjOf(name);if(p&&p.oa)return true}catch(e){}
+  return false;
+}
+function x125OaOn(){return V==="appo"&&!!af&&x125OaIs(af.project)}
+function x125OaSt(){if(!af.oa||typeof af.oa!=="object")af.oa={lease:"",decider:"",addr:""};return af.oa}
+function x125OaItems(){
+  var o=x125OaSt(),t=function(v){return !!String(v==null?"":v).trim()};
+  return [
+    {label:"会社名",ok:t(af.company),el:"af_company"},
+    {label:"担当者名・性別",ok:t(af.person)&&t(af.gender),el:"af_person"},
+    {label:"電話番号",ok:t(af.phone),el:"af_phone"},
+    {label:"役職",ok:t(af.role),el:"af_role"},
+    {label:"訪問先住所",ok:t(af.address),el:"af_address"},
+    {label:"訪問日時",ok:t(af.meetingDate)&&t(af.meetingTime),el:"af_meetingDate"},
+    {label:"メールアドレス",ok:t(af.email),el:"af_email"},
+    {label:"担当者の人柄",ok:t(af.personality),el:"af_personality"},
+    {label:"複合機のリース利用有無",ok:t(o.lease),el:"oa125Lease"},
+    {label:"契約する場合、最終的に誰が決裁するのか",ok:t(o.decider),el:"af_oaDecider"}
+  ];
+}
+function x125OaMissing(){return x125OaItems().filter(function(x){return !x.ok})}
+function x125OaPayload(a){
+  if(!a||!x125OaIs(a.project))return null;
+  var o=a.oa||{};
+  return {lease:String(o.lease||""),decider:String(o.decider||"").trim(),addr:String(o.addr||"")};
+}
+/* 入力の画面（fld＝アポの入力の、欄を作る関数。欄の id はこれまでと同じなので、音声入力・入力途中の控えも、そのまま働く） */
+function x125OaForm(fld){
+  var o=x125OaSt(),it=x125OaItems(),n=it.filter(function(x){return x.ok}).length,N="①②③④⑤⑥⑦⑧⑨⑩";
+  var LB='font-size:11px;font-weight:700;color:#64748b;margin-bottom:3px',RQ=' <span style="color:#ef4444">*</span>';
+  var IN='width:100%;padding:11px;border:1.5px solid #e2e8f0;border-radius:8px;box-sizing:border-box;font-size:15px';
+  var h='<div id="oa125Box" style="border:2px solid #0e7490;border-radius:12px;padding:10px 12px;margin:0 0 10px;background:#ecfeff">';
+  h+='<div style="font-size:13px;font-weight:800;color:#155e75">📠 OA機器の案件：アポの報告は、下の10項目（すべて必須）</div>';
+  h+='<div style="font-size:11px;color:#0e7490;line-height:1.6;margin-top:2px">入力できた項目 <b id="oa125N">'+n+' / 10</b>　・　聞けなかった項目は、空のままにせず「聞けず」と書いてください</div>';
+  h+='</div>';
+  h+=fld("company",N.charAt(0)+" 会社名",true,"text","例: 株式会社みほん商事",true);
+  h+=fld("person",N.charAt(1)+" 担当者名（漢字）",true,"text","例: 山田太郎",true);
+  h+='<div style="margin-bottom:8px"><div style="'+LB+'">'+N.charAt(1)+' 性別'+RQ+'</div><div id="gb" style="display:flex;gap:6px"></div></div>';
+  h+=fld("phone",N.charAt(2)+" 電話番号",true,"tel","例: 048-555-0909",true);
+  h+=fld("role",N.charAt(3)+" 役職",true,"text","例: 総務部長",true);
+  h+=fld("address",N.charAt(4)+" 訪問先住所",true,"text","例: 東京都〇〇区〇〇 1-2-3 〇〇ビル 4階",true);
+  /* 訪問先の住所の再確認 */
+  h+='<div id="oa125Addr" style="border:2px solid '+(o.addr==="YES"?"#059669":"#dc2626")+';border-radius:10px;padding:9px 10px;margin:-2px 0 10px;background:'+(o.addr==="YES"?"#ecfdf5":"#fef2f2")+'">';
+  h+='<div style="font-size:12.5px;font-weight:800;color:#0f172a">📍 訪問先の住所を、先方にもう一度確認しましたか？ <span style="color:#dc2626;font-size:11px">※必須</span></div>';
+  h+='<div style="font-size:11px;color:#475569;line-height:1.6;margin:3px 0 6px">認識違いを防ぐため、住所を読み上げて、先方に改めて確認してください（建物の名前・階も）。</div>';
+  h+='<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">';
+  [["YES","✅ 確認した"],["NO","まだ確認していない"]].forEach(function(b){
+    var on=o.addr===b[0],good=b[0]==="YES";
+    h+='<button type="button" class="oa125Opt" data-k="addr" data-v="'+b[0]+'" style="padding:12px 6px;border:2px solid '+(on?(good?"#059669":"#dc2626"):"#cbd5e1")+';border-radius:10px;background:'+(on?(good?"#059669":"#dc2626"):"#fff")+';color:'+(on?"#fff":"#475569")+';font-weight:800;font-size:14px;font-family:inherit">'+b[1]+'</button>';
+  });
+  h+='</div></div>';
+  /* 訪問日時 */
+  h+='<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">';
+  h+='<div><div style="'+LB+'">'+N.charAt(5)+' 訪問日'+RQ+'</div><input id="af_meetingDate" type="date" style="'+IN+'" value="'+htmlEsc(af.meetingDate||"")+'"></div>';
+  h+='<div><div style="'+LB+'">'+N.charAt(5)+' 訪問時間'+RQ+'</div><input id="af_meetingTime" type="time" style="'+IN+'" value="'+htmlEsc(af.meetingTime||"")+'"></div>';
+  h+='</div>';
+  h+=fld("email",N.charAt(6)+" メールアドレス",true,"email","例: yamada@example.com",true);
+  /* 担当者の人柄 */
+  var recP=REC&&RECTGT==="af_personality",vs=voiceSupported();
+  h+='<div style="margin-bottom:8px"><div style="'+LB+'">'+N.charAt(7)+' 担当者の人柄'+RQ+(recP?' <span style="color:#ef4444;font-weight:800">録音中...</span>':"")+'</div><div style="position:relative"><textarea id="af_personality" style="width:100%;padding:11px;'+(vs?"padding-right:46px;":"")+'border:1.5px solid '+(recP?"#ef4444":"#e2e8f0")+';border-radius:8px;background:#f8fafc;box-sizing:border-box;resize:vertical;font-size:14px" rows="3" placeholder="例：落ち着いた話し方。数字の話に関心が高い">'+htmlEsc(af.personality||"")+'</textarea>';
+  if(vs)h+='<button data-voice="af_personality" style="position:absolute;right:6px;top:6px;width:34px;height:34px;border:none;border-radius:8px;background:'+(recP?"#ef4444":"#f1f5f9")+';color:'+(recP?"#fff":"#3b82f6")+';font-size:15px;'+(recP?"animation:pulse 1s infinite":"")+'">'+(recP?"🔴":"🎤")+'</button>';
+  h+='</div></div>';
+  /* 複合機のリース */
+  h+='<div id="oa125Lease" style="margin-bottom:8px"><div style="'+LB+'">'+N.charAt(8)+' 複合機のリース利用有無'+RQ+'</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">';
+  [["あり","あり（リースを利用中）"],["なし","なし"]].forEach(function(b){
+    var on=o.lease===b[0];
+    h+='<button type="button" class="oa125Opt" data-k="lease" data-v="'+b[0]+'" style="padding:12px 6px;border:2px solid '+(on?"#0e7490":"#cbd5e1")+';border-radius:10px;background:'+(on?"#0e7490":"#fff")+';color:'+(on?"#fff":"#475569")+';font-weight:800;font-size:14px;font-family:inherit">'+b[1]+'</button>';
+  });
+  h+='</div></div>';
+  /* 最終の決裁 */
+  h+='<div style="margin-bottom:8px"><div style="'+LB+'">'+N.charAt(9)+' 契約する場合、最終的に誰が決裁するのか'+RQ+'</div><input id="af_oaDecider" type="text" value="'+htmlEsc(o.decider||"")+'" placeholder="例：社長 / 総務部長の山田様 / 本社の決裁" style="'+IN+'"></div>';
+  try{h+=x118HearHtml()}catch(eH){}   /* 案件の設定に、ほかのヒアリング項目があれば */
+  h+='<div style="margin-bottom:8px"><div style="'+LB+'">商談への引き継ぎ（任意：いまの複合機の台数・リースの満了の時期・先方の困りごと など）</div><textarea id="af_handoff" style="width:100%;padding:11px;border:1.5px solid #e2e8f0;border-radius:8px;background:#f8fafc;box-sizing:border-box;resize:vertical;font-size:14px" rows="3" placeholder="例：複合機は2台。リースは来年3月まで。印刷の費用を下げたい">'+htmlEsc(af.handoff||"")+'</textarea></div>';
+  return h;
+}
+document.addEventListener("click",function(e){
+  var b=e.target&&e.target.closest?e.target.closest(".oa125Opt"):null;
+  if(b&&V==="appo"){
+    var o=x125OaSt(),k=b.getAttribute("data-k"),v=b.getAttribute("data-v");
+    if(k==="addr"||k==="lease"){o[k]=(o[k]===v?"":v);try{afReadInputs()}catch(e1){}try{vib(15)}catch(e2){}try{afDraftSave()}catch(e3){}render()}
+    return;
+  }
+  var pk=e.target&&e.target.closest?e.target.closest("[data-projpick]"):null;
+  if(pk)setTimeout(x125OaChanged,60);
+});
+document.addEventListener("change",function(e){var t=e.target;if(t&&t.id==="af_project")setTimeout(x125OaChanged,0)},true);
+/* 案件名が変わって、OA機器の案件になった／でなくなったら、入力の形を出し直す */
+function x125OaChanged(){
+  try{
+    if(V!=="appo")return;
+    var on=x125OaOn();
+    if(on===X125.oaLast)return;
+    X125.oaLast=on;afReadInputs();render();
+  }catch(e){}
+}
+/* OA機器の案件では、外国人の採用の確認項目は出さない */
+var x125Checks0=apoChecks;
+apoChecks=function(){
+  try{if(x125OaIs(x118CurProj()))return []}catch(e){}
+  return x125Checks0();
+};
+/* メール・サーバーへ送るヒアリングの文に、OA機器の答えを足す（古いサーバーでも、メールに出る） */
+var x125Hear0=x118HearingTxt;
+x118HearingTxt=function(a,plain){
+  var base="";
+  try{base=x125Hear0(a,plain)}catch(e0){base=""}
+  try{
+    if(a&&x125OaIs(a.project)){
+      var o=a.oa||{},L=["複合機のリース利用有無: "+(o.lease||"—"),"契約する場合の最終決裁者: "+(String(o.decider||"").trim()||"—"),"訪問先住所の再確認: "+(o.addr==="YES"?"先方へ改めて確認済み":"未確認（先方への確認が、まだです）")];
+      if(plain)return L.join("\n")+(base?"\n"+base:"");
+      return "\n【OA機器のヒアリング】\n"+L.join("\n")+"\n"+base;
+    }
+  }catch(e){}
+  return base;
+};
+/* 送る前の確認：10項目がそろっているか・訪問先の住所を確認したか */
+var x125Send0=sendAppo;
+sendAppo=function(force){
+  try{
+    if(!AF_HOLD&&V==="appo"&&x125OaIs(af.project)){
+      afReadInputs();
+      var miss=x125OaMissing();
+      if(miss.length){
+        flash("⚠️ OA機器の報告：「"+htmlEsc(miss[0].label)+"」が、まだ入っていません（10項目は、すべて必須です）");vib([100,60,100]);
+        try{var el=document.getElementById(miss[0].el);if(el&&el.scrollIntoView)el.scrollIntoView({block:"center"})}catch(eS){}
+        return;
+      }
+      var o=x125OaSt();
+      if(o.addr!=="YES"&&o.addr!=="NO"){
+        flash("⚠️ 「訪問先の住所を、先方にもう一度確認しましたか？」を選んでください");vib([100,60,100]);
+        try{var ea=document.getElementById("oa125Addr");if(ea&&ea.scrollIntoView)ea.scrollIntoView({block:"center"})}catch(eS2){}
+        return;
+      }
+      if(o.addr==="NO"&&force!==true){
+        showConfirm={title:"⚠️ 訪問先の住所を、まだ確認していません",
+          msg:"このまま報告すると、「訪問先住所：未確認」として、管理者とメールに表示されます。\n\nもう一度電話して確かめられるときは、確かめてから報告してください。",
+          yesLabel:"このまま報告する",noLabel:"戻って確かめる",
+          onYes:function(){showConfirm=null;sendAppo(true)},onNo:function(){showConfirm=null;render()}};
+        render();return;
+      }
+    }
+  }catch(e){}
+  return x125Send0(force);
+};
 
 /* v54: 前回のセッションが生きていれば、入り直さずに続きから再開する */
 (function(){

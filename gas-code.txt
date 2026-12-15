@@ -1,5 +1,12 @@
 // ==========================================
 // 川嶋メソッド テレアポ管理 — GAS完全版 v120
+// v125（2026-12-15 追加）：⑴ 退職の手続き（CONFIG.ROSTER の status「退職」→ 名簿シートも「退職」。ログインできなくする。記録は残す）・名簿に1名追加
+//       ⑵ 架電の画面で、メモ・アウトに書いた文字が消える不具合（アプリ側。サーバーは変わらない）
+//       ⑶ OA機器（複合機）の案件：アポの報告は10項目（訪問先住所は、先方へ改めて確認）。メール・台帳の引き継ぎメモに出す
+//       ⑷ 記録にかかった時間（後処理：電話のあと、結果を保存するまで）を架電結果に残す。退勤のときの本人あてのメールに「きょうの振り返り（記録から）」
+// v125: 通話の AI 分析の「どの通話を聞くか」：1人1日の件数が 10件までのときは、仕事のあいだは聞かず、退勤のあとに「その日の長い通話から順」に聞く
+//       （はじめの値を 30件 → 10件に）。同じ人の分は、1つの実行だけが進める（人ごとの印）。退勤のあとのトリガーは1分ごと
+//       （本人のアプリが進めているあいだは、トリガーは手を出さない）
 // v124: 通話の録音の AI 分析（ai_*）：ドライブの録音を AI（Gemini API）が聞いて、4つのステップができたかを通話ごとに判定 →「通話のAI分析」
 //       退勤のあと、その人の1日分をまとめて、本人あてにメール（きょうの振り返り）→「振り返りメール」。本人のアプリ・管理者の画面にも出す
 //       API キーは スクリプト プロパティ（GEMINI_API_KEY）にだけ置く。管理者が「動かす」にするまで、AI へは何も送らない
@@ -176,18 +183,21 @@ var CONFIG = {
 
   // ── 名簿（PIN は3桁・重複不可。sh＝架電リストのタブ名。ここに無い人も名簿シートから追加できます） ──
   ROSTER: [
-    { pin: "091", name: "柏木幸代", sh: "柏木", email: "kashiwagi.sukimagroup@gmail.com", folderId: "1QSuwdlfZyFMhnog7u71OAQ6-UWQJCELS" },
+    // v125: status が「退職」の方は、ログインできない（名簿シートの状態も「退職」に変える）。架電結果・勤怠・アポイントなどの記録は消さない
+    { pin: "091", name: "柏木幸代", sh: "柏木", email: "kashiwagi.sukimagroup@gmail.com", folderId: "1QSuwdlfZyFMhnog7u71OAQ6-UWQJCELS", status: "退職" },
     { pin: "101", name: "藤田直美", sh: "藤田", email: "fujita.sukimagroup@gmail.com", folderId: "1fNCpuY4o2QUUEzcSWn8ngCA6NQ56tQMz" },
     { pin: "110", name: "田中久美子", sh: "田中", email: "tanaka.sukimagroup@gmail.com", folderId: "" },
     { pin: "112", name: "中村花林", sh: "中村", email: "nakamura.sukimagroup@gmail.com", folderId: "" },
     { pin: "114", name: "片山佳代", sh: "片山", email: "katayama.sukimagroup@gmail.com", folderId: "" },
     // v115: 追加。PIN 093・095 は以前の方（坂上順子・浜田敏幸。v110 で削除）と同じだが、名前で区別するため前の方のデータは付かない
     { pin: "093", name: "石井和子", sh: "石井", email: "kazuo.sukimagroup@gmail.com", folderId: "" },
-    { pin: "095", name: "石河巧", sh: "石河", email: "", folderId: "" },
+    { pin: "095", name: "石河巧", sh: "石河", email: "", folderId: "", status: "退職" },   // v125
     // v116: 追加。PIN 097 は以前の方（藪内亜希）と同じだが、名前で区別するため前の方のデータは付かない
-    { pin: "097", name: "阿部竜彦", sh: "阿部", email: "tatsuhiko.sukimagroup@gmail.com", folderId: "" },
+    { pin: "097", name: "阿部竜彦", sh: "阿部", email: "tatsuhiko.sukimagroup@gmail.com", folderId: "", status: "退職" },   // v125
     // v122: 追加。姓が 石井和子 さんと同じなので、架電リストのタブ名（姓）は「石井克」にする。メールは、公開している gas-code.txt では伏せる
-    { pin: "120", name: "石井克己", sh: "石井克", email: v122Priv_("STAFF120_EMAIL_HERE"), folderId: "" }
+    { pin: "120", name: "石井克己", sh: "石井克", email: v122Priv_("STAFF120_EMAIL_HERE"), folderId: "" },
+    // v125: 追加。メールは、公開している gas-code.txt では伏せる
+    { pin: "103", name: "宗光実千代", sh: "宗光", email: v122Priv_("STAFF125_EMAIL_HERE"), folderId: "" }
   ],
   // v110: 削除したアカウント。ここに書いた「PIN と氏名の両方が一致する」名簿・暗証番号・各設定の行を、デプロイ後に自動で削除する
   //       （名簿の正は「アポインター名簿」シートのため、上の ROSTER から外すだけでは消えない）。架電結果・勤怠などの業務の記録は残す
@@ -282,7 +292,7 @@ var CONFIG = {
 var SHEET_ID = CONFIG.SHEET_ID;
 var ADMIN_SHEET_ID = CONFIG.ADMIN_SHEET_ID;
 // v95: この GAS がどの版で、どの機能に対応しているか
-var GAS_VERSION = "v124";
+var GAS_VERSION = "v125";
 var GAS_FEATURES = ["ping","ext_bulk_configure","ext_config_audit","ext_spread_setup",
   "ext_run_everyone","rec_upload_session","rec_collect","kanri_wb_install","nightly_run",
   "ext_prepare","pl_dashboard","pl_ledger","pl_projects","pl_bank","pl_quality","pl_bank_drive","jp_holidays",   // v105-107: 収支・損益・銀行明細
@@ -302,7 +312,9 @@ var GAS_FEATURES = ["ping","ext_bulk_configure","ext_config_audit","ext_spread_s
   "rec_v121", "pay_v121", "ops_v121",   // v121
   "fu_v122", "pace_v122", "pay_v122",   // v122
   "rec_v123", "arc_v123",   // v123
-  "ai_v124"];   // v124
+  "ai_v124",   // v124
+  "ai_v125",   // v125（10件までのときは、退勤のあとに長い順）
+  "roster_v125", "oa_v125", "acw_v125", "reflect_v125"];   // v125（退職の手続き・OA機器の10項目・後処理の時間・記録からの振り返り）
 // 名簿（稼働中）→ PIN・氏名・姓・メール。起動時に「アポインター名簿」シートの内容で置き換わる（rosterApply_）
 var PIN_MAP = {}, FULL_NAME_MAP = {}, STAFF_EMAILS = {};
 (function () {
@@ -562,9 +574,18 @@ function doPostRoute_(d) {
     if (guard) return guard;
     // v110: 削除したアカウントの PIN から届いた要求は断る（古い画面を開いたままの端末からも使えない）
     if (d && d.pin && !ADMIN_ONLY_TYPES[d.type] && String(d.type).indexOf("adm_") !== 0) {
+      // v125: 退職の手続きが済んだ方の PIN からの、ログイン・同期・現況の知らせは断る（送信待ちだった架電結果・勤怠・アポの報告は、受け取って記録する）。
+      //       返事の code は、これまでのアプリも分かる account_deleted（その端末はログアウトする）。retired: true を付ける
+      var ret125 = null;
+      try { ret125 = roster125Retired_(d.pin); } catch (eRt5) { ret125 = null; }
+      if (ret125) {
+        if (V125.RETIRE_BLOCK[d.type]) return jsonOut_({ status: "error", handled: true, code: "account_deleted", retired: true, type: d.type, name: ret125.name,
+          message: "このアカウント（" + ret125.name + " さん）は、退職の手続きが済んでいます。ログインできません" });
+      } else {
       var delAcc = acctDeleted_(d.pin, "");
       if (delAcc) return jsonOut_({ status: "error", handled: true, code: "account_deleted", type: d.type,
         message: "このアカウント（" + delAcc.name + "）は削除されています。管理者にお問い合わせください" });
+      }
     }
     // v111: アポ取得報告・アポイント台帳・架電報告書・案件別の進み具合
     // v112: 会社スケジュール・SV不在・架電ルール・設定シートの整理（連携の操作の前には、連携設定の余分な行を片付ける）
@@ -2136,7 +2157,7 @@ function doPostRoute_(d) {
       var crName = canonName_(crPin, d.name);
       var crCid = String(d.cid === null || d.cid === undefined ? "" : d.cid);
       var crLid = String(d.listId || "").slice(0, 200);
-      var crC = ensureCols_(sh2, [CR_COL_LID, CR_COL_PIN, CR_COL_RECV, CR_COL_DEV, CR_COL_LS]);
+      var crC = ensureCols_(sh2, [CR_COL_LID, CR_COL_PIN, CR_COL_RECV, CR_COL_DEV, CR_COL_LS, V125.CR_COL_ACW]);   // v125: 後処理秒
       // その日の行を1回だけ読む（重複の確認・集計・元シートへの即時反映に使う。全件は読まない）
       var crDay = null;
       try { crDay = crDayRows_(crEv.dateKey); } catch (eDay) { crDay = null; }
@@ -2174,6 +2195,7 @@ function doPostRoute_(d) {
       crExtra[crC[CR_COL_RECV]] = new Date(crNow);
       crExtra[crC[CR_COL_DEV]] = crEv.changed ? asText_(crEv.devText) : "";
       crExtra[crC[CR_COL_LS]] = (crLid && Number(d.listStamp)) ? asText_(String(Number(d.listStamp))) : "";
+      crExtra[crC[V125.CR_COL_ACW]] = acw125Sec_(d.acwSec);   // v125: 電話のあと、結果を保存するまでの秒数（アプリが測る。測れなかった通話は空）
       var crWidth = crRow.length;
       Object.keys(crExtra).forEach(function (c) { if (Number(c) > crWidth) crWidth = Number(c); });
       if (dupRowNo > 0) {
@@ -2444,6 +2466,7 @@ function doPostRoute_(d) {
               "■ 架電: " + (d.totalCalls || 0) + "件\n" +
               "■ アポ: " + (d.totalApos || 0) + "件" + (d.apoRate ? "（アポ率 " + d.apoRate + "%）" : "") + "\n" +
               "■ 通話時間 合計: " + (d.totalCallTime || "—") + "\n\n" +
+              (function () { try { return rec125Reflect_(d, drPin); } catch (eRf) { return ""; } })() +   // v125: きょうの振り返り（記録から）
               "明日もよろしくお願いします。\n川嶋メソッド テレアポ業務管理システム",
               (d.name || "") + " / " + (d.date || ""), "DAILYP-" + drKey);
           }
@@ -7839,7 +7862,7 @@ function kpiAlertsNow(days) {
 // ═══════════════════════════════════════════════════════════════
 var ROSTER_SHEET = "アポインター名簿";
 var ROSTER_HEADER = ["PIN", "氏名", "姓", "会社Gmail", "状態", "録音フォルダID", "備考", "更新日時"];
-var ROSTER_CACHE_KEY = "roster_v110";   // v110: 削除したアカウントを含む古い控えを使わない
+var ROSTER_CACHE_KEY = "roster_v125";   // v125: 退職の手続きの前の控えを使わない（v110: 削除したアカウントを含む古い控えを使わない）
 
 // PINを3桁に揃える（"12"→"012"）
 function rosterNormPin_(p) {
@@ -7899,6 +7922,8 @@ function rosterLoad_(force) {
   }
   // v110: 削除するアカウント（CONFIG.DELETED_ACCOUNTS）の行を、名簿・各設定シートから消す（まだなら。1回だけ）
   try { acctPurge_(false); } catch (ePg) { Logger.log("acctPurge_ failed: " + ePg); }
+  // v125: 退職の手続き（CONFIG.ROSTER で status が「退職」の方の行を、名簿シートでも「退職」に。まだなら。1回だけ）
+  try { roster125Retire_(false); } catch (eRt) { Logger.log("roster125Retire_ failed: " + eRt); }
   var sh = rosterSheet_();
   var vals = sh.getLastRow() >= 1 ? sh.getRange(1, 1, sh.getLastRow(), ROSTER_HEADER.length).getValues() : [];
   var r = rosterParse_(vals);
@@ -14566,6 +14591,7 @@ function appoSave_(d) {
   var now = new Date().getTime();
   var rec = apoNormalize_(d, now);
   if (!rec.company && !rec.person) return { status: "error", handled: true, type: "appointment", message: "法人名・担当者名がありません" };
+  try { oa125Apply_(rec, d); } catch (eOa) {}   // v125: OA機器の案件の答え（リースの有無・最終の決裁・訪問先住所の再確認）を、引き継ぎメモの最後に足す（台帳・一覧でも見える）
   var info = v111Lock_(function () {
     var ss = SpreadsheetApp.openById(SHEET_ID);
     var sh = ensureSheet(ss, APO_SHEET, APO_BASE_HEADER);
@@ -14615,9 +14641,10 @@ function appoSave_(d) {
   var notYes = v118ChecksFor_(rec.project).filter(function (c) { return c.must && rec.checks[c.key] !== c.must; });   // v118: 外国人の採用の質問を出さない案件では数えない
   var x118 = {}; try { x118 = v118AfterAppo_(rec, info, d); } catch (e118) { x118 = { error: String(e118 && e118.message || e118).slice(0, 200) }; }   // v118
   if (notYes.length && !info.duplicate) { try { logAudit("アポ報告の確認項目", rec.reporter, rec.company, notYes.map(function (c) { return c.label + "＝" + (rec.checks[c.key] || "未回答"); }).join("／")); } catch (eA) {} }
+  if (rec.oa && rec.oa.addr !== "YES" && !info.duplicate) { try { logAudit("アポ報告の確認項目", rec.reporter, rec.company, "OA機器：訪問先住所の再確認＝" + (rec.oa.addr === "NO" ? "未確認" : "未回答")); } catch (eA5) {} }   // v125
   return { status: "ok", handled: true, type: "appointment", saved: true, apoId: rec.apoId, duplicate: !!info.duplicate, date: rec.date,
     ledger: led ? { ok: !!led.ok, off: !!led.off, held: !!led.held, busy: !!led.busy, action: led.action || "", message: led.message || "" } : null,
-    checks: rec.checks, notYes: notYes.map(function (c) { return c.key; }), gasVersion: GAS_VERSION, v118: x118 };
+    checks: rec.checks, notYes: notYes.map(function (c) { return c.key; }), gasVersion: GAS_VERSION, v118: x118, oa: rec.oa || null };
 }
 
 // ───────────────────────────────────────────────────────────────────────
@@ -16901,6 +16928,9 @@ function v112SetupCheck() {
   try { var c123 = arc123Cfg_(), st123 = arc123Stations_(); Logger.log("㉙ 録音のHDD保管：" + (c123.on ? "動かす" : "止める") + "・ドライブに残す " + c123.keepDays + "日（アポの録音 " + (c123.keepApoDays >= 36500 ? "消さない" : c123.keepApoDays + "日") + "）・保管用のパソコン " + st123.length + "台"); } catch (eA23) { Logger.log("㉙ 録音のHDD保管：" + eA23); }
   var t124 = v124SelfTest();
   Logger.log("㉚ v124 の自己点検（通話のAI分析）: " + (t124.pass === t124.total ? "すべて合格" : "不合格 " + t124.failed.join("・")));
+  try { var t125 = v125SelfTest(); Logger.log("㉝ v125 の自己点検（退職の手続き・OA機器の10項目・後処理の時間・記録からの振り返り）: " + (t125.pass === t125.total ? "すべて合格" : "不合格 " + t125.failed.join("・"))); } catch (eT125) { Logger.log("㉝ v125: " + eT125); }
+  try { var r125 = roster125Status_(); Logger.log("㉞ 退職の手続き：" + (r125.retired.length ? r125.retired.join("・") : "なし") + (r125.pending.length ? "（名簿シートは、まだ「稼働」：" + r125.pending.join("・") + " → 次の要求で「退職」に変えます）" : "") + "／OA機器の案件：" + (r125.oa.join("・") || "なし")); } catch (eR125) { Logger.log("㉞ v125: " + eR125); }
+  try { var c125 = ai124Cfg_(); Logger.log("㉜ v125：1人1日 " + c125.perDay + "件まで（" + (c125.perDay <= V124.STRICT_MAX ? "退勤のあとに、その日の長い通話から順に聞く" : "仕事のあいだにも、長めの通話を届いた順に聞いておく") + "）"); } catch (e125) { Logger.log("㉜ v125: " + e125); }
   try { var c124 = ai124Cfg_(); Logger.log("㉛ 通話のAI分析：" + (c124.on ? "動かす" : "止める") + "・API キー " + (ai124Key_() ? "あり" : "なし（管理者の画面の「🤖 通話のAI分析」で入れる）") + "・モデル " + c124.model + "・4つのステップ " + (typeof AI124_RUBRIC_SEED === "object" ? "ご依頼の文" : "一般の文（公開版）") + (ai124RubricNorm_(admGet_(V124.RUB_KEY, null)) ? "（管理者が書きかえた文を使用中）" : "")); } catch (e124s) { Logger.log("㉛ 通話のAI分析：" + e124s); }
 }
 
@@ -18976,7 +19006,8 @@ function proj118Row_(r) {
   var crm = /^(はい|yes|true|〇|○|1|対象)$/i.test(String(r[2] === null || r[2] === undefined ? "" : r[2]).trim());
   var fq = String(r[3] === null || r[3] === undefined ? "" : r[3]).trim();
   var foreign = !/^(出さない|なし|いいえ|no|false|0|×)$/i.test(fq);
-  return { name: name, aliases: al, crm: crm, foreign: foreign, hearingText: String(r[4] === null || r[4] === undefined ? "" : r[4]), hearing: proj118ParseHear_(r[4]), memo: v118S_(r[5], 300) };
+  var oa = oa125Word_(name) || al.some(oa125Word_) || oa125Word_(r[5]);   // v125: 案件名・別名・メモに「OA機器」「複合機」などの言葉があれば、OA機器の案件
+  return { name: name, aliases: al, crm: crm, foreign: oa ? false : foreign, oa: oa, hearingText: String(r[4] === null || r[4] === undefined ? "" : r[4]), hearing: proj118ParseHear_(r[4]), memo: v118S_(r[5], 300) };
 }
 function proj118Load_(fresh) {
   if (P118_MEMO_ && !fresh) return P118_MEMO_;
@@ -18989,6 +19020,7 @@ function proj118Load_(fresh) {
     V118.SEED_PROJ.forEach(function (r) { var p = proj118Row_(r); if (p) list.push(p); });
     seeded = true;
   }
+  try { oa125Builtin_(list); } catch (eOa) {}   // v125: OA機器の案件が無ければ、補う（シートには書かない）
   P118_MEMO_ = { list: list, seeded: seeded, exists: !!sh };
   return P118_MEMO_;
 }
@@ -19020,7 +19052,7 @@ function v118ChecksFor_(project) {
   return cs;
 }
 function proj118Client_(P) {
-  return (P || proj118Load_()).list.map(function (p) { return { name: p.name, aliases: p.aliases, crm: p.crm, foreign: p.foreign, hearing: p.hearing, hearingText: p.hearingText, memo: p.memo }; });
+  return (P || proj118Load_()).list.map(function (p) { return { name: p.name, aliases: p.aliases, crm: p.crm, foreign: p.foreign, oa: !!p.oa, hearing: p.hearing, hearingText: p.hearingText, memo: p.memo }; });
 }
 function proj118Save_(rows) {
   if (!rows || !rows.length) throw new Error("案件がありません");
@@ -19563,6 +19595,7 @@ function crm118ForPin_(pin, nowMs) {
 // アポ取得報告のあと（appoSave_ から）：ヒアリングの答え・成果報酬の案件・アポ報告メール（サーバーから）
 // ═══════════════════════════════════════════════════════════════════════
 function v118ApoMailText_(rec, d) {
+  try { if ((rec.oa || oa125Read_(d)) && oa125Is_(rec.project)) return oa125MailText_(rec, d); } catch (eOa) {}   // v125: OA機器の案件は、10項目の形で
   var cs = v118ChecksFor_(rec.project), L = [];
   L.push("アポイント報告（テレアポ業務管理アプリから自動送信）", "");
   L.push("案件名: " + rec.project, "商談日付: " + rec.meetingDate, "商談時間: " + rec.meetingTime, "法人名: " + rec.company, "電話番号: " + rec.phone,
@@ -22931,7 +22964,8 @@ REC121_FIX[V123.NOREC] = "本人のスマホで、アプリが見ているフォ
 //      （結果はシート「通話のAI分析」。根拠＝本人が実際に言った言葉と、次に言う一言を付ける）
 //   ⑵ 退勤のあと、その人の1日分をまとめて、本人あてにメールで送る（送り主は、この GAS の持ち主のアカウント）。
 //      同じ中身を、本人のアプリ（🪞 きょうの振り返り）と、管理者の画面（🤖 通話のAI分析）にも出す（シート「振り返りメール」）
-//   ⑶ 動かす人：本人のアプリ（録音を送ったあと・退勤のあとに ai_tick を呼ぶ）と、10分ごとのトリガー（アプリを閉じたあとの続き。予定があるあいだだけ置く）
+//   ⑶ 動かす人：本人のアプリ（録音を送ったあと・退勤のあとに ai_tick を呼ぶ）と、1分ごとのトリガー（アプリを閉じたあとの続き。予定があるあいだだけ置く）
+//      v125：1人1日の件数が 10件までのときは、退勤のあとにだけ聞く（その日の長い通話から順）。20件からは、仕事のあいだにも、長めの通話を届いた順に聞いておく
 //   ⑷ 安全のための決まり
 //     ・API キーは、スクリプト プロパティ（GEMINI_API_KEY）にだけ置く。画面へは返さない。シート・監査ログ・URL にも書かない
 //     ・管理者が「動かす」にして、キーが入っているときだけ動く（はじめは止まっている）
@@ -22952,6 +22986,8 @@ var V124 = {
   KEY_PROP: "GEMINI_API_KEY",
   CRON_FN: "ai124Cron",
   API: "https://generativelanguage.googleapis.com",
+  API_REV: "2026-05-20",                 // v125: Interactions API の版。Google の説明の例は、どれもヘッダー Api-Revision を付けている
+  M4A_ALT: ["audio/m4a", "audio/mp4", "audio/aac"],   // v125: m4a の録音の種類の呼び名（受け付けないときに、順に試す）
   MODELS: ["gemini-3.8-flash", "gemini-flash-latest", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-4-hydrogen"],   // 設定のモデルが使えないとき（名前が変わった・終了した）に、順に試す
   ST_OK: "済み", ST_NOTALK: "会話なし", ST_FAIL: "失敗",
   REP_SENT: "送信済み", REP_SHOWN: "アプリに表示", REP_NONE: "送らない", REP_FAIL: "送信失敗",
@@ -22961,9 +22997,10 @@ var V124 = {
   INLINE_MAX: 13 * 1024 * 1024,          // これより大きい録音は、いったん Gemini に預けてから聞かせる（Files API）
   PER_DAY: [10, 20, 30, 40, 60, 80], SHORT_MAX: [0, 4, 8, 12, 20], MIN_KB: [150, 300, 500, 800], WAIT_MIN: [10, 20, 30, 45, 60],
   MAX_TRY: 3,
+  STRICT_MAX: 10,                        // v125: 1人1日の件数がこの数までのときは、退勤のあとに、その日の長い順に聞く（仕事のあいだは聞かない）
   KEEP_ROWS: 12000, KEEP_REPS: 3000
 };
-var V124_CFG_DEFAULT = { on: false, model: "gemini-3.8-flash", perDay: 30, shortMax: 8, minKB: 300, bigKB: 1500, maxMB: 40,
+var V124_CFG_DEFAULT = { on: false, model: "gemini-3.8-flash", perDay: 10, shortMax: 8, minKB: 300, bigKB: 1500, maxMB: 40,
   mail: true, ccAdmin: false, waitMin: 20, settleMin: 3, keepText: false, cronCapMin: 30, dayCap: 800, think: "low" };
 
 // 非公開：公開している gas-code.txt では文字列のまま。Apps Script のエディタでは、v124 のご依頼の「4つのステップ」の中身（配列）
@@ -23090,7 +23127,7 @@ function ai124TriggerOn_() { try { return ScriptApp.getProjectTriggers().some(fu
 function ai124EnsureTrigger_(on) {
   var had = false;
   ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === V124.CRON_FN) { if (had || !on) ScriptApp.deleteTrigger(t); else had = true; } });
-  if (on && !had) { ScriptApp.newTrigger(V124.CRON_FN).timeBased().everyMinutes(10).create(); return "作りました"; }
+  if (on && !had) { ScriptApp.newTrigger(V124.CRON_FN).timeBased().everyMinutes(1).create(); return "作りました"; }      // v125: 1分ごと（前は 10分ごと）
   return on ? "あります" : "ありません";
 }
 // 予定が無い・止めている → トリガーを消す。予定がある → 置く（予定の読み書きと同じ鍵の中で行う）
@@ -23159,6 +23196,7 @@ function ai124Classify_(r, key) {
   if (r.code === 0) { o.later = true; o.kind = "つながらない・時間切れ"; return o; }
   if (/api key not valid|api_key_invalid|api key expired|invalid api key/.test(low) || r.code === 401) { o.fatal = true; o.kind = "キーが正しくない"; return o; }
   if (r.code === 403) { o.fatal = true; o.kind = "このキーでは使えない（権限・請求の設定）"; return o; }
+  if (r.code === 402) { o.fatal = true; o.kind = "前払いの残高がない（Google AI Studio の Billing で、クレジットを足してください）"; return o; }      // v125
   if (r.code === 429 || st === "RESOURCE_EXHAUSTED") { o.later = true; o.kind = "上限に達した（しばらく待つ）"; return o; }
   if (r.code >= 500) { o.later = true; o.kind = "Gemini 側の混雑・不調"; return o; }
   if (r.code === 404) { if (/model|models\//.test(low)) { o.noModel = true; o.kind = "モデルが見つからない"; } else { o.noApi = true; o.kind = "入口が見つからない"; } return o; }
@@ -23177,7 +23215,8 @@ function ai124JsonIn_(text) {
 }
 // 新しい入口（Interactions API）。頼み方を少しずつ軽くして試す：①形の指定＋考える深さ ②形の指定だけ ③考える深さだけ ④指定なし（文で頼む）
 function ai124CallInteractions_(o, model, startV) {
-  var vars = [{ fmt: true, gen: true }, { fmt: true, gen: false }, { fmt: false, gen: true }, { fmt: false, gen: false }], last = null;
+  // v125: 5つ目は、Api-Revision を付けない頼み方（この版の名前を受け付けなくなったときの予備）
+  var vars = [{ fmt: true, gen: true }, { fmt: true, gen: false }, { fmt: false, gen: true }, { fmt: false, gen: false }, { fmt: false, gen: false, norev: true }], last = null;
   for (var vi = Math.min(Math.max(0, Number(startV) || 0), vars.length - 1); vi < vars.length; vi++) {
     var v = vars[vi], parts = [{ type: "text", text: o.text }];
     if (o.audio) { var ap = { type: "audio", mime_type: o.audio.mime }; if (o.audio.uri) ap.uri = o.audio.uri; else ap.data = o.audio.b64; parts.push(ap); }
@@ -23185,7 +23224,9 @@ function ai124CallInteractions_(o, model, startV) {
     if (o.system) body.system_instruction = o.system;
     if (v.fmt && o.schema) body.response_format = { type: "text", mime_type: "application/json", schema: o.schema };
     if (v.gen) body.generation_config = { thinking_level: o.think || "low", max_output_tokens: o.maxOut || 4096 };
-    var r = ai124Fetch_(V124.API + "/v1beta/interactions", { headers: { "x-goog-api-key": o.key }, contentType: "application/json", payload: JSON.stringify(body) }, o.key);
+    var hd = { "x-goog-api-key": o.key };
+    if (!v.norev) hd["Api-Revision"] = V124.API_REV;
+    var r = ai124Fetch_(V124.API + "/v1beta/interactions", { headers: hd, contentType: "application/json", payload: JSON.stringify(body) }, o.key);
     if (r.code === 200 && r.json) {
       var j = r.json, text = "", st = String(j.status || "completed");
       (j.steps || []).forEach(function (s) { if (s && s.type === "model_output") (s.content || []).forEach(function (c) { if (c && c.type === "text" && c.text) text += String(c.text); }); });
@@ -23233,7 +23274,22 @@ function ai124CallGenerate_(o, model, startV) {
 }
 // 1回の問い合わせ。つながった入口・モデル・頼み方を覚えて、次からはそこから始める
 //   o = { key, model, system, text, audio: {b64|uri, mime} | null, schema, maxOut, think }
+// v125: 録音の種類（m4a）を受け付けないとき（「MIME」「unsupported」と返ってきたとき）は、別の呼び名で、もう一度。うまくいった呼び名は覚えておく
 function ai124Generate_(o) {
+  var r = ai124GenerateOnce_(o);
+  if (r.ok || !r.bad || !o.audio || V124.M4A_ALT.indexOf(o.audio.mime) < 0 || !/mime|unsupported|audio format|file format|media type/i.test(String(r.error || ""))) return r;
+  for (var i = 0; i < V124.M4A_ALT.length; i++) {
+    var alt = V124.M4A_ALT[i], o2 = {}, k;
+    if (alt === o.audio.mime) continue;
+    for (k in o) o2[k] = o[k];
+    o2.audio = { mime: alt, b64: o.audio.b64, uri: o.audio.uri };
+    var r2 = ai124GenerateOnce_(o2);
+    if (r2.ok) { try { var p = ai124Profile_(); p.m4a = alt; ai124ProfilePut_(p); } catch (e) {} r2.mime = alt; return r2; }
+    if (!r2.bad) return r2;             // キー・上限・混雑 など（種類のせいではない）
+  }
+  return r;
+}
+function ai124GenerateOnce_(o) {
   var prof = ai124Profile_(), models = [o.model], last = null, firstErr = null;
   V124.MODELS.forEach(function (m) { if (models.indexOf(m) < 0) models.push(m); });
   if (prof.model && prof.forCfg === o.model && models.indexOf(prof.model) > 0) { models.splice(models.indexOf(prof.model), 1); models.unshift(prof.model); }
@@ -23283,7 +23339,8 @@ function ai124Alert_(why) {
     notifyDispatch_("通話のAI分析", [DAILY_REPORT_TO], "【通話のAI分析】AI を呼べません（キーの確認が必要です）",
       "通話の録音の AI 分析が、止まっています。\n\n理由：" + v124S_(why, 300) + "\n\n■ 確かめること\n" +
       "① 管理者の画面 →「🤖 通話のAI分析・きょうの振り返り」→「▶ 接続テスト」\n" +
-      "②「キーが正しくない」「このキーでは使えない」と出るとき：Google AI Studio で、キーと、お支払いの設定（Paid になっているか）を確かめて、キーを入れ直す\n\n" +
+      "②「キーが正しくない」「このキーでは使えない」と出るとき：Google AI Studio で、キーと、お支払いの設定（Paid になっているか）を確かめて、キーを入れ直す\n" +
+      "③「前払いの残高がない」と出るとき：Google AI Studio の Billing で、クレジット（前払い）を足す。足したあとは、何もしなくても、10分ほどで続きを聞きます\n\n" +
       "直るまでのあいだ、きょうの振り返りは、分析できた分だけで作ります（1件も分析できなかった人には、メールを送りません）。\n\n川嶋メソッド テレアポ業務管理システム",
       "通話のAI分析", "AI124-ERR-" + jstKey_(v124Now_()));
   } catch (e) {}
@@ -23425,11 +23482,14 @@ function ai124Eff_(x) {
   if (x.fix) { try { var f = JSON.parse(x.fix); V124.KEYS.forEach(function (k, i) { if (f && f[k] && V124.R[f[k]]) { rs[i] = f[k]; fixed = true; } }); note = String((f && f.note) || ""); } catch (e) {} }
   return { rs: rs, pt: ai124Points_(rs), fixed: fixed, note: note };
 }
-function ai124Claim_(id) {
+function ai124Claim_(id, ttl) {
   var got = false;
-  try { admLock_(function () { var c = CacheService.getScriptCache(), k = "ai124c:" + id; if (!c.get(k)) { c.put(k, "1", 300); got = true; } }); } catch (e) { got = true; }
+  try { admLock_(function () { var c = CacheService.getScriptCache(), k = "ai124c:" + id; if (!c.get(k)) { c.put(k, "1", ttl || 300); got = true; } }); } catch (e) { got = true; }
   return got;
 }
+// v125: 本人のアプリが、退勤のあとの分析を進めている印（90秒）。この印があるあいだ、トリガーは その人に手を出さない（トリガーの時間を使わない）
+function ai124AppMark_(pin) { try { CacheService.getScriptCache().put("ai124t:" + pin, "1", 90); } catch (e) {} }
+function ai124AppOn_(pin) { try { return !!CacheService.getScriptCache().get("ai124t:" + pin); } catch (e) { return false; } }
 function ai124Unclaim_(id) { try { CacheService.getScriptCache().remove("ai124c:" + id); } catch (e) {} }
 
 // ───────── その日の録音・どれを分析するか ─────────
@@ -23456,8 +23516,10 @@ function ai124DayFiles_(pin, dayKey) {
   return out;
 }
 // どれを分析するか（1人の1日に perDay 件まで）。
-//   ・長い通話（bigKB 以上）：届いた順に、すぐ分析する。退勤のあと（final）は、残りを長い順に
-//   ・短い通話（minKB 以上・bigKB 未満）：退勤のあとに、残りの枠で、時間帯がかたよらないように選ぶ（shortMax 件まで）
+//   ■ v125：perDay が 10件までのとき … 仕事のあいだは聞かない。退勤のあと（final）に、その日の録音（minKB 以上）を、長い順（大きい順）に perDay 件
+//   ■ 20件から（退勤のあとにまとめて聞くと時間がかかるので、先に進めておく）
+//     ・長い通話（bigKB 以上）：届いた順に、すぐ分析する。退勤のあと（final）は、残りを長い順に
+//     ・短い通話（minKB 以上・bigKB 未満）：退勤のあとに、残りの枠で、時間帯がかたよらないように選ぶ（shortMax 件まで）
 function ai124Plan_(pin, dayKey, cfg, final) {
   var files = ai124DayFiles_(pin, dayKey), by = {}, done = 0, doneShort = 0, failed = 0, big = [], small = [], minB = cfg.minKB * 1024, bigB = Math.max(cfg.bigKB, cfg.minKB) * 1024, maxB = cfg.maxMB * 1048576;
   ai124Rows_().forEach(function (x) {
@@ -23473,8 +23535,9 @@ function ai124Plan_(pin, dayKey, cfg, final) {
     f.retry = x ? { row: x.row, tries: x.tries } : null;
     if (f.size >= bigB) big.push(f); else small.push(f);
   });
-  var slots = Math.max(0, cfg.perDay - done), todo;
-  if (!final) todo = big.slice(0, slots);
+  var slots = Math.max(0, cfg.perDay - done), todo, strict = cfg.perDay <= V124.STRICT_MAX;
+  if (strict) todo = final ? big.concat(small).sort(function (a, b) { return b.size - a.size || a.atMs - b.atMs || (a.id < b.id ? -1 : 1); }).slice(0, slots) : [];
+  else if (!final) todo = big.slice(0, slots);
   else {
     todo = big.slice().sort(function (a, b) { return b.size - a.size; }).slice(0, slots);
     var room = Math.min(Math.max(0, cfg.shortMax - doneShort), Math.max(0, slots - todo.length));
@@ -23483,7 +23546,7 @@ function ai124Plan_(pin, dayKey, cfg, final) {
       else for (var i = 0; i < room; i++) todo.push(small[Math.floor((i + 0.5) * small.length / room)]);
     }
   }
-  return { files: files.length, done: done, failed: failed, todo: todo, eligible: big.length + small.length };
+  return { files: files.length, done: done, failed: failed, todo: todo, eligible: big.length + small.length, strict: strict };
 }
 
 // ───────── 録音1件を分析する ─────────
@@ -23491,11 +23554,12 @@ function ai124AnalyzeFile_(pin, dayKey, f, cfg, rubric, key, dry) {
   var t0 = new Date().getTime(), me = ai124Me_(pin), bytes = null, up = null, res = null;
   try { bytes = DriveApp.getFileById(f.id).getBlob().getBytes(); } catch (e) { res = { ok: false, error: "録音を読めませんでした（ドライブから消えている・移されている）" }; }
   if (bytes) {
-    var audio = null;
+    var audio = null, mime = f.mime;
+    if (mime === "audio/m4a") { try { var pm = ai124Profile_().m4a; if (pm && V124.M4A_ALT.indexOf(pm) >= 0) mime = pm; } catch (eM) {} }      // v125: 前に うまくいった呼び名を使う
     if (bytes.length > V124.INLINE_MAX) {
-      up = ai124Upload_(key, bytes, f.mime);
-      if (up.ok) audio = { uri: up.uri, mime: f.mime }; else res = up;
-    } else audio = { b64: Utilities.base64Encode(bytes), mime: f.mime };
+      up = ai124Upload_(key, bytes, mime);
+      if (up.ok) audio = { uri: up.uri, mime: mime }; else res = up;
+    } else audio = { b64: Utilities.base64Encode(bytes), mime: mime };
     bytes = null;
     if (audio) res = ai124Generate_({ key: key, model: cfg.model, system: ai124System_(rubric, me, cfg.keepText), text: ai124UserText_(cfg.keepText), audio: audio,
       schema: ai124Schema_(cfg.keepText), maxOut: cfg.keepText ? 16384 : 8192, think: cfg.think });
@@ -23548,24 +23612,36 @@ function ai124WriteRow_(pin, dayKey, f, norm, res, sec, rver) {
     if (!hit) AI124_ROWS_.push(obj);
   }
 }
-// 決めた時間・件数のあいだ、分析を進める
+// 決めた時間・件数のあいだ、分析を進める。v125：同じ人の分は、1つの実行だけが進める（別の人の分は、別の実行が同時に進められる）
 function ai124Work_(pin, dayKey, budgetMs, maxFiles, final) {
   var cfg = ai124Cfg_(), key = ai124Key_(), t0 = new Date().getTime(), n = 0, skip = {}, out = { ok: true, did: 0, stop: "" };
   if (!cfg.on || !key) { out.off = true; return out; }
   var pz = ai124Paused_();
   if (pz) { out.paused = pz.why; return out; }
-  var rubric = ai124Rubric_();
-  while (n < maxFiles && new Date().getTime() - t0 < budgetMs) {
-    if (ai124Stat_().calls >= cfg.dayCap) { out.stop = "きょうの AI への問い合わせが、上限（" + cfg.dayCap + "回）に達しました"; out.capped = true; break; }
-    var plan = ai124Plan_(pin, dayKey, cfg, final), f = null;
-    for (var i = 0; i < plan.todo.length; i++) if (!skip[plan.todo[i].id]) { f = plan.todo[i]; break; }
-    if (!f) break;
-    skip[f.id] = true;
-    if (!ai124Claim_(f.id)) continue;       // ほかの実行（アプリ・トリガー）が、いま分析している
-    var r = ai124AnalyzeFile_(pin, dayKey, f, cfg, rubric, key, false);
-    n++; out.did++;
-    if (r.stop) { out.stop = r.kind || r.error; break; }
+  // v125: 10件までのとき（その日の長い順に選ぶ）は、録音がそろってから選ぶ（アプリが「送り終わった」と知らせるか、退勤から settleMin 分たつまで待つ）
+  if (final && cfg.perDay <= V124.STRICT_MAX) {
+    var du = ai124Due_()[pin];
+    if (du && du.day === dayKey && !du.synced && v124Now_() - (Number(du.at) || 0) < cfg.settleMin * 60000) { out.settle = true; return out; }
   }
+  if (!ai124Plan_(pin, dayKey, cfg, final).todo.length) return out;      // することが無い（印も付けない）
+  // v125: この人の分は、1つの実行だけが進める（アプリ・トリガー・保管用のパソコンが重なっても、件数の上限を超えない・同じ録音を2回 聞かない）
+  var wk = "work-" + pin + "-" + dayKey;
+  if (!ai124Claim_(wk, 360)) { out.busy = true; return out; }
+  try {
+    var rubric = ai124Rubric_();
+    AI124_ROWS_ = null;                     // ほかの実行が書いた行を、読み直す
+    while (n < maxFiles && new Date().getTime() - t0 < budgetMs) {
+      if (ai124Stat_().calls >= cfg.dayCap) { out.stop = "きょうの AI への問い合わせが、上限（" + cfg.dayCap + "回）に達しました"; out.capped = true; break; }
+      var plan = ai124Plan_(pin, dayKey, cfg, final), f = null;
+      for (var i = 0; i < plan.todo.length; i++) if (!skip[plan.todo[i].id]) { f = plan.todo[i]; break; }
+      if (!f) break;
+      skip[f.id] = true;
+      if (!ai124Claim_(f.id)) continue;       // ほかの実行（管理者の「試しに1件」など）が、いま分析している
+      var r = ai124AnalyzeFile_(pin, dayKey, f, cfg, rubric, key, false);
+      n++; out.did++;
+      if (r.stop) { out.stop = r.kind || r.error; break; }
+    }
+  } finally { ai124Unclaim_(wk); }
   return out;
 }
 
@@ -23700,6 +23776,7 @@ function ai124MailText_(pin, rep) {
   L.push("■ きょうの数字");
   L.push((N.calls !== undefined ? "架電 " + N.calls + "件 ／ " : "") + "録音 " + N.rec + "件 ／ AI が聞いた通話 " + N.analyzed + "件 ／ 会話になった通話 " + N.talk + "件" + (N.apos !== undefined ? " ／ アポ " + N.apos + "件" : ""));
   if (rep.left) L.push("（まだ AI が聞けていない通話が " + rep.left + "件あります）");
+  if (rep.pick) L.push("（AI が聞くのは、1日 " + rep.pick.cap + "件までです。きょうは、長い通話から順に聞きました）");      // v125
   L.push("");
   L.push("■ 4つのステップ（会話になった " + N.talk + "件のうち）");
   rep.steps.forEach(function (s, i) {
@@ -23800,10 +23877,11 @@ function ai124FinalizeInner_(pin, opt, cfg, key, now, due, day, plan) {
   if (src.apos !== undefined) numbers.apos = src.apos;
   var rep = { v: 124, day: day, name: FULL_NAME_MAP[pin] || "", me: me, seq: seq, at: now, numbers: numbers, avg: agg.avg, left: plan.todo.length, failed: plan.failed, trend: ai124Trend_(pin, day),
     rubric: rubric.map(function (s) { return { k: s.k, title: s.title, model: ai124Fill_(s.model, me) }; }), steps: [], praise: [], focus: "", focusWhy: "", tomorrow: "", calls: [], none: "" };
+  if (plan.strict && agg.analyzed >= cfg.perDay && plan.eligible > 0) rep.pick = { cap: cfg.perDay, more: plan.eligible };      // v125: 長い通話から順に、上限まで聞いた
   var to = personalEmailFor(pin), state, memo = "", subject = "", body = "";
   if (!agg.talk) {
     rep.none = !plan.files ? "きょうの通話の録音が、ドライブにありませんでした。" :
-      (plan.todo.length && !agg.analyzed ? "AI の分析が、まだできていません（AI につながらない・上限に達した など）。管理者が確かめます。" :
+      (plan.todo.length && !agg.analyzed ? ((opt.preview && plan.strict && !due) ? "まだ聞いていません。いまの設定（1人1日 " + cfg.perDay + "件まで）では、退勤のあとに、その日の長い通話から順に聞きます。" : "AI の分析が、まだできていません（AI につながらない・上限に達した など）。管理者が確かめます。") :
         (!agg.analyzed ? "きょうは、AI が聞ける長さの通話の録音がありませんでした。" : "きょうは、会話になった通話がありませんでした（AI が聞いた通話 " + agg.analyzed + "件）。"));
     rep.steps = rubric.map(function (s) { return { k: s.k, title: s.title, ok: 0, part: 0, ng: 0, na: 0, comment: "" }; });
     state = V124.REP_NONE; memo = rep.none;
@@ -23857,10 +23935,13 @@ function ai124Tick_(d) {
   if (!ai124Live_(cfg)) return { ok: true, on: false };
   if (d.closing) { try { ai124OnClockOut_({ pin: pin, dateKey: d.dateKey, totalCalls: d.calls, totalApos: d.apos, clockOut: d.clockOut, synced: !!d.synced }); } catch (e) {} }
   var due = ai124Due_()[pin] || null, day = due ? due.day : jstKey_(v124Now_());
+  // v125: 10件までのときは、仕事のあいだは聞かない（退勤のあとに、その日の長い順に聞く）。ドライブも シートも見ないで、すぐ返す
+  if (!due && cfg.perDay <= V124.STRICT_MAX) return { ok: true, on: true, after: true, day: day, did: 0, busy: false, settle: false, done: 0, left: 0, due: false, paused: "", report: null, state: "", waitMin: cfg.waitMin, dueAt: 0, now: v124Now_() };
+  if (due) ai124AppMark_(pin);          // v125: 本人のアプリが進めている（トリガーは、この人に手を出さない）
   var w = ai124Work_(pin, day, 40000, due ? 3 : 1, !!due), fin = null;
-  if (due) fin = ai124Finalize_(pin, {});
+  if (due) { fin = ai124Finalize_(pin, {}); ai124AppMark_(pin); }
   var plan = ai124Plan_(pin, day, cfg, !!due), pz = ai124Paused_();
-  return { ok: true, on: true, day: day, did: w.did, done: plan.done, left: plan.todo.length, due: !!(fin ? fin.due : due), paused: pz ? pz.why : (w.stop || ""), report: fin && fin.report ? fin.report : null,
+  return { ok: true, on: true, after: cfg.perDay <= V124.STRICT_MAX, day: day, did: w.did, busy: !!w.busy, settle: !!w.settle, done: plan.done, left: plan.todo.length, due: !!(fin ? fin.due : due), paused: pz ? pz.why : (w.stop || ""), report: fin && fin.report ? fin.report : null,
     state: fin && fin.state ? fin.state : "", waitMin: cfg.waitMin, dueAt: due ? due.at : 0, now: v124Now_() };
 }
 // 本人のアプリ：いちばん新しい「振り返り」（7日以内）
@@ -23889,6 +23970,8 @@ function ai124RunDue_(budgetMs, force) {
   for (var i = 0; i < pins.length; i++) {
     var left = budgetMs - (new Date().getTime() - t0), pin = pins[i];
     if (!FULL_NAME_MAP[pin]) { ai124DueClear_(pin); continue; }
+    // v125: 本人のアプリが進めているあいだは、手を出さない（トリガーの時間を使わない）。夜の処理（force が "night"）のときは、待たない
+    if (force !== "night" && ai124AppOn_(pin)) { out.wait++; out.app = (out.app || 0) + 1; continue; }
     if (left < 15000 && !force) { out.wait += pins.length - i; break; }
     try {
       if (left >= 15000 && !out.stop) { var w = ai124Work_(pin, due[pin].day, Math.max(10000, left - 12000), 60, true); out.did += w.did; if (w.stop) out.stop = w.stop; }
@@ -23907,10 +23990,11 @@ function ai124Pump_(budgetMs) {
   var cfg = ai124Cfg_();
   if (!ai124Live_(cfg)) return { ok: true, on: false };
   var now = v124Now_(), day = jstKey_(now), t0 = new Date().getTime(), due = ai124Due_(), out = { ok: true, on: true, did: 0, left: 0, sent: 0, stop: "" };
-  var pins = Object.keys(FULL_NAME_MAP).sort(), start = Math.floor(now / 600000) % Math.max(1, pins.length);
+  var pins = Object.keys(FULL_NAME_MAP).sort(), start = Math.floor(now / 600000) % Math.max(1, pins.length), strict = cfg.perDay <= V124.STRICT_MAX;
   pins = pins.slice(start).concat(pins.slice(0, start));          // 毎回、はじめの人を変える（同じ人ばかり先にしない）
   for (var i = 0; i < pins.length; i++) {
     var pin = pins[i], d = due[pin], dday = d ? d.day : day, fin = !!d, rest = budgetMs - (new Date().getTime() - t0);
+    if (strict && !fin) continue;        // v125: 10件までのときは、退勤した人の分だけを進める
     try {
       if (rest > 5000 && !out.stop) { var w = ai124Work_(pin, dday, rest, 2, fin); out.did += w.did; if (w.stop || w.paused) out.stop = w.stop || w.paused; }
       if (fin && rest > 5000) { var f = ai124Finalize_(pin, {}); if (f.sent) out.sent++; if (!f.wait) continue; }
@@ -23920,7 +24004,8 @@ function ai124Pump_(budgetMs) {
   try { ai124TriggerSync_(); } catch (e2) {}
   return out;
 }
-// 10分ごとのトリガー。予定が無いとき・止めているときは、自分を消して終わる。1日に使う時間に上限を付ける
+// 1分ごとのトリガー（v125。前は 10分ごと）。予定が無いとき・止めているときは、自分を消して終わる。1日に使う時間（重なった回の合計）に上限を付ける。
+//   前の回が終わる前に、次の回が始まることがある → 人ごとの印（ai124Work_）で、別々の人を同時に進める
 function ai124Cron() {
   var t0 = new Date().getTime();
   ai124Reset_();
@@ -23940,7 +24025,7 @@ function ai124Nightly_() {
   var cfg = ai124Cfg_(), notes = [];
   if (!cfg.on) return "";
   if (!ai124Key_()) return "⚠ 通話のAI分析：「動かす」になっていますが、API キーが入っていません（管理者の画面の「🤖 通話のAI分析」）";
-  var r = ai124RunDue_(30000, true), st = ai124Stat_(), today = jstKey_(v124Now_()), reps = ai124RepRows_("", today, true).filter(function (x) { return x.day === today; }), latest = {};
+  var r = ai124RunDue_(30000, "night"), st = ai124Stat_(), today = jstKey_(v124Now_()), reps = ai124RepRows_("", today, true).filter(function (x) { return x.day === today; }), latest = {};
   try { ai124TriggerSync_(); } catch (eT) {}
   reps.forEach(function (x) { latest[x.pin] = x; });
   var L = Object.keys(latest).map(function (p) { return latest[p]; });
@@ -23975,7 +24060,7 @@ function ai124SweepHold_(catRow, ageSaved) {
 // ───────── 管理者：状況・設定・テスト・見直し ─────────
 function ai124AdminStatus_(d) {
   var cfg = ai124Cfg_(), key = ai124Key_(), now = v124Now_(), day = /^\d{4}-\d{2}-\d{2}$/.test(String((d && d.day) || "")) ? String(d.day) : jstKey_(now), st = ai124Stat_(), p = ai124Profile_(), due = ai124Due_(), pz = ai124Paused_();
-  var out = { ok: true, now: now, day: day, today: jstKey_(now), cfg: ai124CfgPub_(cfg), keySet: !!key, keyTail: key ? key.slice(-4) : "", trigger: ai124TriggerOn_(), rubric: ai124Rubric_(), rubricCustom: !!ai124RubricNorm_(admGet_(V124.RUB_KEY, null)),
+  var out = { ok: true, now: now, day: day, today: jstKey_(now), cfg: ai124CfgPub_(cfg), strict: cfg.perDay <= V124.STRICT_MAX, strictMax: V124.STRICT_MAX, keySet: !!key, keyTail: key ? key.slice(-4) : "", trigger: ai124TriggerOn_(), rubric: ai124Rubric_(), rubricCustom: !!ai124RubricNorm_(admGet_(V124.RUB_KEY, null)),
     rubricSeed: !!(AI124_RUBRIC_SEED && typeof AI124_RUBRIC_SEED === "object"), models: V124.MODELS.slice(), choices: { perDay: V124.PER_DAY, shortMax: V124.SHORT_MAX, minKB: V124.MIN_KB, waitMin: V124.WAIT_MIN },
     health: { api: p.api || "", model: p.model || "", okAt: p.okAt || 0, lastErr: (p.lastErrAt && (!p.okAt || p.okAt < p.lastErrAt)) ? (p.lastErr || "") : "", lastErrAt: p.lastErrAt || 0, paused: pz ? pz.why : "" },
     usage: { calls: st.calls, tin: st.tin, tout: st.tout, err: st.err, cronMin: Math.round(st.cronSec / 6) / 10, mails: st.mails, mCalls: st.mCalls, mTin: st.mTin, mTout: st.mTout, mMails: st.mMails, mon: st.mon, dayCap: cfg.dayCap }, board: [], review: { calls: 0, marks: 0 } };
@@ -24064,14 +24149,18 @@ function ai124Run_(d) {
   if (!FULL_NAME_MAP[pin]) return { ok: false, message: "名簿にない PIN です" };
   if (!ai124Key_()) return { ok: false, code: "nokey", message: "API キーが入っていません" };
   if (!cfg.on) return { ok: false, message: "「動かす」になっていません" };
-  var w = ai124Work_(pin, day, 200000, 80, true), plan = ai124Plan_(pin, day, cfg, true), stop = w.stop || w.paused || "";
+  // v125: 10件までのとき、「文を見る」では新しく聞かない（きょうの枠を、先に使わないように）。いまある分で、文を作って見せる
+  var w = (d.preview && cfg.perDay <= V124.STRICT_MAX) ? { did: 0, stop: "" } : ai124Work_(pin, day, 200000, 80, true), plan = ai124Plan_(pin, day, cfg, true), stop = w.stop || w.paused || "";
+  if (w.busy) stop = "ほかの実行（本人のアプリ・サーバー）が、いま この人の分を進めています。1分ほど待って、もう一度押してください";
+  if (w.settle) stop = "退勤したばかりです。録音がそろうのを待っています（" + cfg.settleMin + "分ほど）。少し待って、もう一度押してください";
+  if (d.send && (w.busy || w.settle)) return { ok: false, message: stop };       // 進めている途中では、送らない
   if (d.preview) { var pv = ai124Finalize_(pin, { day: day, preview: true }); pv.did = w.did; pv.left = plan.todo.length; pv.stop = stop; return pv; }
   if (d.send) { var fin = ai124Finalize_(pin, { day: day, force: true, resend: !!d.resend }); fin.did = w.did; fin.left = plan.todo.length; fin.stop = stop; return fin; }
   return { ok: true, did: w.did, done: plan.done, left: plan.todo.length, stop: stop };
 }
 
 // ───────── 同期に載せる知らせ・要求の入口・自己点検 ─────────
-function v124FetchExtras_(pin) { return { v: 124, ai: { on: ai124Live_() } }; }
+function v124FetchExtras_(pin) { var c = ai124Cfg_(); return { v: 124, ai: { on: ai124Live_(c), after: c.perDay <= V124.STRICT_MAX } }; }
 function v124Handle_(d) {
   var t = String((d && d.type) || "");
   if (t.indexOf("ai_") !== 0) return null;
@@ -24114,6 +24203,7 @@ function v124SelfTest() {
   ok("版が v124 以上", Number(String(GAS_VERSION).replace(/\D/g, "")) >= 124);
   ok("管理者だけの要求（設定・キー・テスト・見直し）", !!ADMIN_ONLY_TYPES["ai_admin"] && !ADMIN_ONLY_TYPES["ai_tick"] && !ADMIN_ONLY_TYPES["ai_my"] && !ADMIN_ONLY_TYPES["ai_ack"]);
   ok("はじめは止まっている・保存しないで頼む", V124_CFG_DEFAULT.on === false && /store: false/.test(String(ai124CallInteractions_)));
+  ok("v125：Interactions API には、版（Api-Revision）を付けて頼む・付けない予備もある", /"Api-Revision"\] = V124\.API_REV/.test(String(ai124CallInteractions_)) && /norev: true/.test(String(ai124CallInteractions_)) && /^\d{4}-\d{2}-\d{2}$/.test(V124.API_REV));
   ok("キーは URL に入れない（ヘッダーで送る）", !/[?&]key=/.test(String(ai124CallInteractions_) + String(ai124CallGenerate_) + String(ai124Upload_) + String(ai124Test_) + String(ai124FileDelete_)));
   ok("ステップは4つ（名前・見分け方がある）", (function () { var r = ai124Rubric_(); return r.length === 4 && r.every(function (s, i) { return s.k === V124.KEYS[i] && s.title && s.check; }); })());
   ok("録音の種類（m4a）", ai124Mime_("a.m4a") === "audio/m4a" && ai124Mime_("a.MP3") === "audio/mp3" && ai124Mime_("a.amr") === "");
@@ -24121,7 +24211,231 @@ function v124SelfTest() {
   ok("返事の形をそろえる（会話なしは、4つとも「場面なし」）", (function () { var n = ai124Norm_({ talk: false, kind: "talk", steps: [{ k: "s1", r: "ok", evidence: "x", advice: "y" }] }, false); return n && n.talk === false && n.kind === "other" && n.pt === 0 && n.steps.length === 4 && n.steps[0].r === "na" && n.steps[0].evidence === ""; })());
   ok("点（できた 2・もう一歩 1）", ai124Points_(["ok", "part", "ng", "na"]) === 3);
   ok("返事の読み取り（前後に文字があっても）", (function () { var j = ai124JsonIn_("```json\n{\"a\":1}\n```"), k = ai124JsonIn_("はい。{\"b\":2} です"); return j && j.a === 1 && k && k.b === 2 && ai124JsonIn_("x") === null; })());
+  ok("v125：はじめは 1人1日 10件まで（10件までのときは、退勤のあとに、その日の長い順）", V124_CFG_DEFAULT.perDay === 10 && V124.STRICT_MAX === 10 && V124.PER_DAY.indexOf(10) >= 0 && /everyMinutes\(1\)/.test(String(ai124EnsureTrigger_)));
   ok("シートの列（軽い列は 18）", V124.AI_HEADER.length === 25 && V124.AI_HEADER[V124.LIGHT - 1] === "管理者の修正" && V124.REP_HEADER.length === 17);
+  var failed = res.filter(function (r) { return !r.ok; }).map(function (r) { return r.name; });
+  return { total: res.length, pass: res.length - failed.length, failed: failed, results: res };
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// v125（2026-12-15 追加）
+//   ⑴ 退職の手続き：CONFIG.ROSTER で status が「退職」の方を、名簿シートでも「退職」にする（PIN と氏名の両方が一致する行。1回だけ）。
+//      ログインできなくなる。名簿の行・架電結果・勤怠・アポイント・報酬の計算に使う記録は消さない（だれの記録かは、名前で分かる）。
+//      退職した方の PIN からの「ログイン・同期・現況の知らせ」は断る（その端末はログアウトする）。送信待ちだった架電結果・勤怠・アポの報告は、受け取って記録する
+//   ⑶ OA機器（複合機）の案件：アポの報告は10項目
+//        会社名／担当者名・性別／電話番号／役職／訪問先住所／訪問日時／メールアドレス／担当者の人柄／複合機のリース利用有無／契約する場合、最終的に誰が決裁するのか
+//      訪問先住所は、先方へ改めて確認する（アプリが「確認した／まだ」を必ず選ばせる。「まだ」の報告は、メールの件名・監査ログに出す）。
+//      OA機器の案件＝案件名・別名・メモに「OA機器」「複合機」「コピー機」の言葉がある案件（「案件の設定」に無いときは、下の OA_SEED を補う）
+//   ⑷ 記録にかかった時間（後処理：電話のあと、結果を保存するまで）：アプリが測って送る → 架電結果の「後処理秒」
+//      退勤のときの本人あてのメール（本日の実績）に「きょうの振り返り（記録から）」：終話したステップ・暴走・切り返せなかった言葉・記録にかかった時間・あしたの重点
+//      （AI が通話の録音を聞いた振り返り＝v124 は、AI を動かしているときに、別のメールで届く）
+// ═══════════════════════════════════════════════════════════════════════
+var V125 = {
+  RETIRE_KEY: "ROSTER_RETIRED_V125",
+  RETIRE_BLOCK: { fetch_state: 1, auth_status: 1, auth_set: 1, auth_check: 1, status_update: 1 },   // 退職した方の PIN からは受け付けない要求（ログイン・同期・現況の知らせ。記録の送信は受け取る）
+  OA_WORDS: /複合機|コピー機|OA\s*機器|(^|[^A-Za-z])OA($|[^A-Za-z])/i,
+  // [案件名, 別名, 成果報酬, 外国人の採用の質問, ヒアリング項目, メモ]（「案件の設定」と同じ並び）
+  OA_SEED: ["アーチコミュニケーションズ", "アーチコミュニケーションズの複合機、あーちコミュニケーションズ、アーチコミュニケーション", "", "出さない", "",
+    "OA機器（複合機）の案件：訪問のアポ。報告は10項目（訪問先住所は、先方へ改めて確認）"],
+  OA_NAMES: ["アーチコミュニケーション"],     // この名前を含む案件名は、OA機器の案件（ひらがな・カタカナ、「ー」「-」「－」のちがいは、そろえてから比べる）
+  OA_ITEMS: ["会社名", "担当者名・性別", "電話番号", "役職", "訪問先住所", "訪問日時", "メールアドレス", "担当者の人柄", "複合機のリース利用有無", "契約する場合、最終的に誰が決裁するのか"],
+  CR_COL_ACW: "後処理秒",
+  ACW_MAX: 3600,        // これより長い値は、席を外していたとみなして残さない
+  ACW_SLOW: 90          // 平均がこの秒数より長い日は、メールで「よく使う言葉」のボタンを案内する
+};
+
+// ───────── ⑴ 退職の手続き ─────────
+function roster125RetireList_() {
+  return (CONFIG.ROSTER || []).filter(function (m) { return m && m.status === "退職" && m.pin && m.name; })
+    .map(function (m) { return { pin: rosterNormPin_(m.pin), name: String(m.name).trim() }; });
+}
+// 名簿シートの「PIN と氏名の両方が一致する、稼働中の行」を「退職」にする。行は消さない。1回だけ（あとで管理者が「稼働」に戻した方を、もう一度「退職」にしない）
+function roster125Retire_(force) {
+  var list = roster125RetireList_();
+  var sig = list.map(function (m) { return m.pin + ":" + normName_(m.name); }).sort().join("|");
+  var props = PropertiesService.getScriptProperties();
+  if (!force && (props.getProperty(V125.RETIRE_KEY) || "") === sig) return null;
+  var out = [];
+  if (list.length) {
+    var sh = SpreadsheetApp.openById(SHEET_ID).getSheetByName(ROSTER_SHEET);
+    if (sh && sh.getLastRow() > 1) {
+      var v = sh.getRange(2, 1, sh.getLastRow() - 1, 5).getValues();
+      for (var i = 0; i < v.length; i++) {
+        var p = rosterNormPin_(v[i][0]), nm = String(v[i][1] || "").trim(), st = String(v[i][4] || "稼働").trim() || "稼働";
+        if (!p || !nm || st !== "稼働") continue;
+        var hit = false;
+        for (var j = 0; j < list.length; j++) if (list[j].pin === p && normName_(list[j].name) === normName_(nm)) hit = true;
+        if (!hit) continue;
+        sh.getRange(i + 2, 5).setValue("退職");
+        sh.getRange(i + 2, 8).setValue(new Date());
+        out.push(nm + "（" + p + "）");
+      }
+    }
+  }
+  props.setProperty(V125.RETIRE_KEY, sig);
+  if (out.length) {
+    try { CacheService.getScriptCache().remove(ROSTER_CACHE_KEY); } catch (eC) {}
+    try { logAudit("退職", "システム（v125）", out.join("・"), "ログインできなくしました。架電結果・勤怠・アポイントなどの記録は残しています"); } catch (eA) {}
+  }
+  return { retired: out };
+}
+// 退職の手続きが済んだ方の PIN か（いまその PIN を、稼働中の別の方が使っていれば、対象外）
+function roster125Retired_(pin) {
+  var p = rosterNormPin_(pin);
+  if (!p || FULL_NAME_MAP[p]) return null;
+  var r = null, hit = null;
+  try { r = rosterLoad_(false); } catch (e) { return null; }
+  ((r && r.all) || []).forEach(function (m) { if (m.pin === p && m.status !== "稼働") hit = m; });
+  return hit;
+}
+// 導入時の確認に出す
+function roster125Status_() {
+  var list = roster125RetireList_(), r = rosterLoad_(true), pending = [], oa = [];
+  list.forEach(function (m) { if ((r.active || []).some(function (x) { return x.pin === m.pin && normName_(x.name) === normName_(m.name); })) pending.push(m.name); });
+  try { proj118Load_(true).list.forEach(function (p) { if (p.oa) oa.push(p.name); }); } catch (e) {}
+  return { retired: list.map(function (m) { return m.name + "（" + m.pin + "）"; }), pending: pending, oa: oa };
+}
+
+// ───────── ⑶ OA機器（複合機）の案件 ─────────
+function oa125Word_(s) {
+  var t = String(s === null || s === undefined ? "" : s).replace(/[Ａ-Ｚａ-ｚ０-９]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); });
+  return V125.OA_WORDS.test(t);
+}
+// 名前をそろえる：会社名のそろえ方（normCompany_）に、「－」などの線 → 「ー」、ひらがな → カタカナ を足す
+function oa125Norm_(s) {
+  return normCompany_(s).replace(/[－﹣ｰ]/g, "ー").replace(/[\u3041-\u3096]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) + 0x60); });
+}
+function oa125Is_(project) {
+  if (!String(project === null || project === undefined ? "" : project).trim()) return false;
+  if (oa125Word_(project)) return true;
+  var n = oa125Norm_(project);
+  for (var i = 0; i < V125.OA_NAMES.length; i++) if (n.indexOf(oa125Norm_(V125.OA_NAMES[i])) >= 0) return true;
+  try { var p = proj118Find_(project); return !!(p && p.oa); } catch (e) { return false; }
+}
+// OA機器の案件（OA_SEED）が「案件の設定」に無ければ、補う（シートには書かない。管理者が案件の設定を保存すると、シートに入る）
+function oa125Builtin_(list) {
+  var key = proj118Key_(V125.OA_SEED[0]), hit = null;
+  list.forEach(function (p) { if (proj118Key_(p.name) === key) hit = p; });
+  if (hit) { hit.oa = true; hit.foreign = false; return; }
+  var p = proj118Row_(V125.OA_SEED);
+  if (p) list.push(p);
+}
+// アプリから届いた OA機器の答え（d.oa：{ lease, decider, addr }）。古いアプリは送ってこない（そのときは null）
+function oa125Read_(d) {
+  var o = (d && d.oa && typeof d.oa === "object") ? d.oa : null;
+  if (!o) return null;
+  var a = String(o.addr === null || o.addr === undefined ? "" : o.addr).toUpperCase();
+  return { lease: v118S_(o.lease, 60), decider: v118S_(o.decider, 120), addr: a === "YES" ? "YES" : (a === "NO" ? "NO" : "") };
+}
+function oa125AddrTxt_(a) { return a === "YES" ? "先方へ改めて確認済み" : (a === "NO" ? "未確認（先方への確認が、まだです）" : "—"); }
+function oa125Line_(o) { return "【OA機器】複合機のリース：" + (o.lease || "—") + "／契約の最終決裁：" + (o.decider || "—") + "／訪問先住所：" + oa125AddrTxt_(o.addr); }
+// 引き継ぎメモの最後に、OA機器の答えを足す（アポイント台帳・アポの一覧でも見えるように）。メールには、もとの引き継ぎメモ（handoffRaw）を使う
+function oa125Apply_(rec, d) {
+  if (!rec || !oa125Is_(rec.project)) return null;
+  var o = oa125Read_(d);
+  if (!o) return null;
+  rec.oa = o;
+  rec.handoffRaw = String(rec.handoff || "");
+  rec.handoff = ((rec.handoffRaw ? rec.handoffRaw + "\n" : "") + oa125Line_(o)).slice(0, 2000);
+  return o;
+}
+function oa125MailText_(rec, d) {
+  var o = rec.oa || oa125Read_(d) || { lease: "", decider: "", addr: "" }, L = [];
+  function dash(v) { v = String(v === null || v === undefined ? "" : v).trim(); return v || "—"; }
+  L.push("アポイント報告（テレアポ業務管理アプリから自動送信）", "", "案件名: " + rec.project, "", "【OA機器：アポイント取得時の報告事項（10項目）】");
+  L.push("① 会社名: " + dash(rec.company));
+  L.push("② 担当者名・性別: " + dash(rec.person) + (rec.gender ? "（" + rec.gender + "）" : ""));
+  L.push("③ 電話番号: " + dash(rec.phone));
+  L.push("④ 役職: " + dash(rec.role));
+  L.push("⑤ 訪問先住所: " + dash(rec.address) + "　〔" + oa125AddrTxt_(o.addr) + "〕");
+  L.push("⑥ 訪問日時: " + dash(rec.meetingDate) + (rec.meetingTime ? " " + rec.meetingTime : ""));
+  L.push("⑦ メールアドレス: " + dash(rec.email));
+  L.push("⑧ 担当者の人柄: " + dash(rec.personality));
+  L.push("⑨ 複合機のリース利用有無: " + dash(o.lease));
+  L.push("⑩ 契約する場合、最終的に誰が決裁するのか: " + dash(o.decider));
+  var ho = String(rec.handoffRaw === undefined ? (rec.handoff || "") : rec.handoffRaw).trim();
+  if (ho) L.push("", "【商談への引き継ぎ】", ho);
+  L.push("", "録音音声の送付: " + (rec.recSent === "送付済" ? "送付済み" : "未送付（要対応）"), "", "報告者: " + rec.reporter);
+  return { subject: "【アポ報告】" + rec.company + " " + rec.person + "様 - " + rec.reporter + (o.addr === "YES" ? "" : "（訪問先住所：未確認）"), body: L.join("\n") };
+}
+
+// ───────── ⑷ 記録にかかった時間（後処理）・きょうの振り返り（記録から） ─────────
+function acw125Sec_(v) { var n = Math.round(Number(v)); return (isNaN(n) || n <= 0 || n > V125.ACW_MAX) ? "" : n; }
+// 退勤のときの「きょうの振り返り（記録から）」。本人が通話のあとに記録した内容（終話したステップ・暴走したステップ・切り返せなかった言葉・記録にかかった時間）から作る。
+//   アプリの5つのステップ → 振り返りの4つのステップ：1・2 → ①／3 → ②／4 → ③／5 → ④
+//   記録が1つも無い日は、何も足さない
+function rec125Reflect_(d, pin) {
+  function n(v) { v = Number(v); return (isNaN(v) || v < 0 || v > 100000) ? 0 : Math.round(v); }
+  d = d || {};
+  var rub = ai124Rubric_(), me = "";
+  try { me = ai124Me_(pin); } catch (e) { me = ""; }
+  var ends = [n(d.endStep1) + n(d.endStep2), n(d.endStep3), n(d.endStep4), n(d.endStep5)];
+  var bs = [n(d.bousouS1), n(d.bousouS3), n(d.bousouS4), n(d.bousouS5)];
+  var endN = ends[0] + ends[1] + ends[2] + ends[3], bsN = bs[0] + bs[1] + bs[2] + bs[3];
+  var outs = (d.outsList || []).map(function (o) { return v124S_(o && o.text, 60); }).filter(function (t) { return t; });
+  var acwN = n(d.acwN), acwAvg = n(d.acwAvg), acwMax = n(d.acwMax);
+  if (!endN && !bsN && !outs.length && !acwN) return "";
+  var L = ["■ きょうの振り返り（あなたが記録した内容から）"];
+  if (endN) {
+    L.push("・終話したステップ（記録した " + endN + "件）");
+    L.push("　　" + rub.map(function (s, i) { return V124.MARK[i] + " " + s.title + "：" + ends[i] + "件"; }).join("／"));
+  }
+  if (bsN) L.push("・暴走したステップ：" + rub.map(function (s, i) { return bs[i] ? V124.MARK[i] + " " + bs[i] + "回" : ""; }).filter(function (x) { return x; }).join("・"));
+  if (outs.length) {
+    L.push("・切り返せなかった言葉：" + outs.length + "件");
+    outs.slice(0, 3).forEach(function (t) { L.push("　　「" + t + "」"); });
+  }
+  if (acwN) {
+    L.push("・記録にかかった時間（電話のあと、保存するまで）：平均 " + ai124Dur_(acwAvg) + (acwMax > acwAvg ? "（いちばん長い通話 " + ai124Dur_(acwMax) + "）" : ""));
+    if (acwAvg > V125.ACW_SLOW) L.push("　　メモは、結果の下に出る「よく使う言葉」のボタンを使うと、早く書けます。");
+  }
+  // あしたの重点：いちばん多く終話したステップ（同じ数なら、前のステップ）。その記録が無ければ、暴走がいちばん多いステップ
+  var srcN = endN ? ends : (bsN ? bs : null), fi = -1;
+  if (srcN) { fi = 0; for (var i = 1; i < 4; i++) if (srcN[i] > srcN[fi]) fi = i; }
+  if (fi >= 0) {
+    L.push("", "■ あしたの重点：" + V124.MARK[fi] + " " + rub[fi].title);
+    L.push(endN ? "　きょう、いちばん多く終話したステップです。ここを越えると、次のステップへ進めます。" : "　きょう、暴走がいちばん多かったステップです。");
+    var model = ai124Fill_(rub[fi].model, me);
+    if (model) L.push("　お手本：" + model);
+  }
+  var live = false;
+  try { live = ai124Live_(); } catch (eL) { live = false; }
+  if (live) L.push("", "（AI が通話の録音を聞いた、くわしい振り返りは、このあと別のメールで届きます）");
+  return L.join("\n") + "\n\n";
+}
+
+// ───────── 自己点検 ─────────
+function v125SelfTest() {
+  var res = [];
+  function ok(name, cond) { res.push({ name: name, ok: !!cond }); }
+  ok("版が v125 以上・機能の一覧に v125 の4つ", Number(String(GAS_VERSION).replace(/\D/g, "")) >= 125 && ["roster_v125", "oa_v125", "acw_v125", "reflect_v125"].every(function (f) { return GAS_FEATURES.indexOf(f) >= 0; }));
+  var ret = roster125RetireList_();
+  ok("退職の手続き：3名（PIN と氏名）・設定の名簿（稼働中）には入らない", ret.length === 3 && ret.every(function (m) { return /^\d{3}$/.test(m.pin) && m.name; }) &&
+    rosterDefaultsStatic_().every(function (r) { return !ret.some(function (m) { return m.pin === String(r[0]).replace(/^'/, "") && normName_(m.name) === normName_(r[1]); }); }));
+  ok("名簿の設定に、追加した方（103）がいる・設定に誤りがない", CONFIG.ROSTER.some(function (m) { return m.pin === "103" && (!m.status || m.status === "稼働") && m.sh; }) && rosterValidateConfig_(CONFIG).ok);
+  ok("退職した方の PIN から断るのは、ログイン・同期・現況の知らせだけ（記録の送信は受け取る）", V125.RETIRE_BLOCK.fetch_state === 1 && V125.RETIRE_BLOCK.auth_check === 1 && V125.RETIRE_BLOCK.status_update === 1 && !V125.RETIRE_BLOCK.callResult && !V125.RETIRE_BLOCK.attendance && !V125.RETIRE_BLOCK.appointment && !V125.RETIRE_BLOCK.daily_report);
+  ok("OA機器の案件の見分け（案件名の言葉）", oa125Word_("アーチコミュニケーションズの複合機") && oa125Word_("ＯＡ機器") && oa125Word_("OA 機器の案件") && oa125Word_("OA") && !oa125Word_("NKT") && !oa125Word_("TOAST") && !oa125Word_(""));
+  ok("OA機器の案件の見分け（案件名のゆれ：ひらがな・線のちがい）", oa125Is_("あ-ちコミュニケーションズ") && oa125Is_("ア－チコミュニケーションズ") && oa125Is_("アーチ コミュニケーションズの件") && !oa125Is_("NKT") && !oa125Is_("あ") && !oa125Is_(""));
+  ok("OA機器の報告は10項目", V125.OA_ITEMS.length === 10 && V125.OA_ITEMS[4] === "訪問先住所" && V125.OA_ITEMS[9].indexOf("決裁") >= 0);
+  var pr = proj118Row_(V125.OA_SEED);
+  ok("OA機器の案件のはじめの設定（外国人の採用の質問は出さない）", !!pr && pr.oa === true && pr.foreign === false && pr.aliases.length >= 2);
+  var m1 = oa125MailText_({ project: "複合機", company: "A社", person: "山田", gender: "男", phone: "03-0000-0000", role: "総務部長", address: "東京都千代田区1-1", meetingDate: "2026-12-18", meetingTime: "14:00",
+    email: "a@example.jp", personality: "おだやか", recSent: "", reporter: "テスト", handoff: "x" }, { oa: { lease: "あり", decider: "社長", addr: "YES" } });
+  ok("OA機器のメール：10項目が番号つきで並ぶ・訪問先住所の再確認", /① 会社名: A社/.test(m1.body) && /⑤ 訪問先住所: 東京都千代田区1-1　〔先方へ改めて確認済み〕/.test(m1.body) && /⑥ 訪問日時: 2026-12-18 14:00/.test(m1.body) &&
+    /⑨ 複合機のリース利用有無: あり/.test(m1.body) && /⑩ 契約する場合、最終的に誰が決裁するのか: 社長/.test(m1.body) && m1.subject.indexOf("未確認") < 0);
+  var m2 = oa125MailText_({ project: "複合機", company: "A社", person: "山田", reporter: "テスト" }, { oa: { lease: "なし", decider: "", addr: "NO" } });
+  ok("OA機器のメール：住所の再確認が「まだ」の報告は、件名に出す", m2.subject.indexOf("（訪問先住所：未確認）") >= 0 && /未確認（先方への確認が、まだです）/.test(m2.body));
+  var r1 = { project: "アーチコミュニケーションズの複合機", handoff: "来週に見積もり" };
+  oa125Apply_(r1, { oa: { lease: "あり", decider: "社長", addr: "YES" } });
+  ok("OA機器の答えを、引き継ぎメモの最後に足す（もとのメモは残す）", r1.handoffRaw === "来週に見積もり" && /^来週に見積もり\n【OA機器】複合機のリース：あり／契約の最終決裁：社長／訪問先住所：先方へ改めて確認済み$/.test(r1.handoff));
+  var r2 = { project: "NKT", handoff: "a" };
+  ok("OA機器でない案件・古いアプリ（答えなし）には、何も足さない", oa125Apply_(r2, { oa: { lease: "あり" } }) === null && r2.handoff === "a" && oa125Apply_({ project: "複合機", handoff: "" }, {}) === null);
+  ok("記録にかかった時間：0・長すぎる値は残さない", acw125Sec_(42.4) === 42 && acw125Sec_(0) === "" && acw125Sec_(-3) === "" && acw125Sec_(V125.ACW_MAX + 1) === "" && acw125Sec_("x") === "");
+  var f1 = rec125Reflect_({ endStep1: 5, endStep2: 1, endStep3: 2, endStep4: 0, endStep5: 1, bousouS1: 2, outsList: [{ text: "間に合っている" }], acwN: 9, acwAvg: 120, acwMax: 300 }, "");
+  ok("きょうの振り返り（記録から）：終話したステップ・暴走・切り返せなかった言葉・記録の時間・あしたの重点", /終話したステップ（記録した 9件）/.test(f1) && /① [^：]+：6件／② [^：]+：2件／③ [^：]+：0件／④ [^：]+：1件/.test(f1) &&
+    /暴走したステップ：① 2回/.test(f1) && /「間に合っている」/.test(f1) && /平均 2分（いちばん長い通話 5分）/.test(f1) && /■ あしたの重点：① /.test(f1) && /よく使う言葉/.test(f1));
+  ok("きょうの振り返り（記録から）：記録が無い日は、何も足さない", rec125Reflect_({}, "") === "" && rec125Reflect_({ endStep1: 0, outsList: [] }, "") === "");
   var failed = res.filter(function (r) { return !r.ok; }).map(function (r) { return r.name; });
   return { total: res.length, pass: res.length - failed.length, failed: failed, results: res };
 }

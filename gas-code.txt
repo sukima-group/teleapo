@@ -1,5 +1,8 @@
 // ==========================================
 // 川嶋メソッド テレアポ管理 — GAS完全版 v120
+// v126（2026-12-16）：当日・前日の休みの申請は、休む理由が必要（シフトの申請・修正申請で、前の申請で出勤だった日を、休み・削除にしたとき）
+//       理由がいる日＝あす以前（当日・前日・過ぎた日）。足りなければ保存しないで返す（code: need_leave_reason）。v126 より前のアプリからは受け取って「理由の入力なし」と記す
+//       「シフト申請」シートの「急な休みの理由（当日・前日）」列・「急な休み」シート（1日1行）・管理者へのメールの件名と本文・管理者の画面（承認待ち・シフト表・きょうとあすの急な休み）
 // v125（2026-12-15 追加）：⑴ 退職の手続き（CONFIG.ROSTER の status「退職」→ 名簿シートも「退職」。ログインできなくする。記録は残す）・名簿に1名追加
 //       ⑵ 架電の画面で、メモ・アウトに書いた文字が消える不具合（アプリ側。サーバーは変わらない）
 //       ⑶ OA機器（複合機）の案件：アポの報告は10項目（訪問先住所は、先方へ改めて確認）。メール・台帳の引き継ぎメモに出す
@@ -292,7 +295,7 @@ var CONFIG = {
 var SHEET_ID = CONFIG.SHEET_ID;
 var ADMIN_SHEET_ID = CONFIG.ADMIN_SHEET_ID;
 // v95: この GAS がどの版で、どの機能に対応しているか
-var GAS_VERSION = "v125";
+var GAS_VERSION = "v126";
 var GAS_FEATURES = ["ping","ext_bulk_configure","ext_config_audit","ext_spread_setup",
   "ext_run_everyone","rec_upload_session","rec_collect","kanri_wb_install","nightly_run",
   "ext_prepare","pl_dashboard","pl_ledger","pl_projects","pl_bank","pl_quality","pl_bank_drive","jp_holidays",   // v105-107: 収支・損益・銀行明細
@@ -314,7 +317,8 @@ var GAS_FEATURES = ["ping","ext_bulk_configure","ext_config_audit","ext_spread_s
   "rec_v123", "arc_v123",   // v123
   "ai_v124",   // v124
   "ai_v125",   // v125（10件までのときは、退勤のあとに長い順）
-  "roster_v125", "oa_v125", "acw_v125", "reflect_v125"];   // v125（退職の手続き・OA機器の10項目・後処理の時間・記録からの振り返り）
+  "roster_v125", "oa_v125", "acw_v125", "reflect_v125",   // v125（退職の手続き・OA機器の10項目・後処理の時間・記録からの振り返り）
+  "leave_v126"];   // v126（当日・前日の休みの申請は、休む理由が必要）
 // 名簿（稼働中）→ PIN・氏名・姓・メール。起動時に「アポインター名簿」シートの内容で置き換わる（rosterApply_）
 var PIN_MAP = {}, FULL_NAME_MAP = {}, STAFF_EMAILS = {};
 (function () {
@@ -10476,7 +10480,7 @@ function notifyCounts_() {
 // ═══════════════════════════════════════════════════════════════════════
 var SHIFT_REQ_SHEET = "シフト申請";
 var SHIFT_REQ_BASE = ["申請日時", "種別", "申請者", "PIN", "対象月", "出勤予定日数", "休み日数", "合計時間(分)", "詳細", "状態"];
-var SHIFT_REQ_EXTRA = ["申請ID", "通知状態", "日別JSON"];
+var SHIFT_REQ_EXTRA = ["申請ID", "通知状態", "日別JSON", "急な休みの理由（当日・前日）"];   // v126: 急な休みの理由
 var SHIFT_DET_SHEET = "シフト明細";
 var SHIFT_DET_HEADER = ["対象月", "日付", "PIN", "名前", "開始", "終了", "休憩", "実働(分)", "更新日時"];
 var DOW_JA_ = ["日", "月", "火", "水", "木", "金", "土"];
@@ -10602,7 +10606,7 @@ function shiftSubmit_(d) {
   var lock = LockService.getScriptLock(), got = false;
   try { got = lock.tryLock(25000); } catch (eL) {}
   if (!got) return { status: "error", handled: true, code: "busy", message: "混み合っています。少し待ってからもう一度送ってください" };
-  var rowNo = 0;
+  var rowNo = 0, lv126 = { days: [] };   // v126: 急な休み（理由つき）
   try {
     var sh = ensureSheet(ss, SHIFT_REQ_SHEET, SHIFT_REQ_BASE);
     var col = ensureCols_(sh, SHIFT_REQ_EXTRA);
@@ -10620,8 +10624,11 @@ function shiftSubmit_(d) {
         }
       }
     }
+    // v126: 当日・前日の休み（前の申請で出勤だった日を、休み・削除にした日）は、休む理由が必要。足りなければ保存しないで返す
+    lv126 = v126Check_(d, pin, month, nd.days);
+    if (lv126.error) return lv126.error;
     var now = new Date();
-    var width = Math.max(SHIFT_REQ_BASE.length, col["申請ID"], col["通知状態"], col["日別JSON"]);
+    var width = Math.max(SHIFT_REQ_BASE.length, col["申請ID"], col["通知状態"], col["日別JSON"], col[V126.COL]);
     var line = [];
     for (var c = 0; c < width; c++) line.push("");
     var base = [now, isModify ? "修正" : "申請", name, asText_(pin), asText_(month), sum.workCount, sum.offCount, sum.totalMins,
@@ -10630,21 +10637,23 @@ function shiftSubmit_(d) {
     line[col["申請ID"] - 1] = reqId;
     line[col["通知状態"] - 1] = "送信中";
     line[col["日別JSON"] - 1] = JSON.stringify(nd.days);
+    line[col[V126.COL] - 1] = v126Text_(lv126.days);   // v126
     sh.appendRow(line);
     rowNo = sh.getLastRow();
     shiftReplaceDetail_(ss, pin, name, month, nd.days, now);
+    try { v126Log_(ss, lv126.days, name, pin, month, reqId, d, isModify, now); } catch (eLv) { Logger.log("v126Log_ failed: " + eLv); }   // v126: 「急な休み」シート
   } finally {
     try { lock.releaseLock(); } catch (eR) {}
   }
   // 通知（ロックの外で送る。結果は通知ログとシフト申請の「通知状態」に残る）
-  var subj = (isModify ? "【シフト修正申請】" : "【シフト申請】") + month.replace("-", "年") + "月 " + name;
+  var subj = (isModify ? "【シフト修正申請】" : "【シフト申請】") + month.replace("-", "年") + "月 " + name + v126Subj_(lv126.days);   // v126: 急な休みは件名にも
   var nr = notifyDispatch_(isModify ? "シフト修正申請" : "シフト申請", shiftNotifyList_(), subj,   // v109: 管理者ログインのGmailにも
-    shiftMailBody_(isModify, name, pin, month, nd.days, sum, reqId) + calAdjText_(closedAdj), name + " / " + month + " / " + reqId, "SHIFT-" + reqId);
+    v126MailHead_(lv126.days) + shiftMailBody_(isModify, name, pin, month, nd.days, sum, reqId) + calAdjText_(closedAdj), name + " / " + month + " / " + reqId, "SHIFT-" + reqId);   // v126: 急な休みの理由を先頭に
   var nameNote = (d.name && !sameName_(d.name, name)) ? "（端末の表示名: " + d.name + "）" : "";
-  try { logAudit(isModify ? "シフト修正申請" : "シフト申請", name, month, "通知: " + nr.status + nameNote + (closedAdj.length ? "／休業日の出勤 " + closedAdj.length + "日を休みに変更" : "")); } catch (eA) {}
+  try { logAudit(isModify ? "シフト修正申請" : "シフト申請", name, month, "通知: " + nr.status + nameNote + (closedAdj.length ? "／休業日の出勤 " + closedAdj.length + "日を休みに変更" : "") + (lv126.days.length ? "／急な休み " + v126Text_(lv126.days) : "")); } catch (eA) {}
   return { status: "ok", handled: true, saved: true, requestId: reqId, month: month, pin: pin, name: name,
     workCount: sum.workCount, offCount: sum.offCount, totalMins: sum.totalMins, days: nd.days, errors: nd.errors, closedAdjusted: closedAdj,
-    notify: { id: nr.id, status: nr.status, error: nr.error || "", next: nr.next || "" } };
+    notify: { id: nr.id, status: nr.status, error: nr.error || "", next: nr.next || "" }, leaveDays: lv126.days };   // v126
 }
 // シフト申請の「通知状態」を更新（通知IDから申請IDを引いて書く）
 function shiftSetNotifyStatus_(reqId, status) {
@@ -10745,7 +10754,7 @@ function shiftHistoryFor_(pin) {
 function shiftAdminList_(month) {
   var m = monthKey_(month) || monthKey_(new Date());
   var map = shiftLatest_(null, m), shifts = [], have = {};
-  Object.keys(map).forEach(function (k) { var s = map[k]; have[s.pin] = true; delete s.row; delete s.legacy; shifts.push(s); });
+  Object.keys(map).forEach(function (k) { var s = map[k]; have[s.pin] = true; delete s.row; delete s.legacy; try { s.leave = v126LeaveTxt_(s.pin, s.month); } catch (eLv) {} shifts.push(s); });   // v126: この月の急な休み
   var order = rosterPins_();
   shifts.sort(function (a, b) {
     var ia = order.indexOf(a.pin), ib = order.indexOf(b.pin);
@@ -11986,7 +11995,7 @@ function shiftSubmitV109_(d) {
 function shiftReceipt_(d, r) {
   var sh = ensureSheet(SpreadsheetApp.openById(SHEET_ID), SHIFT_RCPT_SHEET, SHIFT_RCPT_HEADER);
   var pin = rosterNormPin_(d.pin);
-  var res = r.status === "ok" ? (r.duplicate ? "重複（登録済み）" : "保存") : "エラー";
+  var res = r.status === "ok" ? (r.duplicate ? "重複（登録済み）" : "保存") : (r.code === "need_leave_reason" ? "理由の入力待ち（保存していない）" : "エラー");   // v126
   sh.appendRow([new Date(), d.type === "shift_modify" ? "修正" : "申請", asText_(pin), FULL_NAME_MAP[pin] || String(d.name || ""),
     asText_(monthKey_(d.month) || String(d.month || "")), String(d.requestId || d.clientReqId || ""), res,
     r.status === "ok" ? "" : String(r.message || r.code || "").slice(0, 300),
@@ -12009,7 +12018,8 @@ function shiftPendingV109_() {
     if (byMonth[s.month]) { have[s.month + "|" + s.pin] = true; }
     if (s.status === "受付" || s.status === "修正受付") {
       pending.push({ pin: s.pin, name: s.name, month: s.month, mode: s.mode, status: s.status, appliedAt: s.appliedAt,
-        workCount: s.workCount, totalMins: s.totalMins, notifyStatus: s.notifyStatus || "", requestId: s.requestId || "" });
+        workCount: s.workCount, totalMins: s.totalMins, notifyStatus: s.notifyStatus || "", requestId: s.requestId || "",
+        leave: (function () { try { return v126LeaveTxt_(s.pin, s.month); } catch (eLv) { return ""; } })() });   // v126: この月の急な休み
     }
   });
   Object.keys(byMonth).forEach(function (m) {
@@ -12033,7 +12043,8 @@ function shiftPendingV109_() {
     }
   } catch (e) {}
   return { pending: pending, count: pending.length, months: [byMonth[cur], byMonth[nxt]], errors: errs.slice(-10).reverse(),
-    notifyTo: shiftNotifyList_().map(admMask_), gasVersion: GAS_VERSION };
+    notifyTo: shiftNotifyList_().map(admMask_), gasVersion: GAS_VERSION,
+    leaveSoon: (function () { try { return v126Soon_(all); } catch (eLs) { return []; } })() };   // v126: きょう・あすの急な休み
 }
 
 // ── 導入時の確認：Apps Script のエディタでこの関数を1回実行（必要な権限の許可も、ここで出ます） ──
@@ -16929,6 +16940,7 @@ function v112SetupCheck() {
   var t124 = v124SelfTest();
   Logger.log("㉚ v124 の自己点検（通話のAI分析）: " + (t124.pass === t124.total ? "すべて合格" : "不合格 " + t124.failed.join("・")));
   try { var t125 = v125SelfTest(); Logger.log("㉝ v125 の自己点検（退職の手続き・OA機器の10項目・後処理の時間・記録からの振り返り）: " + (t125.pass === t125.total ? "すべて合格" : "不合格 " + t125.failed.join("・"))); } catch (eT125) { Logger.log("㉝ v125: " + eT125); }
+  try { var t126 = v126SelfTest(); Logger.log("㉟ v126 の自己点検（当日・前日の休みの理由）: " + (t126.pass === t126.total ? "すべて合格" : "不合格 " + t126.failed.join("・"))); } catch (eT126) { Logger.log("㉟ v126: " + eT126); }
   try { var r125 = roster125Status_(); Logger.log("㉞ 退職の手続き：" + (r125.retired.length ? r125.retired.join("・") : "なし") + (r125.pending.length ? "（名簿シートは、まだ「稼働」：" + r125.pending.join("・") + " → 次の要求で「退職」に変えます）" : "") + "／OA機器の案件：" + (r125.oa.join("・") || "なし")); } catch (eR125) { Logger.log("㉞ v125: " + eR125); }
   try { var c125 = ai124Cfg_(); Logger.log("㉜ v125：1人1日 " + c125.perDay + "件まで（" + (c125.perDay <= V124.STRICT_MAX ? "退勤のあとに、その日の長い通話から順に聞く" : "仕事のあいだにも、長めの通話を届いた順に聞いておく") + "）"); } catch (e125) { Logger.log("㉜ v125: " + e125); }
   try { var c124 = ai124Cfg_(); Logger.log("㉛ 通話のAI分析：" + (c124.on ? "動かす" : "止める") + "・API キー " + (ai124Key_() ? "あり" : "なし（管理者の画面の「🤖 通話のAI分析」で入れる）") + "・モデル " + c124.model + "・4つのステップ " + (typeof AI124_RUBRIC_SEED === "object" ? "ご依頼の文" : "一般の文（公開版）") + (ai124RubricNorm_(admGet_(V124.RUB_KEY, null)) ? "（管理者が書きかえた文を使用中）" : "")); } catch (e124s) { Logger.log("㉛ 通話のAI分析：" + e124s); }
@@ -24436,6 +24448,164 @@ function v125SelfTest() {
   ok("きょうの振り返り（記録から）：終話したステップ・暴走・切り返せなかった言葉・記録の時間・あしたの重点", /終話したステップ（記録した 9件）/.test(f1) && /① [^：]+：6件／② [^：]+：2件／③ [^：]+：0件／④ [^：]+：1件/.test(f1) &&
     /暴走したステップ：① 2回/.test(f1) && /「間に合っている」/.test(f1) && /平均 2分（いちばん長い通話 5分）/.test(f1) && /■ あしたの重点：① /.test(f1) && /よく使う言葉/.test(f1));
   ok("きょうの振り返り（記録から）：記録が無い日は、何も足さない", rec125Reflect_({}, "") === "" && rec125Reflect_({ endStep1: 0, outsList: [] }, "") === "");
+  var failed = res.filter(function (r) { return !r.ok; }).map(function (r) { return r.name; });
+  return { total: res.length, pass: res.length - failed.length, failed: failed, results: res };
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// v126（2026-12-16 追加）：当日・前日の休みの申請は、休む理由が必要
+//   休みの申請＝シフトの画面で、出勤の日を「休み」「削除」にして、申請・修正申請すること（shift_apply / shift_modify）
+//   理由がいる日：前の申請（その人・その月の最新）で出勤だった日を、休み・削除にした日のうち、あす以前の日
+//     （きょう＝当日の申請・あす＝前日の申請・過ぎた日＝事後の申請。日本時間。会社の休業日は除く。時間を変えただけ＝出勤のままの日は、要らない）
+//   理由：d.leaveReasons（{ "yyyy-MM-dd": "理由" }）。2文字以上・「なし」などは不可
+//   足りないとき：v126 以上のアプリ → 保存しないで返す（code: need_leave_reason・leaveDays）。アプリが理由を聞いて、送り直す
+//                 v126 より前のアプリ（版が分からないものも）→ 受け取って「（理由の入力なし：古い版のアプリから）」と記す（送信待ちの申請を失わない）
+//   残す所：「シフト申請」シートの「急な休みの理由（当日・前日）」列・「急な休み」シート（1日1行）・監査ログ・管理者へのメール（件名と本文の先頭）
+//   管理者の画面：承認待ちの申請・シフト表の一覧に、その月の急な休み。きょう・あすの急な休みのカード
+// ═══════════════════════════════════════════════════════════════════════
+var V126 = {
+  COL: "急な休みの理由（当日・前日）",
+  LOG_SHEET: "急な休み",
+  LOG_HEAD: ["受付日時", "申請者", "PIN", "休む日", "区分", "予定だった時間", "休む理由", "対象月", "申請ID", "アプリの版", "申請の種別"],
+  NG: ["なし", "無し", "特になし", "とくになし", "特に無し", "ない", "無い", "未定", "秘密", "ひみつ", "不明"],
+  MIN_APP: 126,
+  OLD_APP_TXT: "（理由の入力なし：古い版のアプリから）",
+  MAX: 200
+};
+var V126_MEMO_ = null;
+function v126Work_(v) { return !!(v && v !== "off" && typeof v === "object" && v.start && v.end); }
+// きょう・あす（日本時間）
+function v126Keys_() {
+  var t = admNow_();
+  return { today: Utilities.formatDate(new Date(t), "Asia/Tokyo", "yyyy-MM-dd"), tomorrow: Utilities.formatDate(new Date(t + 86400000), "Asia/Tokyo", "yyyy-MM-dd") };
+}
+function v126When_(k, keys) { return k === keys.today ? "当日" : (k === keys.tomorrow ? "前日" : (k < keys.today ? "事後" : "")); }
+// 理由がいる日（前の申請 prevDays → 今回の申請 newDays）
+function v126LeaveDays_(prevDays, newDays, month, keys, closed) {
+  var out = [];
+  Object.keys(prevDays || {}).sort().forEach(function (k) {
+    if (String(k).slice(0, 7) !== month || k > keys.tomorrow) return;
+    var p = prevDays[k];
+    if (!v126Work_(p) || v126Work_((newDays || {})[k])) return;
+    if (closed && closed[k]) return;
+    out.push({ date: k, when: v126When_(k, keys), prev: p.start + "〜" + p.end, md: calMd_(k) });
+  });
+  return out;
+}
+function v126Clean_(t) { return String(t === null || t === undefined ? "" : t).replace(/[\r\n\t]+/g, " ").replace(/\s+/g, " ").trim().slice(0, V126.MAX); }
+function v126Bad_(t) {
+  var s = String(t === null || t === undefined ? "" : t).replace(/[\s　。、．，.,・!！?？\-－ー~〜「」『』()（）\[\]［］]/g, "");
+  if (s.length < 2) return "休む理由が入っていません";
+  if (V126.NG.indexOf(s) >= 0) return "「" + s + "」は、休む理由になりません";
+  return "";
+}
+function v126AppNum_(v) { var m = String(v === null || v === undefined ? "" : v).match(/v(\d+)/); return m ? Number(m[1]) : 0; }
+function v126Reasons_(d) {
+  var o = {}, r = d && d.leaveReasons;
+  if (r && typeof r === "object" && !Array.isArray(r)) Object.keys(r).forEach(function (k) { if (/^\d{4}-\d{2}-\d{2}$/.test(k)) o[k] = v126Clean_(r[k]); });
+  return o;
+}
+// 申請の点検（shiftSubmit_ のロックの中から呼ぶ）。{ days: [...], error: 返す値（保存しないとき） }
+function v126Check_(d, pin, month, newDays) {
+  var prev = null;
+  try { prev = shiftLatest_(pin, month)[pin + "|" + month]; } catch (e) { prev = null; }
+  if (!prev || !prev.days) return { days: [] };
+  var closed = {};
+  try { closed = calClosedMapFrom_(calAll_()) || {}; } catch (e2) { closed = {}; }
+  var L = v126LeaveDays_(prev.days, newDays, month, v126Keys_(), closed);
+  if (!L.length) return { days: [] };
+  var rs = v126Reasons_(d), old = v126AppNum_(d.appVersion) < V126.MIN_APP, miss = [];
+  L.forEach(function (x) {
+    var r = rs[x.date] || "", bad = v126Bad_(r);
+    if (!bad) { x.reason = r; return; }
+    if (old) { x.reason = V126.OLD_APP_TXT; x.noReason = true; return; }
+    x.error = bad; miss.push(x);
+  });
+  if (miss.length) return { days: L, error: { status: "error", handled: true, code: "need_leave_reason", month: month, leaveDays: L,
+    message: "当日・前日の休みには、休む理由が必要です（" + miss.map(function (x) { return x.md; }).join("・") + "）" } };
+  return { days: L };
+}
+function v126Text_(L) { return (L || []).map(function (x) { return x.md + x.when + "：" + x.reason; }).join("／"); }
+function v126Subj_(L) { return (L && L.length) ? " ／ 急な休み " + L.map(function (x) { return x.md + x.when; }).join("・") : ""; }
+function v126MailHead_(L) {
+  if (!L || !L.length) return "";
+  return "🚨 急な休み（当日・前日）があります。\n" + L.map(function (x) {
+    return "・" + x.md + " " + x.when + "　予定 " + x.prev + " → 休み\n　休む理由：" + x.reason;
+  }).join("\n") + "\n\n";
+}
+// 「急な休み」シート（1日1行）
+function v126Log_(ss, L, name, pin, month, reqId, d, isModify, now) {
+  if (!L || !L.length) return 0;
+  var sh = ensureSheet(ss, V126.LOG_SHEET, V126.LOG_HEAD);
+  var rows = L.map(function (x) {
+    return [now, name, asText_(pin), asText_(x.date), x.when, asText_(x.prev), x.reason, asText_(month), String(reqId || ""),
+      String(d && d.appVersion || "（不明）"), isModify ? "修正申請" : "申請"];
+  });
+  sh.getRange(sh.getLastRow() + 1, 1, rows.length, V126.LOG_HEAD.length).setValues(rows);
+  V126_MEMO_ = null;
+  return rows.length;
+}
+function v126LogRows_() {
+  if (V126_MEMO_) return V126_MEMO_;
+  var out = [];
+  var sh = SpreadsheetApp.openById(SHEET_ID).getSheetByName(V126.LOG_SHEET);
+  if (sh && sh.getLastRow() > 1) {
+    var from = Math.max(2, sh.getLastRow() - 2000 + 1);
+    sh.getRange(from, 1, sh.getLastRow() - from + 1, V126.LOG_HEAD.length).getValues().forEach(function (r) {
+      var k = cellDateKey_(r[3]);
+      if (!k) return;
+      out.push({ at: isDate_(r[0]) ? fmtJst_(r[0], "M/d HH:mm") : String(r[0] || ""), atMs: isDate_(r[0]) ? r[0].getTime() : 0,
+        name: String(r[1] || ""), pin: rosterNormPin_(r[2]), date: k, when: String(r[4] || ""), prev: String(r[5] || ""),
+        reason: String(r[6] || ""), month: monthKey_(r[7]) || k.slice(0, 7), md: calMd_(k) });
+    });
+  }
+  V126_MEMO_ = out;
+  return out;
+}
+// その人・その月の急な休み（管理者の画面に出す文。同じ日は、新しい方）
+function v126LeaveTxt_(pin, month) {
+  var p = rosterNormPin_(pin), m = monthKey_(month), by = {};
+  v126LogRows_().forEach(function (x) { if (x.pin === p && x.month === m) by[x.date] = x; });
+  return Object.keys(by).sort().map(function (k) { var x = by[k]; return x.md + x.when + "：" + x.reason; }).join("／");
+}
+// きょう・あすの急な休み（あとで出勤に戻した日は、出さない）。all ＝ shiftLatest_(null, null)
+function v126Soon_(all) {
+  var keys = v126Keys_(), by = {};
+  v126LogRows_().forEach(function (x) {
+    if (x.date !== keys.today && x.date !== keys.tomorrow) return;
+    var s = all ? all[x.pin + "|" + x.month] : null;
+    if (s && s.days && v126Work_(s.days[x.date])) return;
+    by[x.pin + "|" + x.date] = x;
+  });
+  return Object.keys(by).map(function (k) { var x = by[k]; return { name: FULL_NAME_MAP[x.pin] || x.name, pin: x.pin, date: x.date, md: x.md, when: x.when,
+    day: x.date === keys.today ? "きょう" : "あす", prev: x.prev, reason: x.reason, at: x.at, atMs: x.atMs }; })
+    .sort(function (a, b) { return a.date < b.date ? -1 : (a.date > b.date ? 1 : a.atMs - b.atMs); });
+}
+
+// ───────── 自己点検 ─────────
+function v126SelfTest() {
+  var res = [];
+  function ok(name, cond) { res.push({ name: name, ok: !!cond }); }
+  ok("版が v126 以上・機能の一覧に leave_v126", Number(String(GAS_VERSION).replace(/\D/g, "")) >= 126 && GAS_FEATURES.indexOf("leave_v126") >= 0);
+  ok("「シフト申請」シートの列に、急な休みの理由", SHIFT_REQ_EXTRA.indexOf(V126.COL) >= 0);
+  var K = { today: "2026-12-16", tomorrow: "2026-12-17" }, W = { start: "09:30", end: "18:00" };
+  var prev = { "2026-12-15": W, "2026-12-16": W, "2026-12-17": W, "2026-12-18": W, "2026-12-19": W, "2026-12-20": "off", "2026-12-24": W };
+  var next = { "2026-12-15": "off", "2026-12-16": "off", "2026-12-18": "off", "2026-12-19": { start: "13:00", end: "18:00" }, "2026-12-20": "off", "2026-12-24": "off" };
+  var L = v126LeaveDays_(prev, next, "2026-12", K, {});
+  ok("理由がいる日：過ぎた日・きょう・あす（休み・削除）。あさって以降・時間の変更・もとから休みは要らない",
+    L.map(function (x) { return x.date + ":" + x.when; }).join(",") === "2026-12-15:事後,2026-12-16:当日,2026-12-17:前日" && L[1].prev === "09:30〜18:00");
+  ok("会社の休業日は、理由がいらない", v126LeaveDays_(prev, next, "2026-12", K, { "2026-12-16": "臨時休業" }).length === 2);
+  ok("ほかの月の日は、数えない", v126LeaveDays_({ "2027-01-01": W }, {}, "2026-12", { today: "2026-12-31", tomorrow: "2027-01-01" }, {}).length === 0 &&
+    v126LeaveDays_({ "2027-01-01": W }, {}, "2027-01", { today: "2026-12-31", tomorrow: "2027-01-01" }, {})[0].when === "前日");
+  ok("理由の点検：2文字以上・「なし」などは不可", v126Bad_("風邪") === "" && v126Bad_("発熱のため病院へ") === "" && v126Bad_("") !== "" && v126Bad_("　。") !== "" &&
+    v126Bad_("あ") !== "" && v126Bad_("なし") !== "" && v126Bad_("特になし。") !== "" && v126Bad_("ーー") !== "");
+  ok("アプリの版の読み取り", v126AppNum_("v126") === 126 && v126AppNum_("v125") === 125 && v126AppNum_("") === 0 && v126AppNum_("v126.0.0") === 126);
+  ok("理由の受け取り：日付の形だけ・改行はつなぐ・長さは200まで", JSON.stringify(v126Reasons_({ leaveReasons: { "2026-12-16": " 発熱\nのため ", "x": "y" } })) === JSON.stringify({ "2026-12-16": "発熱 のため" }) &&
+    v126Clean_(new Array(300).join("あ")).length === 200 && JSON.stringify(v126Reasons_({ leaveReasons: ["a"] })) === "{}");
+  var T = [{ date: "2026-12-16", md: "12/16（水）", when: "当日", prev: "09:30〜18:00", reason: "発熱のため" }];
+  ok("記録の文・件名・メールの先頭", v126Text_(T) === "12/16（水）当日：発熱のため" && v126Subj_(T) === " ／ 急な休み 12/16（水）当日" && v126Subj_([]) === "" &&
+    /🚨 急な休み（当日・前日）があります。\n・12\/16（水） 当日　予定 09:30〜18:00 → 休み\n　休む理由：発熱のため/.test(v126MailHead_(T)) && v126MailHead_([]) === "");
   var failed = res.filter(function (r) { return !r.ok; }).map(function (r) { return r.name; });
   return { total: res.length, pass: res.length - failed.length, failed: failed, results: res };
 }

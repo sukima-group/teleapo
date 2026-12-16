@@ -85,6 +85,10 @@ kbd{display:inline-block;padding:1px 6px;border:1px solid #cbd5e1;border-bottom-
 /* ==========================================================================
    川嶋メソッド テレアポ管理 PWA  v32 (15分刻みシフト + 再架電保存バグ修正 + 管理者シフトExcel取得)
    ==========================================================================
+   v126 変更（2026-12-16。詳しくは README.md）:
+   - 📝 当日・前日の休みの申請は、休む理由が必要：シフトの画面で、登録済みの出勤の日を「休み」「削除」にして申請・修正申請するとき、
+     その日が、きょう（当日）・あす（前日）・過ぎた日なら、休む理由を入れる画面が出る（入れるまで送れない）。理由は管理者へのメールとシフトの記録に残る。
+     管理者の画面：承認待ちの申請・シフト表の一覧に「急な休み」、きょう・あすの急な休みのカード。
    v125 変更（2026-12-15 追加。詳しくは README.md）:
    - 📝 書いている途中の文字を守る：架電の画面の「メモ」「切り返しできなかったアウト」は、画面を作り直すたびに空に戻っていた
      （チェックを付ける・結果を選ぶ・上に出るお知らせが出る／消える・再架電の登録を開く、のたびに消えていた）。打つたびに控えて、作り直しても残す。
@@ -295,7 +299,7 @@ var SHIFT_NOTIFY_TO = CONFIG.NOTIFY.SHIFT_TO;
 var DAILY_REPORT_TO = CONFIG.NOTIFY.DAILY_REPORT_TO;  /* v14: 退勤レポート通知先 */
 
 /* v26: 起動時キャッシュクリア - 旧バージョンのキャッシュを強制削除 */
-var APP_VERSION="v125";
+var APP_VERSION="v126";
 /* v35: 会社ロゴ(スキマ) 埋め込み - オフラインでも表示 */
 var LOGO="data:image/png;base64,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";
 (function(){
@@ -645,7 +649,7 @@ function flushSQ(){
       var cbOk=SQ_CB[item._id];if(cbOk){delete SQ_CB[item._id];try{cbOk(j||{status:"ok"},true)}catch(eCb){}}
       if(SQ.length)setTimeout(flushSQ,300);
     }else{
-      handleSQFailure(item,errMsg||"unknown GAS error",errCode);
+      handleSQFailure(item,errMsg||"unknown GAS error",errCode,j);   /* v126: サーバーの返事（急な休みの日）も渡す */
     }
   })
   .catch(function(err){
@@ -653,7 +657,14 @@ function flushSQ(){
     handleSQFailure(item,String(err),"");
   });
 }
-function handleSQFailure(item,reason,code){
+function handleSQFailure(item,reason,code,j){
+  if(code==="need_leave_reason"){   /* v126: 休む理由が足りない申請は、送り直しても通らない → キューから外して、シフトの画面で理由を聞く */
+    sqRemove(item);delete SQ_RETRIES[item._id];saveRetries();SQ_SENDING=false;updateBadge();
+    var cbL=SQ_CB[item._id];if(cbL){delete SQ_CB[item._id];try{cbL(j||{status:"error",code:code,message:reason},false)}catch(eL){}}
+    else{try{x126Orphan(item,j)}catch(eO){}}
+    if(SQ.length)setTimeout(flushSQ,300);
+    return;
+  }
   SQ_RETRIES[item._id]=(SQ_RETRIES[item._id]||0)+1;
   var n=SQ_RETRIES[item._id];
   saveRetries();  /* v16: 永続化 */
@@ -6688,7 +6699,7 @@ function submitShift(mode){
   var ym=shiftMonth.replace("-","年")+"月";
   /* v108: 送る前に内容を確認（誤送信を減らす） */
   showConfirm={title:(mode==="apply"?"📩 この内容で申請しますか？":"✏️ この内容で修正申請しますか？"),
-    msg:ym+"\n出勤 "+workCount+"日 ／ 休み "+offCount+"日\n合計 "+ttlH+"時間"+(ttlM?ttlM+"分":"")+"（休憩を除く）\n\n管理者へは、サーバーから自動でメール通知します。",
+    msg:ym+"\n出勤 "+workCount+"日 ／ 休み "+offCount+"日\n合計 "+ttlH+"時間"+(ttlM?ttlM+"分":"")+"（休憩を除く）"+x126CT()+"\n\n管理者へは、サーバーから自動でメール通知します。",   /* v126: 急な休みの理由も見せる */
     yesLabel:(mode==="apply"?"申請する":"修正申請する"),
     onYes:function(){showConfirm=null;doSubmitShift(mode);render()},onNo:function(){showConfirm=null;render()}};
   render();
@@ -6720,6 +6731,7 @@ function doSubmitShift(mode){
     "\n対象月: "+ym+
     "\n出勤予定: "+workCount+"日 / 休み: "+offCount+"日"+
     "\n合計勤務時間: "+ttlH+"時間"+(ttlM?ttlM+"分":"")+
+    x126BT()+   /* v126: 急な休みの理由（手動でメールを送るとき） */
     "\n\n--- 詳細 ---\n"+lines.join("\n")+
     "\n\n申請日時: "+dateJP()+" "+now().slice(0,5);
   var draft=JSON.parse(JSON.stringify(shiftDays));
@@ -6730,12 +6742,14 @@ function doSubmitShift(mode){
   shiftSubmitState={month:shiftMonth,mode:mode,phase:navigator.onLine?"sending":"queued",requestId:reqId,at:Date.now(),
     workCount:workCount,offCount:offCount,totalMins:totalMins,subj:subj,body:body,notify:null,message:""};
   gasPost({type:mode==="apply"?"shift_apply":"shift_modify",name:U.nm,pin:U.pin,sheet:U.sh,month:shiftMonth,
-    workCount:workCount,offCount:offCount,totalMins:totalMins,days:draft,requestId:reqId,appVersion:APP_VERSION,device:admDevName()},
+    workCount:workCount,offCount:offCount,totalMins:totalMins,days:draft,requestId:reqId,appVersion:APP_VERSION,device:admDevName(),leaveReasons:x126PL()},   /* v126: 急な休みの理由 */
     function(res,ok){
       if(!shiftSubmitState||shiftSubmitState.requestId!==reqId)return;
+      if(!ok&&res&&res.code==="need_leave_reason"){try{x126NeedFromServer(mode,res)}catch(eN26){}return}   /* v126: 休む理由が足りない（サーバーの登録の方が新しかったとき） */
       if(ok&&!shiftSavedOk(res)){ok=false;res={status:"error",message:shiftNotSavedMsg(res)}}   /* v109: 保存したと返ってきたときだけ「登録済み」 */
       if(ok){
         shiftSubmitState.phase="saved";
+        try{x126Saved(res)}catch(eS26){}   /* v126: 控えていた理由を消す */
         shiftSubmitState.notify=(res&&res.notify)?res.notify:{status:(res&&res.status==="duplicate")?"":""};
         shiftApplyResult(mode,res&&res.status==="ok"?res:null,draft);
         try{x112ShiftAdjusted(res)}catch(eX12){}   /* v112: サーバーが休業日の出勤を休みに直したとき */
@@ -7980,13 +7994,14 @@ function admTopCards(){
     h+='<div id="admShiftBell" style="'+card+'#f59e0b;box-shadow:0 2px 10px rgba(245,158,11,.18)"><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><div style="font-size:14px;font-weight:800;color:#92400e;flex:1">🔔 シフト申請（承認待ち）'+s.count+'件</div><button data-admx="reload" style="'+ADM_SUB+'">🔄</button></div>';
     s.pending.forEach(function(x){
       h+='<div style="padding:8px 0;border-top:1px solid #fef3c7"><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><b style="font-size:13px">'+htmlEsc(x.name)+'</b><span style="font-size:12px;color:#334155">'+admYm(x.month)+'</span>'+(x.mode==="修正"?'<span style="font-size:10px;background:#fee2e2;color:#b91c1c;border-radius:8px;padding:1px 6px;font-weight:800">修正</span>':'')+'<span style="flex:1"></span><button data-admx="openShift" data-v="'+htmlEsc(x.month)+'" style="'+ADM_SUB+';background:#fffbeb;border-color:#f59e0b;color:#92400e">📅 シフト表で開く</button></div>';
-      h+='<div style="font-size:10.5px;color:#64748b;margin-top:2px">申請 '+htmlEsc(x.appliedAt)+'・出勤 '+(x.workCount||0)+'日・'+Math.floor((x.totalMins||0)/60)+'時間'+((x.totalMins||0)%60?(x.totalMins%60)+'分':'')+'・'+htmlEsc(admNotifyText(x.notifyStatus))+'</div></div>';
+      h+='<div style="font-size:10.5px;color:#64748b;margin-top:2px">申請 '+htmlEsc(x.appliedAt)+'・出勤 '+(x.workCount||0)+'日・'+Math.floor((x.totalMins||0)/60)+'時間'+((x.totalMins||0)%60?(x.totalMins%60)+'分':'')+'・'+htmlEsc(admNotifyText(x.notifyStatus))+'</div>'+x126AP(x)+'</div>';   /* v126: 急な休み */
     });
     if(window.Notification&&Notification.permission==="default")h+='<button data-admx="notifyPerm" style="'+ADM_SUB+';margin-top:6px">🔔 この端末にも通知を出す（許可）</button>';
     h+='</div>';
   }else if(s){
     h+='<div id="admShiftBell" style="'+card+'#e2e8f0;display:flex;align-items:center;gap:8px;font-size:12px;color:#64748b"><span style="flex:1">🔔 承認待ちのシフト申請はありません</span><button data-admx="reload" style="'+ADM_SUB+'">🔄</button></div>';
   }
+  try{h+=x126AdmSoon(s)}catch(eX26s){}   /* v126: きょう・あすの急な休み */
   if(s&&s.months){
     h+='<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:-4px 0 12px">';
     s.months.forEach(function(m){
@@ -17791,6 +17806,7 @@ if(showShiftDay){
   else if(sdcur&&typeof sdcur==="object")h+='現在の設定: <b style="color:#10b981">'+sdcur.start+'〜'+sdcur.end+'</b>';
   else h+='現在の設定: <span style="color:#94a3b8">未設定</span>';
   h+='</div>';
+  try{h+=x126DayNote(sdkey)}catch(eX26n){}   /* v126: この日を休みにするときは、休む理由が必要 */
   /* クイックプリセット */
   h+='<div style="font-size:11px;font-weight:800;color:#1a237e;margin-bottom:6px">⚡ クイック設定</div>';
   h+='<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:12px">';
@@ -17846,6 +17862,7 @@ if(showShiftDay){
   h+='</div>';
   h+='</div></div></div>';
 }
+try{if(typeof X126!=="undefined"&&X126.dlg)h+=x126DlgHtml()}catch(eX26d){}   /* v126: 休む理由を入れる画面 */
 
 /* ========== ログイン ========== */
 if(V==="login"){
@@ -18144,6 +18161,7 @@ if(V==="admin"){
           h+='<button class="apShift" data-pin="'+s.pin+'" data-name="'+s.name+'" data-act="reject" style="font-size:10px;font-weight:800;color:#dc2626;background:#fef2f2;border:1px solid #fca5a5;border-radius:6px;padding:4px 7px">差戻</button>';
         }
         h+='</td></tr>';
+        h+=x126AR(s);   /* v126: 急な休み */
       });
       h+='</tbody></table></div>';
     }
@@ -20710,6 +20728,7 @@ else if(V==="shift"){
   }else{
     h+='<div style="background:#f8fafc;border:1.5px dashed #cbd5e1;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:12px;color:#64748b;font-weight:700">📝 '+smp[0]+'年'+(+smp[1])+'月はまだ申請していません</div>';
   }
+  try{h+=x126ShiftBanner()}catch(eX26b){}   /* v126 */
   if(shPend>0){
     h+='<div role="alert" style="background:#fffbeb;border:1.5px solid #f59e0b;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:12px;color:#92400e;font-weight:700">✏️ まだ申請していない変更が <b>'+shPend+'日</b> あります。下の「'+(shReg?"修正申請":"申請する")+'」で送ってください。</div>';
   }
@@ -22649,6 +22668,181 @@ sendAppo=function(force){
   }catch(e){}
   return x125Send0(force);
 };
+
+/* ══════════════════════════════════════════════════════════════════════
+   v126（2026-12-16）：当日・前日の休みの申請は、休む理由を必須にする
+   ・休みの申請＝シフトの画面で、登録済み（サーバー）の出勤の日を「休み」「削除」にして、申請・修正申請すること
+   ・理由がいる日：その日が、きょう（当日の申請）・あす（前日の申請）・過ぎた日（事後の申請）のとき。
+     会社の休業日・時間を変えただけ（出勤のまま）の日・あさって以降の日は、要らない
+   ・「申請する」「修正申請」を押すと、理由を入れる画面が出る。入れるまで送れない（2文字以上・「なし」などは不可）
+   ・書いた理由は、この端末に控える（画面を作り直しても・アプリを開き直しても消えない）。申請できたら消す
+   ・サーバーも同じ点検をする：端末の「登録済み」の控えが古くて、理由が足りなかったときは、保存せずに返る → この画面で理由を聞く
+   ══════════════════════════════════════════════════════════════════════ */
+var X126={dlg:null,pass:false,extra:{},
+  chips:["体調不良（発熱など）","通院","家族の看病・家庭の事情","交通機関の乱れ・災害","冠婚葬祭"],
+  ng:["なし","無し","特になし","とくになし","特に無し","ない","無い","未定","秘密","ひみつ","不明"]};
+function x126Work(v){return !!(v&&v!=="off"&&typeof v==="object"&&v.start&&v.end)}
+function x126Add(k,n){var p=String(k).split("-"),d=new Date(Date.UTC(+p[0],+p[1]-1,+p[2]+n));return d.getUTCFullYear()+"-"+pad(d.getUTCMonth()+1)+"-"+pad(d.getUTCDate())}
+function x126Md(k){var p=String(k).split("-"),d=new Date(Date.UTC(+p[0],+p[1]-1,+p[2]));return (+p[1])+"/"+(+p[2])+"（"+"日月火水木金土".charAt(d.getUTCDay())+"）"}
+function x126When(k){var t=td();return k===t?"当日":(k===x126Add(t,1)?"前日":(k<t?"事後":""))}
+function x126WhenTxt(w){return w==="当日"?"きょう（当日の申請）":(w==="前日"?"あす（前日の申請）":"過ぎた日（事後の申請）")}
+/* 理由がいる日（この月）：登録済みの出勤を、下書きで休み・削除にした日のうち、あす以前の日。サーバーから知らされた日も入れる */
+function x126LeaveDays(month){
+  if(!U||U==="admin")return [];
+  var reg=shiftRegFor(month),tm=x126Add(td(),1),out=[],seen={};
+  function add(k,prev,when){
+    if(seen[k]||String(k).slice(0,7)!==month||k>tm||x126Work(shiftDays[k]))return;
+    try{if(x112Closed(k))return}catch(e){}
+    seen[k]=1;out.push({k:k,when:x126When(k)||when||"前日",prev:prev||""});
+  }
+  if(reg&&reg.days)Object.keys(reg.days).forEach(function(k){var r=reg.days[k];if(x126Work(r))add(k,r.start+"〜"+r.end)});
+  Object.keys(X126.extra).forEach(function(k){var x=X126.extra[k];if(x&&x.month===month)add(k,x.prev,x.when)});
+  out.sort(function(a,b){return a.k<b.k?-1:(a.k>b.k?1:0)});
+  return out;
+}
+/* 書いた理由の控え（この端末・人ごと） */
+function x126Key(){return "x126r-"+(U&&U!=="admin"?U.id:"")}
+function x126All(){try{return JSON.parse(localStorage.getItem(x126Key())||"{}")||{}}catch(e){return {}}}
+function x126Get(k){return String(x126All()[k]||"")}
+function x126Set(k,v){var o=x126All();v=String(v==null?"":v);if(v)o[k]=v.slice(0,200);else delete o[k];try{localStorage.setItem(x126Key(),JSON.stringify(o))}catch(e){}}
+function x126Bad(t){
+  var s=String(t==null?"":t).replace(/[\s　。、．，.,・!！?？\-－ー~〜「」『』()（）\[\]［］]/g,"");
+  if(s.length<2)return "休む理由を入れてください（2文字以上）";
+  if(X126.ng.indexOf(s)>=0)return "「"+String(t).trim()+"」ではなく、休む理由を書いてください";
+  return "";
+}
+function x126Payload(month){var o={};x126LeaveDays(month).forEach(function(d){var r=x126Get(d.k).trim();if(r)o[d.k]=r});return o}
+function x126PL(){try{return x126Payload(shiftMonth)}catch(e){return {}}}
+/* 確かめの画面・手動のメールに足す文 */
+function x126CT(){
+  try{var L=x126LeaveDays(shiftMonth);if(!L.length)return "";
+    return "\n\n🚨 急な休み（理由つき）\n"+L.map(function(d){return x126Md(d.k)+" "+d.when+"："+x126Get(d.k).trim()}).join("\n")}catch(e){return ""}
+}
+function x126BT(){
+  try{var L=x126LeaveDays(shiftMonth);if(!L.length)return "";
+    return "\n\n--- 急な休み（当日・前日）の理由 ---\n"+L.map(function(d){return x126Md(d.k)+" "+d.when+"（予定 "+d.prev+"）："+x126Get(d.k).trim()}).join("\n")}catch(e){return ""}
+}
+/* 「申請する」「修正申請」：理由がいる日があれば、先に理由を入れる画面を出す */
+var x126Submit0=submitShift;
+submitShift=function(mode){
+  if(X126.pass||!U||U==="admin")return x126Submit0(mode);
+  try{x112ShiftClean(false)}catch(e0){}
+  var L=[];try{L=x126LeaveDays(shiftMonth)}catch(e1){L=[]}
+  if(!L.length)return x126Submit0(mode);
+  if(!Object.keys(shiftDays).length||shiftValidate(shiftDays,shiftMonth).length)return x126Submit0(mode);   /* 入力の誤りは、先にこれまでどおり知らせる */
+  X126.dlg={mode:mode,month:shiftMonth,tried:false};
+  vib(20);render();
+};
+function x126DlgHtml(){
+  var D=X126.dlg;if(!D)return "";
+  if(V!=="shift"||D.month!==shiftMonth||!U||U==="admin"){X126.dlg=null;return ""}
+  var L=x126LeaveDays(D.month);
+  if(!L.length){X126.dlg=null;return ""}
+  var h='<div id="x126Dlg" role="dialog" aria-modal="true" aria-labelledby="x126Ttl" style="position:fixed;inset:0;background:rgba(15,23,42,.62);z-index:296;display:flex;align-items:flex-end;justify-content:center">';
+  h+='<div style="background:#fff;border-radius:20px 20px 0 0;width:100%;max-width:480px;max-height:90vh;overflow-y:auto">';
+  h+='<div style="padding:14px 16px;border-bottom:1px solid #e2e8f0;display:flex;align-items:center;gap:8px;position:sticky;top:0;background:#fff;z-index:1"><b id="x126Ttl" style="flex:1;color:#b91c1c;font-size:15.5px">📝 休む理由を入れてください（必須）</b><button type="button" data-x126="close" aria-label="閉じる" style="font-size:22px;color:#94a3b8;background:none;border:none;width:34px;height:34px">✕</button></div>';
+  h+='<div style="padding:12px 16px 16px">';
+  h+='<div style="background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:9px 11px;font-size:11.5px;color:#7f1d1d;line-height:1.7;margin-bottom:12px">きょう・あす（過ぎた日も）の出勤の予定を休みにするときは、<b>休む理由</b>が必要です。理由は、管理者へのメールと、シフトの記録に残ります。</div>';
+  L.forEach(function(d,i){
+    var v=x126Get(d.k),bad=D.tried?x126Bad(v):"",bg=d.when==="当日"?"#dc2626":(d.when==="前日"?"#f59e0b":"#64748b");
+    h+='<div class="x126Day" data-k="'+d.k+'" style="border:1.5px solid '+(bad?"#ef4444":"#e2e8f0")+';border-radius:12px;padding:10px 11px;margin-bottom:10px">';
+    h+='<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><b style="font-size:14px;color:#0f172a">'+x126Md(d.k)+'</b><span style="font-size:10.5px;font-weight:900;color:#fff;background:'+bg+';border-radius:6px;padding:1px 7px">'+x126WhenTxt(d.when)+'</span></div>';
+    h+='<div style="font-size:11.5px;color:#475569;margin:3px 0 7px">予定 '+htmlEsc(d.prev||"—")+' → <b style="color:#b91c1c">休み</b></div>';
+    h+='<div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px">';
+    X126.chips.forEach(function(c){h+='<button type="button" data-x126="chip" data-k="'+d.k+'" data-v="'+htmlEsc(c)+'" style="padding:6px 10px;border:1px solid #cbd5e1;border-radius:14px;background:#f8fafc;color:#334155;font-size:12px;font-weight:700;font-family:inherit">'+htmlEsc(c)+'</button>'});
+    h+='</div>';
+    h+='<label for="x126r_'+d.k+'" style="font-size:11px;font-weight:800;color:#334155">休む理由 <span style="color:#dc2626">*必須</span></label>';
+    h+='<textarea id="x126r_'+d.k+'" rows="3" maxlength="200" placeholder="例：朝から38度の熱があり、病院に行きます" style="width:100%;box-sizing:border-box;margin-top:3px;padding:10px;border:1.5px solid '+(bad?"#ef4444":"#cbd5e1")+';border-radius:10px;font-size:14px;font-family:inherit;resize:vertical">'+htmlEsc(v)+'</textarea>';
+    if(bad)h+='<div role="alert" style="font-size:11px;color:#b91c1c;font-weight:700;margin-top:3px">⚠️ '+htmlEsc(bad)+'</div>';
+    if(i===0&&L.length>1)h+='<button type="button" data-x126="same" style="margin-top:6px;padding:7px 10px;border:1px solid #93c5fd;border-radius:8px;background:#eff6ff;color:#1d4ed8;font-size:11.5px;font-weight:800;font-family:inherit">↓ この理由を、ほかの日にも入れる</button>';
+    h+='</div>';
+  });
+  h+='<div style="display:grid;grid-template-columns:1fr 1.4fr;gap:8px;margin-top:4px">';
+  h+='<button type="button" data-x126="close" style="padding:13px;border:1.5px solid #cbd5e1;border-radius:12px;background:#fff;color:#475569;font-weight:800;font-size:13px;font-family:inherit">戻る（申請しない）</button>';
+  h+='<button type="button" id="x126Next" data-x126="next" style="padding:13px;border:none;border-radius:12px;background:#b91c1c;color:#fff;font-weight:800;font-size:14px;font-family:inherit">この理由で次へ</button>';
+  h+='</div></div></div></div>';
+  return h;
+}
+function x126Grab(){try{Array.prototype.slice.call(document.querySelectorAll('[id^="x126r_"]')).forEach(function(t){x126Set(t.id.slice(6),t.value)})}catch(e){}}
+document.addEventListener("input",function(e){var t=e.target;if(t&&t.id&&String(t.id).indexOf("x126r_")===0)x126Set(t.id.slice(6),t.value)},true);
+document.addEventListener("click",function(e){
+  var b=e.target&&e.target.closest?e.target.closest("[data-x126]"):null;if(!b)return;
+  var a=b.getAttribute("data-x126"),D=X126.dlg;
+  x126Grab();
+  if(a==="close"){X126.dlg=null;render();return}
+  if(!D)return;
+  if(a==="chip"){
+    var k=b.getAttribute("data-k"),c=b.getAttribute("data-v"),cur=x126Get(k).trim();
+    x126Set(k,cur?(cur.indexOf(c)>=0?cur:cur+"／"+c):c);vib(15);render();return;
+  }
+  if(a==="same"){
+    var L=x126LeaveDays(D.month),v0=L.length?x126Get(L[0].k).trim():"";
+    if(!v0){flash("⚠️ 先に、いちばん上の日の理由を入れてください");return}
+    L.slice(1).forEach(function(d){x126Set(d.k,v0)});vib(15);render();return;
+  }
+  if(a==="next"){
+    var L2=x126LeaveDays(D.month),bads=L2.filter(function(d){return x126Bad(x126Get(d.k))});
+    if(bads.length){D.tried=true;vib([100,60,100]);flash("⚠️ 休む理由を入れてください（"+bads.map(function(d){return x126Md(d.k)}).join("・")+"）");render();return}
+    var mode=D.mode;X126.dlg=null;X126.pass=true;
+    try{submitShift(mode)}finally{X126.pass=false}
+    return;
+  }
+});
+/* 申請できたとき：この月の控えた理由を消す */
+function x126Saved(res){
+  var m=normMonth((res&&res.month)||shiftMonth),o=x126All();
+  Object.keys(o).forEach(function(k){if(String(k).slice(0,7)===m)delete o[k]});
+  try{localStorage.setItem(x126Key(),JSON.stringify(o))}catch(e){}
+  Object.keys(X126.extra).forEach(function(k){if(String(k).slice(0,7)===m)delete X126.extra[k]});
+}
+/* サーバーが「理由が足りない」と返したとき（端末の「登録済み」の控えが古かったとき） */
+function x126NeedFromServer(mode,res){
+  var m=normMonth((res&&res.month)||shiftMonth);
+  ((res&&res.leaveDays)||[]).forEach(function(d){if(d&&d.date)X126.extra[d.date]={month:m,when:d.when||"",prev:d.prev||""}});
+  if(shiftSubmitState){shiftSubmitState.phase="need";shiftSubmitState.message="休む理由が必要です"}
+  vib([100,60,100]);flash("📝 休む理由が必要です。理由を入れて、もう一度申請してください");
+  if(V==="shift"&&shiftMonth===m&&x126LeaveDays(m).length)X126.dlg={mode:mode,month:m,tried:true};
+  try{fetchShiftStatus()}catch(eF){}
+  render();
+}
+/* 開き直したあとに返事が届いたとき（送る前に、アプリが閉じられていたとき） */
+function x126Orphan(item,j){
+  var m=normMonth(item&&item.month);
+  ((j&&j.leaveDays)||[]).forEach(function(d){if(d&&d.date)X126.extra[d.date]={month:m,when:d.when||"",prev:d.prev||""}});
+  shiftSubmitState={month:m,mode:item&&item.type==="shift_modify"?"modify":"apply",phase:"need",requestId:(item&&item.requestId)||"",at:Date.now(),message:"休む理由が必要です"};
+  flash("📝 シフトの申請に、休む理由が必要です。シフトの画面で理由を入れて、もう一度申請してください");
+  render();
+}
+/* シフトの画面の知らせ */
+function x126ShiftBanner(){
+  if(!U||U==="admin")return "";
+  var L=x126LeaveDays(shiftMonth),need=!!(shiftSubmitState&&shiftSubmitState.month===shiftMonth&&shiftSubmitState.phase==="need");
+  if(!L.length&&!need)return "";
+  var h='<div role="alert" id="x126Ban" style="background:#fef2f2;border:1.5px solid #ef4444;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:12px;color:#991b1b;font-weight:700;line-height:1.65">';
+  if(need)h+='📝 休む理由が足りないため、申請はまだ保存されていません。<br>';
+  if(L.length)h+='🚨 急な休み（当日・前日）：'+L.map(function(d){return x126Md(d.k)+d.when}).join("・")+'<br><span style="font-weight:400">「'+(shiftRegFor(shiftMonth)?"修正申請":"申請する")+'」を押すと、休む理由を入れる画面が出ます（必須）。</span>';
+  return h+'</div>';
+}
+/* 日ごとの画面の知らせ */
+function x126DayNote(k){
+  if(!U||U==="admin")return "";
+  var reg=shiftRegFor(String(k).slice(0,7)),r=reg&&reg.days?reg.days[k]:null,w=x126When(k);
+  if(!x126Work(r)||!w)return "";
+  try{if(x112Closed(k))return ""}catch(e){}
+  return '<div id="x126Note" style="background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:9px 11px;margin:-6px 0 12px;font-size:11.5px;color:#991b1b;line-height:1.65">📝 この日は出勤の予定が登録されています（'+htmlEsc(r.start+"〜"+r.end)+'）。<b>'+x126WhenTxt(w)+'</b>で休みにするときは、申請のときに<b>休む理由</b>の入力が必要です（管理者へのメールに載ります）。</div>';
+}
+/* 管理者：承認待ちの申請・シフト表の一覧・きょうとあすの急な休み */
+function x126AP(x){try{return (x&&x.leave)?'<div class="x126Leave" style="font-size:11px;color:#b91c1c;font-weight:800;margin-top:3px;line-height:1.55">🚨 急な休み：'+htmlEsc(x.leave)+'</div>':""}catch(e){return ""}}
+function x126AR(s){try{return (s&&s.leave)?'<tr><td colspan="5" class="x126Leave" style="padding:0 6px 7px;font-size:10.5px;color:#b91c1c;font-weight:700;line-height:1.5">🚨 急な休み：'+htmlEsc(s.leave)+'</td></tr>':""}catch(e){return ""}}
+function x126AdmSoon(s){
+  var L=s&&s.leaveSoon;if(!L||!L.length)return "";
+  var h='<div id="x126Soon" style="background:#fff;border-radius:14px;padding:12px;margin-bottom:12px;border:2px solid #ef4444;box-shadow:0 2px 10px rgba(239,68,68,.15)"><div style="font-size:14px;font-weight:800;color:#b91c1c;margin-bottom:6px">🚨 きょう・あすの急な休み（'+L.length+'件）</div>';
+  L.forEach(function(x){
+    h+='<div style="padding:7px 0;border-top:1px solid #fee2e2"><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span style="font-size:10px;font-weight:900;color:#fff;background:'+(x.day==="きょう"?"#dc2626":"#f59e0b")+';border-radius:6px;padding:1px 6px">'+htmlEsc(x.day||"")+'</span><b style="font-size:13px">'+htmlEsc(x.name)+'</b><span style="font-size:12px;color:#334155">'+htmlEsc(x.md)+'</span><span style="font-size:10.5px;color:#64748b">予定 '+htmlEsc(x.prev||"—")+'</span></div>';
+    h+='<div style="font-size:12px;color:#7f1d1d;margin-top:2px">休む理由：'+htmlEsc(x.reason||"—")+'</div><div style="font-size:10px;color:#94a3b8">受付 '+htmlEsc(x.at||"")+'（'+htmlEsc(x.when||"")+'の申請）</div></div>';
+  });
+  return h+'</div>';
+}
 
 /* v54: 前回のセッションが生きていれば、入り直さずに続きから再開する */
 (function(){

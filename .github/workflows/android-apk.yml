@@ -1,0 +1,128 @@
+# 発信アプリ（川嶋 SIM発信）の APK を、自動で作る。
+# - android/ を変えて main に入れると動く。手で動かすときは「Actions → 発信アプリ（APK）を作る → Run workflow」
+# - できた APK は、この実行の「Artifacts」と、GitHub の「Releases」に置く
+# - Secrets に ENGINE_URL と ENGINE_RELEASE_KEY を入れておくと、エンジンへも自動で届け、各スマホに「新しい版があります」と出る
+# - 署名の鍵は Secrets の KMDIALER_KEYSTORE_B64 と KMDIALER_KEYSTORE_PASSWORD（必須。エンジンの管理画面「端末・SIM → 署名の鍵を作る」で作る）。
+#   リポジトリは公開なので、鍵はリポジトリに置かない
+# - Variables に KM_ENGINE_HOSTS（例：kawashima-sim.up.railway.app）を入れると、アプリはそのエンジンにだけつながる
+name: 発信アプリ（APK）を作る
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - '.github/workflows/android-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: false
+
+jobs:
+  # 署名の鍵（Secrets）があるか。無いとき：main への push では知らせて止める（失敗にしない）。手で動かしたときは失敗にする
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.c.outputs.ready }}
+    steps:
+      - id: c
+        env:
+          KS_B64: ${{ secrets.KMDIALER_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.KMDIALER_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            MSG="署名の鍵がまだありません。エンジンの管理画面「端末・SIM → 🔑 署名の鍵を作る」で作り、GitHub の Secrets に KMDIALER_KEYSTORE_B64 と KMDIALER_KEYSTORE_PASSWORD を入れてから「Run workflow」を押してください（鍵はリポジトリには置きません）"
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+              echo "::error title=署名の鍵がありません::$MSG"; exit 1
+            fi
+            echo "::notice title=APK は作りませんでした::$MSG"
+          fi
+
+  build:
+    needs: check
+    if: needs.check.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ENGINE_URL: ${{ secrets.ENGINE_URL }}
+      ENGINE_RELEASE_KEY: ${{ secrets.ENGINE_RELEASE_KEY }}
+      KM_ENGINE_HOSTS: ${{ vars.KM_ENGINE_HOSTS }}
+      KS_B64: ${{ secrets.KMDIALER_KEYSTORE_B64 }}
+      KS_PASS: ${{ secrets.KMDIALER_KEYSTORE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Android SDK（35）
+        run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0" > /dev/null
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: 版の番号
+        run: echo "KM_VERSION_CODE=$((100 + ${GITHUB_RUN_NUMBER}))" >> "$GITHUB_ENV"
+
+      - name: 署名の鍵（Secrets から）
+        run: |
+          if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ]; then
+            echo "::error title=署名の鍵がありません::エンジンの管理画面「端末・SIM → 🔑 署名の鍵を作る」で鍵を作り、GitHub の Secrets に KMDIALER_KEYSTORE_B64 と KMDIALER_KEYSTORE_PASSWORD を入れてから、もう一度動かしてください（鍵はリポジトリには置きません）"
+            exit 1
+          fi
+          printf '%s' "$KS_B64" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/release.p12"
+          echo "::add-mask::$KS_PASS"
+          echo "KM_KEYSTORE=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
+          echo "KM_KEYSTORE_PASSWORD=$KS_PASS" >> "$GITHUB_ENV"
+          keytool -list -keystore "$RUNNER_TEMP/release.p12" -storetype PKCS12 -storepass "$KS_PASS" -alias kmdialer > /dev/null && echo "鍵を読めました（別名 kmdialer）"
+
+      - name: APK を作る
+        run: gradle -p android assembleRelease --no-daemon --stacktrace
+
+      - name: ファイルの名前をそろえる
+        run: |
+          mkdir -p out
+          cp android/app/build/outputs/apk/release/app-release.apk "out/kawashima-sim-dialer-1.0.${KM_VERSION_CODE}.apk"
+          sha256sum out/*.apk | tee out/SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kawashima-sim-dialer-1.0.${{ env.KM_VERSION_CODE }}
+          path: out/
+          retention-days: 90
+
+      - name: 端末の守り（番号の決まり）のテスト
+        run: gradle -p android testDebugUnitTest --no-daemon
+
+      - name: エンジンへ届ける（各スマホに新しい版を知らせる）
+        if: env.ENGINE_URL != '' && env.ENGINE_RELEASE_KEY != ''
+        run: |
+          curl --fail-with-body --retry 3 -sS -X PUT \
+            -H "X-Release-Key: ${ENGINE_RELEASE_KEY}" \
+            -H "Content-Type: application/vnd.android.package-archive" \
+            --data-binary @"out/kawashima-sim-dialer-1.0.${KM_VERSION_CODE}.apk" \
+            "${ENGINE_URL%/}/api/release/apk?versionCode=${KM_VERSION_CODE}&versionName=1.0.${KM_VERSION_CODE}"
+
+      - name: GitHub のリリースに置く
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: kmdialer-v1.0.${{ env.KM_VERSION_CODE }}
+          name: 川嶋 SIM発信 1.0.${{ env.KM_VERSION_CODE }}
+          body: |
+            発信アプリ（Android）の新しい版です。スマホでこの APK をダウンロードして開き、「インストール」（または「更新」）を押してください。
+            エンジンに届けている場合は、各スマホのアプリにも「新しい版があります」と出ます。
+          files: |
+            out/*.apk
+            out/SHA256SUMS.txt

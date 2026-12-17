@@ -27,6 +27,10 @@ export const DEFAULTS = {
     returnToApp: true,     // 通話が終わったら、アプリの画面に戻す
     incomingPopup: true,   // 折り返しの着信で、相手の情報を出す
   },
+  archive: {
+    folder: 'E:\\a_アポインター音声\\ｈ_架電ログ', // パソコン（外付け HDD）の保存先
+    keepDaysAfter: 7,      // パソコンに保存できた録音を、エンジンに置いておく日数（過ぎたら消す）
+  },
   recordings: {
     retentionDays: 45,     // エンジンに置いておく日数（過ぎたら消す。ドライブへ送った分はドライブに残る）
   },

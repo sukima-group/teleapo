@@ -256,4 +256,33 @@ create table if not exists presence_log (
 create index if not exists presence_log_agent on presence_log(agent_id, at desc);
 `,
   },
+  {
+    id: 3,
+    name: 'recording-archive-pc',
+    sql: `
+create table if not exists archivers (
+  id bigserial primary key,
+  name text not null,
+  token_hash text not null unique,
+  created_by text,
+  created_at timestamptz not null default now(),
+  last_seen_at timestamptz,
+  last_ip text,
+  status jsonb not null default '{}'::jsonb,
+  revoked boolean not null default false
+);
+create table if not exists archive_codes (
+  code_hash text primary key,
+  created_by text,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null,
+  used_at timestamptz,
+  attempts int not null default 0
+);
+alter table recordings add column if not exists archived_at timestamptz;
+alter table recordings add column if not exists archive_path text;
+alter table recordings add column if not exists archiver_id bigint;
+create index if not exists recordings_unarchived on recordings(id) where archived_at is null and deleted_at is null;
+`,
+  },
 ];

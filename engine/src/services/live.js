@@ -104,6 +104,22 @@ export class Live {
           from recordings where deleted_at is null and created_at > now() - interval '2 days'`);
       if (g.failed + g.retrying > 0) out.push({ level: g.failed ? 'error' : 'warn', kind: 'gas_relay_fail', text: `v126 のドライブへの録音の送信が ${g.failed + g.retrying} 件、うまくいっていません（設定 → v126 との連携 → 「つながるか試す」。名簿の PIN が v126 と同じかも確かめてください）` });
     } catch { /* 何もしない */ }
+    // 録音の保存先（パソコンの外付け HDD）
+    try {
+      const pcs = await this.db.many('select name, last_seen_at, status from archivers where not revoked');
+      if (pcs.length) {
+        const p = await this.db.one(`select count(*)::int as n from recordings where archived_at is null and deleted_at is null and storage_key is not null and created_at < now() - interval '90 minutes'`);
+        const seen = Math.max(...pcs.map((x) => (x.last_seen_at ? new Date(x.last_seen_at).getTime() : 0)));
+        const ago = seen ? Math.round((Date.now() - seen) / 60000) : null;
+        if (p.n > 0) out.push({ level: 'warn', kind: 'archive_pending', text: `パソコン（外付け HDD）にまだ保存できていない録音が ${p.n} 件あります${ago !== null ? `（パソコンからの最後の連絡：${ago}分前）` : ''}。パソコンの電源と、外付け HDD のつなぎを確かめてください` });
+        for (const x of pcs) {
+          const st = x.status || {};
+          if (st.folderOk === false) out.push({ level: 'error', kind: 'archive_folder', text: `${x.name}：保存先のフォルダ（${st.folder || ''}）が見つかりません。外付け HDD がつながっているか確かめてください` });
+          else if (typeof st.freeBytes === 'number' && st.freeBytes < 5 * 1024 ** 3) out.push({ level: 'warn', kind: 'archive_space', text: `${x.name}：外付け HDD の空きが ${(st.freeBytes / 1024 ** 3).toFixed(1)}GB です。古い録音を移すか、HDD を替えてください` });
+          if (st.lastError) out.push({ level: 'warn', kind: 'archive_error', text: `${x.name}：録音の保存でエラー（${st.lastError}）` });
+        }
+      }
+    } catch { /* 何もしない */ }
     return out;
   }
 

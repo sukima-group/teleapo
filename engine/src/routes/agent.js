@@ -79,6 +79,19 @@ export function registerAgent(r, ctx) {
     const b = await readJson(req);
     return { call: await ctx.calls.dispose(a, b) };
   });
+  /** 文字起こし（スピーカー通話）の文字を、SV の画面へ流す（エンジンには残さない） */
+  r.post('/api/agent/live/transcript', async (req) => {
+    const a = await agentAuth(ctx, req);
+    const lim = rl.hit(`tx:${a.id}`, 240, 60000);
+    if (!lim.ok) throw new HttpError(429, 'rate', '文字起こしの送りが多すぎます');
+    return ctx.coach.transcript(a, await readJson(req));
+  });
+  /** SV のささやきを見た（「了解」） */
+  r.post('/api/agent/whisper/ack', async (req) => {
+    const a = await agentAuth(ctx, req);
+    const b = await readJson(req);
+    return ctx.coach.ack(a, b.id);
+  });
   r.post('/api/agent/presence', async (req) => {
     const a = await agentAuth(ctx, req);
     const b = await readJson(req);

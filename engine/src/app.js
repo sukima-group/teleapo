@@ -19,6 +19,7 @@ import { Releases } from './services/releases.js';
 import { Jobs } from './services/jobs.js';
 import { Live } from './services/live.js';
 import { Analytics } from './services/analytics.js';
+import { Coach } from './services/coach.js';
 import { registerPublic } from './routes/public.js';
 import { registerConsole } from './routes/console.js';
 import { registerAgent } from './routes/agent.js';
@@ -57,6 +58,7 @@ export async function createApp(cfg, { log = console } = {}) {
   ctx.jobs = new Jobs(ctx);
   ctx.analytics = new Analytics(ctx);
   ctx.live = new Live(ctx);
+  ctx.coach = new Coach(ctx);
   await ctx.settings.load();
 
   const router = new Router();
@@ -134,6 +136,7 @@ export async function createApp(cfg, { log = console } = {}) {
 
   async function close() {
     for (const t of timers) clearInterval(t);
+    ctx.coach.stop();
     hub.closeAll();
     const closed = new Promise((r) => server.close(() => r()));
     // 待機中（keep-alive）の接続は、すぐ閉じる。動いている要求は、終わるまで少し待つ

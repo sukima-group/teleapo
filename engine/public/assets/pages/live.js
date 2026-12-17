@@ -1,9 +1,12 @@
 // ライブ：だれが・いま何をしているか（1秒ごとに時間が進む）・きょうの数字・知らせ
-import { html, useState, useEffect, useRef, get, fmtSec, fmtDur, fmtTime, ago, pct, STATE_BADGE, resultBadge, Bars, useNow, Err, END_REASON } from '../lib.js';
+import { html, useState, useEffect, useRef, get, post, fmtSec, fmtDur, fmtTime, ago, pct, STATE_BADGE, resultBadge, Bars, useNow, Err, END_REASON, Modal } from '../lib.js';
 import { onLive } from '../bus.js';
 
-export function LivePage({ liveOn }) {
+export function LivePage({ liveOn, user }) {
   const [snap, setSnap] = useState(null);
+  const [coachFor, setCoachFor] = useState(null);   // 文字で聞く・ささやく の相手
+  const [txAt, setTxAt] = useState({});             // アポインターごとの、文字起こしが最後に届いた時刻
+  const coach = !!user && ['owner', 'admin', 'supervisor'].includes(user.role);
   const [err, setErr] = useState(null);
   const now = useNow(1000);
   const timer = useRef(null);
@@ -12,6 +15,8 @@ export function LivePage({ liveOn }) {
     reload();
     const off = onLive((ev, d) => {
       if (ev === 'open') { reload(); return; }
+      if (ev === 'tx') { setTxAt((m) => ({ ...m, [d.agentId]: Date.now() })); return; }
+      if (ev === 'whisper' || ev === 'whisperAck') return;
       setSnap((s) => {
         if (!s) return s;
         if (ev === 'agent') return { ...s, agents: upsert(s.agents, { ...d, _at: Date.now() }, 'id') };
@@ -50,7 +55,7 @@ export function LivePage({ liveOn }) {
     <div class="tile"><div class="l">稼働中</div><div class="v num">${snap.agents.filter((a) => a.state.key !== 'offline').length}<small>/ ${snap.agents.length}人</small></div></div>
   </div>
   ${snap.alerts.length ? html`<div class="card"><h2>⚠️ 知らせ <small>${snap.alerts.length}件</small></h2>${snap.alerts.slice(0, 12).map((a) => html`<div class="alert ${a.level}">${a.level === 'error' ? '🔴' : a.level === 'warn' ? '🟠' : 'ℹ️'} <span>${a.text}</span></div>`)}</div>` : null}
-  <div class="agents">${agents.map((a) => html`<${AgentCard} a=${a} now=${now} key=${a.id}/>`)}
+  <div class="agents">${agents.map((a) => html`<${AgentCard} a=${a} now=${now} key=${a.id} txOn=${now - (txAt[a.id] || 0) < 20000} onCoach=${coach ? () => setCoachFor(a) : null}/>`)}
     ${!agents.length ? html`<div class="card empty">アポインターがまだいません。「アポインター」で追加して、接続コードを配ってください。</div>` : null}
   </div>
   <div class="grid g2">
@@ -63,10 +68,11 @@ export function LivePage({ liveOn }) {
       <span class="mono small">${c.talkSec ? fmtSec(c.talkSec) : ''}</span>${resultBadge(c)}</div>`)}
       ${!snap.recent.length ? html`<div class="empty">まだ通話がありません</div>` : null}</div></div>
   </div>
-  ${snap.unassigned?.length ? html`<div class="card"><h2>📱 アポインターに割り当てていない端末</h2>${snap.unassigned.map((d) => html`<div class="small">${d.name}（${d.model || ''}）${d.online ? ' ・ つながっています' : ''}</div>`)}<div class="small muted" style="margin-top:6px">「端末・SIM」で割り当てます。</div></div>` : null}`;
+  ${snap.unassigned?.length ? html`<div class="card"><h2>📱 アポインターに割り当てていない端末</h2>${snap.unassigned.map((d) => html`<div class="small">${d.name}（${d.model || ''}）${d.online ? ' ・ つながっています' : ''}</div>`)}<div class="small muted" style="margin-top:6px">「端末・SIM」で割り当てます。</div></div>` : null}
+  ${coachFor ? html`<${CoachModal} a=${coachFor} onClose=${() => setCoachFor(null)}/>` : null}`;
 }
 
-function AgentCard({ a, now }) {
+function AgentCard({ a, now, txOn, onCoach }) {
   const [cls, label] = STATE_BADGE[a.state.key] || ['b-gray', a.state.label];
   const since = a.state.sinceSec + Math.max(0, Math.round((now - (a._at || now)) / 1000));
   const c = a.call;
@@ -86,7 +92,69 @@ function AgentCard({ a, now }) {
       ${typeof dev.signal === 'number' ? html`<span>📶${dev.signal}/4 ${dev.network || ''}</span>` : null}
       ${!dev.online ? html`<span>最後 ${ago(dev.lastSeenAt)}</span>` : null}` : html`<span>発信アプリ未接続</span>`}
       ${a.today.lastAt ? html`<span>最後の発信 ${fmtTime(a.today.lastAt)}</span>` : null}</div>
+    ${onCoach ? html`<div class="coachrow">${txOn ? html`<span class="badge b-blue blink">📝 文字起こし中</span>` : null}<span class="sp"></span>
+      <button class="btn sub sm" data-coach=${a.id} onClick=${onCoach}>👂 聞く・💬 ささやく</button></div>` : null}
   </div>`;
+}
+
+/** 文字で聞く・ささやく（SV）。音声は Android のきまりで取れないため、アプリの文字起こしを流し、文字でささやく */
+const QUICK = ['ゆっくり・はっきり', '日程は2択で', '決裁者を確認して', '共感してから切り返し', 'クロージングへ', '一度、要件を確認'];
+function CoachModal({ a, onClose }) {
+  const [v, setV] = useState(null);
+  const [lines, setLines] = useState([]);
+  const [interim, setInterim] = useState('');
+  const [whs, setWhs] = useState([]);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const [note, setNote] = useState('');
+  const box = useRef(null);
+  const load = () => get(`/api/live/coach/${a.id}`).then((r) => { setV(r); setLines(r.transcript?.lines || []); setInterim(r.transcript?.interim || ''); setWhs(r.whispers || []); setErr(null); }).catch(setErr);
+  useEffect(() => {
+    load();
+    const off = onLive((ev, d) => {
+      if (ev === 'open') { load(); return; }
+      if (d.agentId !== a.id) return;
+      if (ev === 'tx') { setLines((ls) => (d.reset ? d.add : [...ls, ...d.add]).slice(-400)); setInterim(d.interim || ''); }
+      if (ev === 'whisper') setWhs((ws) => (ws.some((w) => w.id === d.id) ? ws : [...ws, d]).slice(-20));
+      if (ev === 'whisperAck') setWhs((ws) => ws.map((w) => (w.id === d.id ? { ...w, ackAt: d.at } : w)));
+    });
+    return off;
+  }, [a.id]);
+  useEffect(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; }, [lines, interim]);
+  const send = async () => {
+    const t = text.trim();
+    if (!t || busy) return;
+    setBusy(true); setNote('');
+    try {
+      const r = await post(`/api/live/coach/${a.id}/whisper`, { text: t });
+      setText('');
+      setWhs((ws) => (ws.some((w) => w.id === r.whisper.id) ? ws : [...ws, r.whisper]).slice(-20));
+      if (!r.whisper.delivered) setNote('⚠️ アプリが開いていないため、届きませんでした（アポインターが川嶋メソッドのアプリを開いているときに届きます）');
+    } catch (e) { setNote(`⚠️ ${e.message}`); }
+    setBusy(false);
+  };
+  return html`<${Modal} title=${`👂 ${a.name} さん：文字で聞く・ささやく`} onClose=${onClose} wide=${true}>
+    <${Err} e=${err}/>
+    <div class="small muted" style="margin-bottom:6px">${v?.transcript ? `文字起こし：${fmtTime(v.transcript.startedAt)} から　` : ''}${v ? (v.appOpen ? '📱 アプリは開いています' : '📱 アプリは閉じています') : ''}</div>
+    <div class="txbox" ref=${box} id="coachTx">
+      ${lines.map((l) => html`<div class="txl"><span class="mono muted">${fmtSec(l.t)}</span> ${l.text}</div>`)}
+      ${interim ? html`<div class="txl muted">… ${interim}</div>` : null}
+      ${!lines.length && !interim ? html`<div class="muted small">まだ文字が届いていません。アポインターがスピーカー通話にして、アプリの「🎙 文字起こし」を使うと、ここに会話が文字で流れます（通話の音声は、Android のきまりでアプリから取れないため、文字で聞きます）。</div>` : null}
+    </div>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin:10px 0 6px">${QUICK.map((q) => html`<button class="btn ghost sm" onClick=${() => setText(q)}>${q}</button>`)}</div>
+    <div class="row" style="gap:8px">
+      <input type="text" id="coachIn" style="flex:1" maxlength="140" placeholder="アポインターの画面に出す文字（相手には聞こえません）" value=${text}
+        onInput=${(e) => setText(e.target.value)} onKeyDown=${(e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); send(); } }}/>
+      <button class="btn" id="coachSend" disabled=${busy || !text.trim()} onClick=${send}>💬 ささやく</button>
+    </div>
+    ${note ? html`<div class="small" style="margin-top:6px;color:#b45309">${note}</div>` : null}
+    ${whs.length ? html`<div class="feed" style="margin-top:10px">${[...whs].reverse().map((w) => html`<div class="it">
+      <span class="mono small muted" style="width:44px">${fmtTime(w.at)}</span><span style="width:70px;font-weight:700">${w.from}</span>
+      <span style="flex:1;min-width:0">${w.text}</span>
+      <span class="small">${w.ackAt ? '✅ 了解' : w.delivered ? '📨 届いた' : '⚠️ 届かず'}</span></div>`)}</div>` : null}
+    <div class="small muted" style="margin-top:10px">ささやきは、アポインターのアプリの画面に出ます（相手には聞こえません）。文字起こしはエンジンに残さず、30分で消えます。ささやいた内容は監査ログに残ります。</div>
+  </${Modal}>`;
 }
 
 function upsert(list, item, key) {

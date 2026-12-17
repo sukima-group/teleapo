@@ -166,3 +166,10 @@ textarea{min-height:90px;resize:vertical}
   .main{padding:14px 12px 90px}
   .g2,.g3,.g4{grid-template-columns:1fr}
 }
+
+/* v127：文字で聞く・ささやく */
+.agent .coachrow{display:flex;align-items:center;gap:6px;margin-top:8px}
+.agent .coachrow .sp{flex:1}
+.txbox{height:300px;overflow:auto;background:#0f172a;color:#e2e8f0;border-radius:12px;padding:10px 12px;font-size:13.5px;line-height:1.7}
+.txbox .txl .mono{font-size:11px;margin-right:4px}
+.txbox .muted{color:#94a3b8}

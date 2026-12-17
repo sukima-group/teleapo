@@ -334,6 +334,14 @@ function validateSetting(key, v) {
     case 'call': num('talkThresholdSec', 1, 600); num('dialAckTimeoutSec', 5, 60); num('maxCallMin', 10, 600); num('shortFailSec', 0, 30); return out;
     case 'device': boo('recordingSync'); boo('logExternal'); boo('returnToApp'); boo('incomingPopup'); return out;
     case 'recordings': num('retentionDays', 1, 3650); return out;
+    case 'archive':
+      num('keepDaysAfter', 0, 365);
+      if (has('folder')) {
+        const f = String(o.folder).trim();
+        if (!/^([A-Za-z]:\\|\\\\)[^<>"|?*\u0000-\u001f]*$/.test(f) || f.length > 200) throw bad('bad_folder', '保存先は E:\\フォルダ名 のように、ドライブから入れてください');
+        out.folder = f.replace(/\\+$/, '');
+      }
+      return out;
     case 'gas':
       boo('enabled'); boo('relayRecordings');
       if (has('url')) {

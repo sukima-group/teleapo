@@ -1,5 +1,5 @@
 // 設定：発信のペース・通話・端末・録音・v126 のドライブ・AI・SMS・回線の健康・外部への知らせ・利用者・架電禁止・システム
-import { html, useState, useEffect, get, put, post, patch, del, Err, toast, Modal, fmtDT } from '../lib.js';
+import { html, useState, useEffect, get, put, post, patch, del, Err, toast, Modal, fmtDT, ago } from '../lib.js';
 import { ROLE } from '../bus.js';
 
 const DOWS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -15,6 +15,7 @@ export function SettingsPage({ user }) {
   if (!s) return html`<div class="top"><h1>設定</h1></div><${Err} e=${err}/>`;
   return html`<div class="top"><h1>設定</h1></div>
   <${System}/>
+  <${Archive} v=${s.archive} save=${save}/>
   <div class="grid g2">
     <${Pacing} v=${s.pacing} save=${save}/>
     <${Device} v=${s.device} call=${s.call} rec=${s.recordings} save=${save}/>
@@ -188,4 +189,46 @@ function System() {
       <span>接続中 <b>${s.connections}</b></span>
       <span>公開URL：<span class="mono">${s.publicUrl}</span></span>
     </div></div>`;
+}
+
+/** 録音の保存先（パソコンの外付け HDD）：パソコンの「録音の保存」をつなぐ・状態・解除 */
+function Archive({ v, save }) {
+  const [st, setSt] = useState(null);
+  const [code, setCode] = useState(null);
+  const [ask, setAsk] = useState(null);
+  const [f, setF] = useState({ folder: v?.folder || '', keepDaysAfter: v?.keepDaysAfter ?? 7 });
+  const load = () => get('/api/archive/status').then(setSt).catch(() => {});
+  useEffect(() => { load(); const t = setInterval(load, 30000); return () => clearInterval(t); }, []);
+  const issue = async () => { try { setCode(await post('/api/archive/code')); } catch (e) { toast(`⚠️ ${e.message}`); } };
+  const unlink = async (id) => { try { await del(`/api/archive/pcs/${id}`); toast('解除しました'); setAsk(null); load(); } catch (e) { toast(`⚠️ ${e.message}`); } };
+  const gb = (b) => (typeof b === 'number' ? `${(b / 1024 ** 3).toFixed(1)}GB` : '—');
+  return html`<div class="card" id="archiveCard"><h2>💾 録音の保存先 <small>パソコンの外付け HDD</small></h2>
+    <div class="small muted" style="margin-bottom:8px">パソコンの「録音の保存」が、数分ごとにエンジンから新しい録音と通話の一覧（架電ログ）を取りにきて、下のフォルダに保存します（結果が入った通話から。入らないときは30分後）。保存できた録音は、エンジンからは ${f.keepDaysAfter} 日で消します。</div>
+    <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
+      <div class="field" style="flex:2;min-width:260px;margin:0"><label>保存先のフォルダ（パソコン）</label><input type="text" id="archFolder" value=${f.folder} onInput=${(e) => setF({ ...f, folder: e.target.value })}/></div>
+      <div class="field" style="width:200px;margin:0"><label>保存後にエンジンに置く日数</label><input type="number" min="0" max="365" value=${f.keepDaysAfter} onInput=${(e) => setF({ ...f, keepDaysAfter: Number(e.target.value) })}/></div>
+      <button class="btn sm" onClick=${() => save('archive', f).then(load)}>保存</button>
+    </div>
+    ${st ? html`<div class="small" style="margin-top:8px">まだパソコンに保存していない録音 <b>${st.pending.count}</b>件（${gb(st.pending.bytes)}）・きょう保存 <b>${st.archivedToday}</b>件・エンジンの録音の置き場 ${gb(st.engineStorage.bytes)} / 5GB</div>` : null}
+    <div style="margin-top:6px">${(st?.pcs || []).map((p) => html`<div class="row" key=${p.id} style="gap:10px;align-items:center;padding:7px 0;border-top:1px solid var(--line);flex-wrap:wrap">
+      <b>🖥 ${p.name}</b>
+      <span class="small">${p.lastSeenAt ? `最後の連絡 ${ago(p.lastSeenAt)}` : 'まだ連絡なし'}</span>
+      <span class="small">${p.status.folderOk === false ? '⚠️ フォルダが見つからない（外付け HDD を確かめる）' : p.status.folderOk ? '✅ フォルダ OK' : ''}</span>
+      <span class="small">${typeof p.status.freeBytes === 'number' ? `空き ${gb(p.status.freeBytes)}` : ''}</span>
+      ${p.status.lastError ? html`<span class="small" style="color:#b45309">⚠️ ${p.status.lastError}</span>` : null}
+      <span style="flex:1"></span>
+      ${ask === p.id ? html`<button class="btn red sm" onClick=${() => unlink(p.id)}>本当に解除</button><button class="btn ghost sm" onClick=${() => setAsk(null)}>やめる</button>` : html`<button class="btn ghost sm" onClick=${() => setAsk(p.id)}>解除</button>`}
+    </div>`)}
+    ${st && !st.pcs.length ? html`<div class="small muted">まだパソコンをつないでいません。</div>` : null}</div>
+    <div class="row" style="gap:8px;margin-top:10px"><button class="btn" id="archCode" onClick=${issue}>🔗 パソコンをつなぐ</button>
+      <a class="btn sub" href="/archive/setup.cmd" download>⬇️ 設定ファイル（Windows）</a></div>
+    ${code ? html`<div style="margin-top:10px;background:#f8fafc;border-radius:12px;padding:10px 12px">
+      <div>つなぐコード（${code.expiresInMin}分だけ・1回だけ）：<b class="mono" id="archCodeVal" style="font-size:22px;letter-spacing:2px">${code.code}</b></div>
+      <ol class="small" style="margin:8px 0 0 18px;line-height:1.9">
+        <li>外付け HDD をつないだパソコンで、「⬇️ 設定ファイル（Windows）」を押してダウンロード（ブラウザーに確かめられたら「保存」）</li>
+        <li>ダウンロードした <b>kawashima-rec-setup.cmd</b> をダブルクリック（「Windows によって PC が保護されました」と出たら「詳細情報」→「実行」）</li>
+        <li>黒い画面に、このコードを入れる → 保存先のフォルダを確かめて Enter</li>
+        <li>あとは、パソコンにログインしているあいだ、数分ごとに自動で保存します（パソコンを入れなおしたあとも、自動で始まります）</li>
+      </ol></div>` : null}
+  </div>`;
 }

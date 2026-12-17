@@ -20,6 +20,8 @@ import { Jobs } from './services/jobs.js';
 import { Live } from './services/live.js';
 import { Analytics } from './services/analytics.js';
 import { Coach } from './services/coach.js';
+import { Archive } from './services/archive.js';
+import { registerArchive } from './routes/archive.js';
 import { registerPublic } from './routes/public.js';
 import { registerConsole } from './routes/console.js';
 import { registerAgent } from './routes/agent.js';
@@ -59,6 +61,7 @@ export async function createApp(cfg, { log = console } = {}) {
   ctx.analytics = new Analytics(ctx);
   ctx.live = new Live(ctx);
   ctx.coach = new Coach(ctx);
+  ctx.archive = new Archive(ctx);
   await ctx.settings.load();
 
   const router = new Router();
@@ -66,6 +69,7 @@ export async function createApp(cfg, { log = console } = {}) {
   registerConsole(router, ctx);
   registerAgent(router, ctx);
   registerDevice(router, ctx);
+  registerArchive(router, ctx);
 
   const https = !!cfg.secureCookies;
   async function handle(req, res) {

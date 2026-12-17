@@ -1,4 +1,4 @@
-// 管理画面（ライブ）の「👂 聞く・💬 ささやく」を、本物のブラウザー（Chrome）で確かめる。
+// 管理画面の「👂 聞く・💬 ささやく」（ライブ）と「💾 録音の保存先」（設定）を、本物のブラウザー（Chrome）で確かめる。
 //   node test-e2e/console-coach.e2e.mjs [Chrome の場所]
 // 架空のデータだけを使う（実在の名前は使わない）。E2E_DOCS にフォルダを入れると、説明書用の画面を残す
 import assert from 'node:assert/strict';
@@ -75,6 +75,41 @@ try {
   await check('閉じると、ライブの画面に戻る。ページのエラーが無い', async () => {
     await page.click('.modal button:has-text("閉じる")');
     await until(async () => (await page.$('#coachTx')) === null, 5000);
+    assert.deepEqual(errors, []);
+  });
+
+  // ───────────────── 録音の保存先（パソコンの外付け HDD） ─────────────────
+  await check('設定：「💾 録音の保存先」に、保存先のフォルダ（初期）と、設定ファイルのダウンロードが出る', async () => {
+    await page.goto(`${E.base}/#/settings`);
+    await page.waitForSelector('#archiveCard', { timeout: 10000 });
+    assert.equal(await page.inputValue('#archFolder'), 'E:\\a_アポインター音声\\ｈ_架電ログ');
+    assert.equal(await page.getAttribute('#archiveCard a[download]', 'href'), '/archive/setup.cmd');
+    assert.ok((await page.innerText('#archiveCard')).includes('まだパソコンをつないでいません'));
+  });
+  let pcToken = null;
+  await check('「🔗 パソコンをつなぐ」→ コードが出る → パソコンがつなぐ → 名前・フォルダ OK・空きが出る', async () => {
+    await page.click('#archCode');
+    await page.waitForSelector('#archCodeVal', { timeout: 8000 });
+    const code = (await page.innerText('#archCodeVal')).trim();
+    assert.match(code, /^[A-Z2-9]{8}$/);
+    const r = await fetch(`${E.base}/api/pc/link`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, name: '事務所のパソコン' }) }).then((x) => x.json());
+    pcToken = r.token;
+    await fetch(`${E.base}/api/pc/heartbeat`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${pcToken}` }, body: JSON.stringify({ folder: r.folder, folderOk: true, freeBytes: 812 * 1024 ** 3, version: '1.0.0' }) });
+    await page.goto(`${E.base}/#/live`); await page.goto(`${E.base}/#/settings`);
+    await until(async () => (await page.innerText('#archiveCard')).includes('事務所のパソコン'), 8000);
+    const t = await page.innerText('#archiveCard');
+    assert.ok(t.includes('フォルダ OK') && t.includes('空き 812.0GB'), t);
+    if (process.env.E2E_DOCS) { await sleep(300); await page.locator('#archiveCard').screenshot({ path: `${process.env.E2E_DOCS}/console-07-archive.png` }); }
+  });
+  await check('保存先のフォルダを変えて保存できる。解除すると、そのパソコンは使えなくなる', async () => {
+    await page.fill('#archFolder', 'F:\\録音\\架電ログ');
+    await page.click('#archiveCard button:has-text("保存")');
+    await until(async () => (await E.ctx.settings.get('archive')).folder === 'F:\\録音\\架電ログ', 8000);
+    await page.click('#archiveCard button:has-text("解除")');
+    await page.click('#archiveCard button:has-text("本当に解除")');
+    await until(async () => (await page.innerText('#archiveCard')).includes('まだパソコンをつないでいません'), 8000);
+    const res = await fetch(`${E.base}/api/pc/pending`, { headers: { Authorization: `Bearer ${pcToken}` } });
+    assert.equal(res.status, 401);
     assert.deepEqual(errors, []);
   });
   await context.close();

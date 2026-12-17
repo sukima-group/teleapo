@@ -105,7 +105,7 @@ export class Recordings {
   /** 再生（管理画面）。だれが聞いたかを残す */
   async open(uid, user, ip) {
     const r = await this.get(uid);
-    if (r.deleted_at) throw notFound('この録音は保存期間を過ぎたため、エンジンからは消えています（ドライブに送った分は、ドライブにあります）');
+    if (r.deleted_at) throw notFound(r.archived_at ? `この録音はパソコンに保存済みのため、エンジンからは消しました（保存先：${r.archive_path || 'パソコン'}）` : 'この録音は保存期間を過ぎたため、エンジンからは消えています（ドライブに送った分は、ドライブにあります）');
     if (!this.storage.exists(r.storage_key)) throw notFound('録音のファイルが見つかりません');
     await audit(this.db, { actor: `user:${user.id}`, action: 'recording.play', target: `recording:${r.uid}`, ip });
     return { file: this.storage.pathOf(r.storage_key), mime: r.mime, name: r.file_name };
@@ -122,11 +122,14 @@ export class Recordings {
   async retention() {
     const days = (await this.ctx.settings.get('recordings')).retentionDays || 45;
     const old = await this.db.many(`select id, storage_key from recordings where deleted_at is null and created_at < now() - ($1 || ' days')::interval limit 500`, [String(days)]);
-    for (const r of old) {
+    // パソコン（外付け HDD）に保存できたものは、保存後の日数（初期7日）で消す
+    const keep = (await this.ctx.settings.get('archive'))?.keepDaysAfter ?? 7;
+    const saved = await this.db.many(`select id, storage_key from recordings where deleted_at is null and archived_at is not null and archived_at < now() - ($1 || ' days')::interval limit 500`, [String(keep)]);
+    for (const r of [...old, ...saved]) {
       this.storage.remove(r.storage_key);
       await this.db.query('update recordings set deleted_at = now() where id = $1', [r.id]);
     }
-    return old.length;
+    return old.length + saved.length;
   }
 }
 

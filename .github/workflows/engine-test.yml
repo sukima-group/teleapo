@@ -34,3 +34,5 @@ jobs:
         run: |
           npm i --no-save --no-audit --no-fund playwright-core@1
           node test-e2e/pwa-x127.e2e.mjs .. "$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"
+      - name: 管理画面の「👂 聞く・💬 ささやく」を、Chrome で確かめる
+        run: node test-e2e/console-coach.e2e.mjs "$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"

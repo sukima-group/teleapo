@@ -5,7 +5,7 @@ import { Settings, DEFAULTS } from '../services/settings.js';
 import { audit, listAudit } from '../services/audit.js';
 import { normPhone, clampStr, jstDate, fmtPhone } from '../util.js';
 import { gasPing } from '../services/gas.js';
-import { requirePerm } from '../services/auth.js';
+import { requirePerm, can } from '../services/auth.js';
 import { generateSigningKey } from '../services/releases.js';
 
 export function registerConsole(r, ctx) {
@@ -75,8 +75,25 @@ export function registerConsole(r, ctx) {
   r.get('/api/live/snapshot', async (req) => { await consoleUser(ctx, req, 'live:read'); return ctx.live.snapshot(); });
   r.get('/api/live/stream', async (req, res) => {
     const u = await consoleUser(ctx, req, 'live:read');
-    ctx.hub.open(req, res, { channels: ['live'], kind: 'console', meta: { userId: u.id } });
+    // 文字起こし・ささやき（coach）は、聞いてよい役割（所有者・管理者・SV）にだけ流す
+    ctx.hub.open(req, res, { channels: can(u.role, 'live:coach') ? ['live', 'coach'] : ['live'], kind: 'console', meta: { userId: u.id } });
     return undefined;
+  });
+  // 文字で聞く・ささやく
+  r.get('/api/live/coach/:id', async (req, res, { params }) => {
+    await consoleUser(ctx, req, 'live:coach');
+    const a = await ctx.agents.get(params.id);
+    return { agent: { id: a.id, name: a.name }, ...ctx.coach.view(a.id) };
+  });
+  r.post('/api/live/coach/:id/whisper', async (req, res, { params, ip }) => {
+    const u = await consoleUser(ctx, req, 'live:coach');
+    const lim = rl.hit(`whisper:${u.id}`, 30, 60000);
+    if (!lim.ok) throw new HttpError(429, 'rate', 'ささやきが多すぎます。少し待ってください');
+    const a = await ctx.agents.get(params.id);
+    const b = await readJson(req);
+    const w = ctx.coach.whisper(u, a, b.text);
+    await audit(ctx.db, { actor: `user:${u.id}`, action: 'live.whisper', target: `agent:${a.id}`, detail: { text: w.text, delivered: w.delivered }, ip });
+    return { whisper: w };
   });
 
   // ───── アポインター ─────

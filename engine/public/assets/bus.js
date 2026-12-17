@@ -13,7 +13,7 @@ export function startLive(setOn) {
     if (stop) return;
     es = new EventSource('/api/live/stream');
     es.onopen = () => { retry = 1000; setOn(true); for (const f of liveBus.subs) f('open', {}); };
-    for (const ev of ['call', 'device', 'agent', 'incoming', 'sms', 'devlog']) {
+    for (const ev of ['call', 'device', 'agent', 'incoming', 'sms', 'devlog', 'tx', 'whisper', 'whisperAck']) {
       es.addEventListener(ev, (m) => {
         let d = {}; try { d = JSON.parse(m.data); } catch { /* 空 */ }
         for (const f of liveBus.subs) f(ev, d);

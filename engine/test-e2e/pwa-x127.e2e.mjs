@@ -54,7 +54,8 @@ const web = http.createServer((req, res) => {
   if (!f.startsWith(REPO) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.statusCode = 404; return res.end(); }
   res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
   // アプリの名簿の PIN 101 の名前は、テストの間だけ架空の名前（山田花子）にする（画面の例・テストに、実在の名前を出さないため）
-  if (path.basename(f) === 'index.html') return res.end(fs.readFileSync(f, 'utf8').replace(/\{id:"s101",nm:"[^"]*",pin:"101",sh:"[^"]*"\}/, '{id:"s101",nm:"山田花子",pin:"101",sh:"山田"}'));
+  if (path.basename(f) === 'index.html') return res.end(fs.readFileSync(f, 'utf8').replace(/\{id:"s101",nm:"[^"]*",pin:"101",sh:"[^"]*"\}/, '{id:"s101",nm:"山田花子",pin:"101",sh:"山田"}')
+    .replace('var X127C={', 'window.__km=function(s){return eval(s)};var X127C={'));   // テストのときだけ：文字起こしを、まねて動かす
   fs.createReadStream(f).pipe(res);
 });
 await new Promise((r) => web.listen(0, '127.0.0.1', r));
@@ -268,6 +269,35 @@ try {
     await page.click('#rb button:nth-child(2)'); // 再架電 → 予定の画面が出るので、ここでは保存しない
   });
 
+  // ───────────────── 文字で聞く・ささやく ─────────────────
+  await check('文字で聞く：スピーカー通話の文字起こしが、その場で SV の画面（エンジン）へ流れ、「SV にも見えます」と出る', async () => {
+    const tx = () => ctx.coach.view(agent.id).transcript;
+    await page.evaluate(() => window.__km("trReset();trOn=true;tsec=4;trText=appendTr(trText,trStamp(4),'お世話になっております、山田です');trInterim='ご担当の方は';trPaint();render();1"));
+    await until(async () => (tx()?.lines || []).length === 1 && tx().interim === 'ご担当の方は', 8000);
+    assert.deepEqual(tx().lines.map((l) => [l.t, l.text]), [[4, 'お世話になっております、山田です']]);
+    assert.ok(await page.isVisible('#x127cShare'));
+    // 続きは足される
+    await page.evaluate(() => window.__km("tsec=12;trText=appendTr(trText,trStamp(12),'介護の人材の件でお電話しました');trInterim='';trPaint();1"));
+    await until(async () => tx().lines.length === 2 && tx().interim === '', 8000);
+    assert.equal(tx().lines[1].t, 12);
+    // 新しい通話（文字起こしを空にした）：前の文字は消える
+    await page.evaluate(() => window.__km("trReset();trOn=true;tsec=2;trText=appendTr(trText,trStamp(2),'もしもし');trPaint();1"));
+    await until(async () => tx().lines.length === 1 && tx().lines[0].text === 'もしもし', 8000);
+    await page.evaluate(() => window.__km("trReset();render();1"));
+    assert.equal(await page.isVisible('#x127cShare'), false);
+  });
+  await check('ささやく：SV の文字が画面の上に出て（相手には聞こえない）、「了解」で SV に既読が返る', async () => {
+    const w = ctx.coach.whisper({ id: 0, name: 'SV' }, agent, '日程は2択で');
+    assert.equal(w.delivered, 1);
+    await page.waitForSelector('#x127cWh', { timeout: 8000 });
+    const t = await page.innerText('#x127cWh');
+    assert.ok(t.includes('日程は2択で') && t.includes('相手には聞こえません'), t);
+    await shot(page, 'pwa-08-whisper', { clip: { x: 0, y: 0, width: 400, height: 250 } });
+    await page.click('[data-x127c="ack"]');
+    await until(async () => !!ctx.coach.view(agent.id).whispers.find((x) => x.id === w.id)?.ackAt, 8000);
+    assert.equal(await page.isVisible('#x127cWh'), false);
+  });
+
   assert.deepEqual(A.errors.filter((e) => !/ResizeObserver/.test(e)), [], `ページのエラー: ${A.errors.join(' / ')}`);
   await A.context.close();
 
@@ -291,8 +321,8 @@ try {
     await until(async () => (await G2.page.innerText('body')).includes('SIM発信エンジンにつなげませんでした'), 15000);
     assert.equal(await G2.page.evaluate(() => localStorage.getItem('km127-s101')), null);
     // 会社のエンジンの場所が決まっているとき（X127_ENGINE_HOSTS）：ほかの場所へは問い合わせず、その旨を出す
-    const hosts = await G2.page.evaluate(() => (typeof X127_ENGINE_HOSTS !== 'undefined' ? X127_ENGINE_HOSTS.length : 0));
-    if (hosts) assert.ok((await G2.page.innerText('body')).includes('会社のエンジンとして登録されていません'));
+    const hosts = /var X127_ENGINE_HOSTS=\[\s*"/.test(fs.readFileSync(path.join(REPO, 'index.html'), 'utf8'));
+    if (hosts) assert.ok((await G2.page.innerText('body')).includes('会社のエンジンとして登録されていません'), 'つなぎ先の確かめ（X127_ENGINE_HOSTS）が効いていない');
   });
   await G2.context.close();
 

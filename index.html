@@ -89,6 +89,8 @@ kbd{display:inline-block;padding:1px 6px;border:1px solid #cbd5e1;border-bottom-
    - 📶 SIM発信：スマホの SIM で発信し、本当の会話の秒数で結果の入力へ（SIM発信エンジン engine/ と発信アプリ android/ につなぐ。つないでいない人は何も変わらない）。部品は x127
    - 📋 発信のしかたの取り違えを防ぐ（「コピーしました」「…貼り付けました」と出て番号が二重になる件）：スマホ・タブレットで Zoom Phone・PC発信に切りかえるときは確かめる。
      切りかえたあと 8秒は「元に戻す」。コピーする設定のあいだは発信ボタンとそのすぐ下に、いまの設定と「戻す」。スマホでは PC発信・「📋 番号をコピー」を出さない（PC発信は自動で戻す）。部品は x127m
+   - 👂 文字で聞く・💬 ささやく（エンジンにつないでいる人）：スピーカー通話の「文字起こし」の文字を、その場で SV の画面へ流す（エンジンには残さない）。
+     SV が打った短い文字を、画面の上に出す（相手には聞こえない）。「了解」で SV に既読が返る。
    v126 変更（2026-12-16。詳しくは README.md）:
    - 📝 当日・前日の休みの申請は、休む理由が必要：シフトの画面で、登録済みの出勤の日を「休み」「削除」にして申請・修正申請するとき、
      その日が、きょう（当日）・あす（前日）・過ぎた日なら、休む理由を入れる画面が出る（入れるまで送れない）。理由は管理者へのメールとシフトの記録に残る。
@@ -23001,6 +23003,7 @@ function x127Open(){
     es.addEventListener("device",function(m){try{var d=JSON.parse(m.data);if(!X127.dev||X127.dev.id===d.id||d.online)X127.dev=d;render()}catch(e){}});
     es.addEventListener("call",function(m){try{x127OnCall(JSON.parse(m.data))}catch(e){}});
     es.addEventListener("incoming",function(m){try{x127OnIncoming(JSON.parse(m.data))}catch(e){}});
+    es.addEventListener("whisper",function(m){try{x127cOnWhisper(JSON.parse(m.data))}catch(e){}});   /* v127: SV のささやき */
     es.addEventListener("sms",function(m){try{var d=JSON.parse(m.data);X127.smsMsg=d.status==="delivered"?"✅ SMS が届きました":d.status==="sent"?"📤 SMS を送りました":d.status==="failed"?"⚠️ SMS を送れませんでした："+(d.error||""):"";render()}catch(e){}});
   }).catch(function(e){
     X127.sseOn=false;
@@ -23611,6 +23614,88 @@ document.addEventListener("click",function(e){
   }catch(err){}
 });
 
+
+/* ═══════════ v127: SV に文字で聞いてもらう・SV のささやき（SIM発信エンジン） ═══════════
+   通話の音声は、Android のきまりでアプリから取れません。そこで、エンジンにつないでいる人だけ：
+   ・スピーカー通話の「文字起こし」の文字を、その場で SV の画面へ流す（エンジンには残らない・30分で消える）
+   ・SV のささやき（文字）を、画面の上に出す（相手には聞こえない）。「了解」で SV に既読が返る */
+var X127C={lastLen:0,q:[],interim:"",lastInterim:"",tm:null,busy:false,resetNext:true,fails:0,wh:null};
+function x127cOn(){try{return !!(U&&U!=="admin"&&x127Linked()&&X127.cfg.on!==false)}catch(e){return false}}
+/* 「[MM:SS] 文字」の行 → {t,text} */
+function x127cLine(s){
+  s=String(s||"").trim();if(!s)return null;
+  var m=s.match(/^\[(\d+):(\d\d)\]\s*([\s\S]*)$/);
+  if(m)return m[3].trim()?{t:(+m[1])*60+(+m[2]),text:m[3].trim()}:null;
+  return {t:Math.max(0,tsec||0),text:s};
+}
+/* 文字起こしの表示が変わるたびに（trPaint のあと）：新しく確定した行と、途中の文字を、送る列に入れる */
+function x127cTick(){
+  if(!x127cOn())return;
+  var t=String(trText||"");
+  if(t.length<X127C.lastLen){X127C.resetNext=true;X127C.lastLen=0;X127C.q=[]}   /* 新しい通話（文字起こしを空にした） */
+  if(t.length>X127C.lastLen){
+    var add=t.slice(X127C.lastLen).split("\n");X127C.lastLen=t.length;
+    add.forEach(function(s){var l=x127cLine(s);if(l)X127C.q.push(l)});
+    if(X127C.q.length>120)X127C.q=X127C.q.slice(-120);
+  }
+  X127C.interim=String(trInterim||"").slice(0,300);
+  x127cSoon();
+}
+function x127cSoon(ms){
+  if(X127C.tm)return;
+  X127C.tm=setTimeout(function(){X127C.tm=null;x127cFlush()},ms||(X127C.q.length?500:1200));
+}
+function x127cFlush(){
+  if(!x127cOn()||X127C.busy)return;
+  var interim=X127C.interim;
+  if(!X127C.q.length&&!X127C.resetNext&&interim===X127C.lastInterim)return;
+  var lines=X127C.q.splice(0,30);
+  var body={lines:lines,interim:interim};
+  if(X127C.resetNext)body.reset=true;
+  try{if(X127.call&&X127.call.id)body.callUid=String(X127.call.id)}catch(e){}
+  X127C.busy=true;
+  x127Api("POST","/api/agent/live/transcript",body,8000).then(function(){
+    X127C.busy=false;X127C.fails=0;X127C.resetNext=false;X127C.lastInterim=interim;
+    if(X127C.q.length||X127C.interim!==X127C.lastInterim)x127cSoon();
+  },function(){
+    X127C.busy=false;X127C.fails++;
+    X127C.q=lines.concat(X127C.q).slice(-120);   /* 届かなかった行は、次にまとめて送る */
+    if(X127C.fails<6)x127cSoon(3000*X127C.fails);
+  });
+}
+/* SV のささやき（エンジンから） */
+function x127cOnWhisper(d){
+  if(!d||!d.text||!U||U==="admin")return;
+  X127C.wh={id:String(d.id||""),from:String(d.from||"SV"),text:String(d.text).slice(0,140),at:d.at||Date.now()};
+  try{vib([80,60,80])}catch(e){}
+  try{render()}catch(e2){}
+}
+function x127cAck(){
+  var w=X127C.wh;X127C.wh=null;render();
+  if(w&&w.id&&x127Linked())x127Api("POST","/api/agent/whisper/ack",{id:w.id},8000).catch(function(){});
+}
+function x127cOverlay(){
+  if(!U||U==="admin")return "";
+  var h="",w=X127C.wh;
+  if(w){
+    h+='<div id="x127cWh" role="alert" style="position:fixed;left:8px;right:8px;top:8px;z-index:997;background:#1e1b4b;color:#fff;border-radius:14px;padding:11px 14px;box-shadow:0 10px 30px rgba(0,0,0,.35);line-height:1.6">'+
+      '<div style="font-size:11.5px;color:#c7d2fe;font-weight:800">💬 '+htmlEsc(w.from)+' さんから（相手には聞こえません）</div>'+
+      '<div style="font-size:17px;font-weight:900;margin-top:2px;word-break:break-word">'+htmlEsc(w.text)+'</div>'+
+      '<button data-x127c="ack" style="margin-top:8px;width:100%;padding:10px;border:none;border-radius:10px;background:#a5b4fc;color:#1e1b4b;font-weight:900;font-size:14px;font-family:inherit">了解</button></div>';
+  }
+  if(trOn&&x127cOn())h+='<div id="x127cShare" style="position:fixed;left:8px;bottom:8px;z-index:996;pointer-events:none;background:rgba(30,27,75,.85);color:#e0e7ff;border-radius:999px;padding:4px 10px;font-size:11px;font-weight:700">👂 文字起こしは SV にも見えます</div>';
+  return h;
+}
+/* 文字起こしの表示のあとに、送る */
+var x127cTrP0=trPaint;
+trPaint=function(){var r=x127cTrP0.apply(this,arguments);try{x127cTick()}catch(e){}return r};
+/* 画面の上に出す（発信のしかたの確認・元に戻す の後ろに） */
+var x127cOv0=x127mOverlay;
+x127mOverlay=function(){var h="";try{h=x127cOv0()||""}catch(e){}try{h+=x127cOverlay()}catch(e2){}return h};
+document.addEventListener("click",function(e){
+  var el=e.target&&e.target.closest?e.target.closest("[data-x127c]"):null;if(!el)return;
+  if(el.getAttribute("data-x127c")==="ack"){e.preventDefault();x127cAck()}
+});
 
 /* v54: 前回のセッションが生きていれば、入り直さずに続きから再開する */
 (function(){

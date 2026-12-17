@@ -7,8 +7,8 @@ const AGENT_TTL_MS = 400 * 86400000;
 
 export const ROLE_PERMS = {
   owner: ['*'],
-  admin: ['settings:write', 'users:write', 'agents:write', 'devices:write', 'recordings:read', 'calls:read', 'calls:write', 'live:read', 'analytics:read', 'audit:read', 'sms:write', 'dnc:write'],
-  supervisor: ['agents:write', 'devices:write', 'recordings:read', 'calls:read', 'calls:write', 'live:read', 'analytics:read', 'sms:write', 'dnc:write'],
+  admin: ['settings:write', 'users:write', 'agents:write', 'devices:write', 'recordings:read', 'calls:read', 'calls:write', 'live:read', 'live:coach', 'analytics:read', 'audit:read', 'sms:write', 'dnc:write'],
+  supervisor: ['agents:write', 'devices:write', 'recordings:read', 'calls:read', 'calls:write', 'live:read', 'live:coach', 'analytics:read', 'sms:write', 'dnc:write'],
   viewer: ['calls:read', 'live:read', 'analytics:read'],
 };
 export function can(role, perm) {

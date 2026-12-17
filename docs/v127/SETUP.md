@@ -81,7 +81,7 @@
 
 1. v127 の PR をマージします（GitHub Pages が `index.html` を v127 にします）。
 2. アプリは、次に開いたときに v127 になります。**GAS は v126 のままです**（「サーバーが古い」とは出ません）。
-3. （おすすめ）`index.html` の `var X127_ENGINE_HOSTS=[];` に、エンジンの場所を入れると、ほかの場所へのリンクではつながらなくなります。例：`var X127_ENGINE_HOSTS=["xxxx.up.railway.app"];`
+3. `index.html` の `var X127_ENGINE_HOSTS=[…];` に、会社のエンジンの場所が入っています（2026年12月18日：`engine-production-ce3dc6b4.up.railway.app`）。ほかの場所へのリンクでは、つながりません。エンジンの場所を変えたときは、ここも変えます。
 
 ## 6. アポインターをつなぐ
 

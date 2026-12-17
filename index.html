@@ -22929,7 +22929,7 @@ function x127Unlink(byServer){
 function x127PendingLink(){try{var p=JSON.parse(sessionStorage.getItem("km127-pending")||"null");if(p&&Date.now()-p.at<30*60000)return p}catch(e){}return null}
 /* 会社のエンジンの場所。入れておくと、ほかの場所へのリンクではつながらない（例：["kawashima-sim.up.railway.app"]）。
    空のときは、つなぐ前に、つなぎ先を画面に出して確かめる */
-var X127_ENGINE_HOSTS=[];
+var X127_ENGINE_HOSTS=["engine-production-ce3dc6b4.up.railway.app"];   /* v127: 会社のエンジン（Railway の kawashima-sim-engine）。エンジンの場所を変えたら、ここも変える */
 function x127HostOf(u){try{return new URL(u).host}catch(e){return ""}}
 function x127NormPin(p){var d=String(p||"").replace(/\D/g,"");while(d.length&&d.length<3)d="0"+d;return d}
 function x127LinkDone(){try{sessionStorage.removeItem("km127-pending")}catch(e){}}

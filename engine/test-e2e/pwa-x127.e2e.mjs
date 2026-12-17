@@ -290,6 +290,9 @@ try {
   await check('知らないつなぎ先のリンク：届かなければ、何もつながない', async () => {
     await until(async () => (await G2.page.innerText('body')).includes('SIM発信エンジンにつなげませんでした'), 15000);
     assert.equal(await G2.page.evaluate(() => localStorage.getItem('km127-s101')), null);
+    // 会社のエンジンの場所が決まっているとき（X127_ENGINE_HOSTS）：ほかの場所へは問い合わせず、その旨を出す
+    const hosts = await G2.page.evaluate(() => (typeof X127_ENGINE_HOSTS !== 'undefined' ? X127_ENGINE_HOSTS.length : 0));
+    if (hosts) assert.ok((await G2.page.innerText('body')).includes('会社のエンジンとして登録されていません'));
   });
   await G2.context.close();
 

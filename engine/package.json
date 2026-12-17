@@ -1,0 +1,25 @@
+{
+  "name": "kawashima-sim-engine",
+  "version": "1.0.0",
+  "private": true,
+  "description": "川嶋メソッド テレアポ業務管理システム v127 — SIM発信エンジン（端末の SIM 回線で発信し、通話を正確に記録・可視化するサーバー）",
+  "type": "module",
+  "main": "server.js",
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "PORT=8787 DATA_DIR=./.data node --watch server.js",
+    "test": "node --test --test-concurrency=1 \"test/**/*.test.js\"",
+    "sim": "node test/sim/device-sim.js"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "0.6.3",
+    "htm": "3.1.1",
+    "node-forge": "1.4.5",
+    "pg": "8.23.1",
+    "preact": "11.3.0",
+    "qrcode-generator": "2.0.4"
+  }
+}

@@ -1,0 +1,8 @@
+node_modules
+test
+test-e2e
+scripts
+*.log
+.env
+.env.*
+data

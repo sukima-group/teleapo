@@ -80,6 +80,10 @@ export function registerConsole(r, ctx) {
     return undefined;
   });
   // 文字で聞く・ささやく
+  r.get('/api/live/coach-alerts', async (req) => {
+    await consoleUser(ctx, req, 'live:coach');
+    return { alerts: ctx.coach.recentAlerts() };
+  });
   r.get('/api/live/coach/:id', async (req, res, { params }) => {
     await consoleUser(ctx, req, 'live:coach');
     const a = await ctx.agents.get(params.id);
@@ -334,6 +338,14 @@ function validateSetting(key, v) {
     case 'call': num('talkThresholdSec', 1, 600); num('dialAckTimeoutSec', 5, 60); num('maxCallMin', 10, 600); num('shortFailSec', 0, 30); return out;
     case 'device': boo('recordingSync'); boo('logExternal'); boo('returnToApp'); boo('incomingPopup'); return out;
     case 'recordings': num('retentionDays', 1, 3650); return out;
+    case 'coach':
+      if (has('alertWords')) {
+        if (!Array.isArray(o.alertWords)) throw bad('bad_words', 'キーワードは一覧で入れてください');
+        const w = [...new Set(o.alertWords.map((x) => String(x || '').replace(/\s+/g, ' ').trim()).filter((x) => x))];
+        if (w.length > 40 || w.some((x) => x.length > 20)) throw bad('bad_words', 'キーワードは40個まで・1つ20文字までです');
+        out.alertWords = w;
+      }
+      return out;
     case 'archive':
       num('keepDaysAfter', 0, 365);
       if (has('folder')) {

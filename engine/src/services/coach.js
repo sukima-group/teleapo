@@ -18,9 +18,15 @@ export function cleanText(s, n) {
   return t.length > n ? t.slice(0, n) : t;
 }
 
+/** 見くらべる形（全角・半角や空白のちがいを、そろえる） */
+const norm = (s) => String(s || '').normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+
 export class Coach {
   constructor(ctx) {
     this.ctx = ctx;
+    this.alerts = [];       // キーワードの知らせ（新しい順・50件まで。メモリーだけ）
+    this.alertAt = new Map(); // agentId|言葉 -> 最後に知らせた時刻（同じ言葉は1分に1回）
+    this.words = { at: 0, list: [] };
     this.tx = new Map(); // agentId -> { callUid, lines:[{t,text,at}], interim, startedAt, updatedAt }
     this.wh = new Map(); // agentId -> [{ id, from, fromId, text, at, delivered, ackAt }]
     this.timer = setInterval(() => this.sweep(), 60000);
@@ -31,6 +37,8 @@ export class Coach {
 
   sweep(now = Date.now()) {
     for (const [k, v] of this.tx) if (now - v.updatedAt > KEEP_MS) this.tx.delete(k);
+    for (const [k, t] of this.alertAt) if (now - t > 3600000) this.alertAt.delete(k);
+    this.alerts = this.alerts.filter((a) => now - a.at < KEEP_MS * 4);
     for (const [k, arr] of this.wh) {
       const keep = arr.filter((w) => now - w.at < WH_KEEP_MS);
       if (keep.length) this.wh.set(k, keep); else this.wh.delete(k);
@@ -38,7 +46,7 @@ export class Coach {
   }
 
   /** アプリから：新しく確定した行と、認識の途中の文字。reset（新しい通話のはじめ）で、前の文字は消す */
-  transcript(agent, b = {}) {
+  async transcript(agent, b = {}) {
     const now = Date.now();
     const callUid = typeof b.callUid === 'string' && b.callUid ? cleanText(b.callUid, 40) : null;
     let cur = this.tx.get(agent.id);
@@ -60,7 +68,39 @@ export class Coach {
     cur.interim = cleanText(b.interim, MAX_LINE);
     cur.updatedAt = now;
     this.ctx.hub.publish('coach', 'tx', { agentId: agent.id, callUid: cur.callUid, add, interim: cur.interim, reset, at: now });
+    if (add.length) await this.checkWords(agent, add, now);
     return { ok: true, lines: cur.lines.length };
+  }
+
+  async alertWords() {
+    if (Date.now() - this.words.at > 30000) {
+      const s = await this.ctx.settings.get('coach');
+      this.words = { at: Date.now(), list: (s?.alertWords || []).map((w) => ({ w, n: norm(w) })).filter((x) => x.n) };
+    }
+    return this.words.list;
+  }
+  /** 新しい行にキーワードがあれば、SV の画面（coach）へ知らせる */
+  async checkWords(agent, lines, now = Date.now()) {
+    const words = await this.alertWords();
+    if (!words.length) return;
+    for (const l of lines) {
+      const t = norm(l.text);
+      for (const { w, n } of words) {
+        if (!t.includes(n)) continue;
+        const k = `${agent.id}|${n}`;
+        if (now - (this.alertAt.get(k) || 0) < 60000) continue;
+        this.alertAt.set(k, now);
+        const a = { id: newToken(9), agentId: agent.id, agentName: agent.name || '', word: w, text: l.text, t: l.t, at: now };
+        this.alerts.unshift(a);
+        if (this.alerts.length > 50) this.alerts.length = 50;
+        this.ctx.hub.publish('coach', 'txAlert', a);
+      }
+    }
+  }
+  /** SV の画面を開いたとき：最近の知らせ（2時間以内） */
+  recentAlerts(limit = 20) {
+    const since = Date.now() - 2 * 3600000;
+    return this.alerts.filter((a) => a.at >= since).slice(0, limit);
   }
 
   /** SV から：アポインターの画面に、短い文字を出す。届いたアプリの数を返す（0＝アプリが開いていない） */

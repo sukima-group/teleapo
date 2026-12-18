@@ -78,6 +78,18 @@ try {
     assert.deepEqual(errors, []);
   });
 
+  await check('通話のキーワード：「責任者」が出たら、ライブに 🚨 の知らせ →「👂 聞く」で開ける', async () => {
+    await ag.post('/api/agent/live/transcript', { lines: [{ t: 30, text: '責任者の方に代わってもらえますか' }] });
+    await page.waitForSelector('#kwAlerts', { timeout: 8000 });
+    const t = await page.innerText('#kwAlerts');
+    assert.ok(t.includes('責任者') && t.includes('山田花子') && t.includes('代わってもらえますか'), t);
+    if (process.env.E2E_DOCS) { await sleep(200); await page.locator('#kwAlerts').screenshot({ path: `${process.env.E2E_DOCS}/console-08-keyword.png` }); }
+    await page.click(`[data-kwlisten="${agent.id}"]`);
+    await page.waitForSelector('#coachTx', { timeout: 8000 });
+    await page.click('.modal button:has-text("閉じる")');
+    await until(async () => (await page.$('#coachTx')) === null, 5000);
+  });
+
   // ───────────────── 録音の保存先（パソコンの外付け HDD） ─────────────────
   await check('設定：「💾 録音の保存先」に、保存先のフォルダ（初期）と、設定ファイルのダウンロードが出る', async () => {
     await page.goto(`${E.base}/#/settings`);
@@ -85,6 +97,7 @@ try {
     assert.equal(await page.inputValue('#archFolder'), 'E:\\a_アポインター音声\\ｈ_架電ログ');
     assert.equal(await page.getAttribute('#archiveCard a[download]', 'href'), '/archive/setup.cmd');
     assert.ok((await page.innerText('#archiveCard')).includes('まだパソコンをつないでいません'));
+    assert.ok((await page.inputValue('#coachWords')).includes('責任者'), '通話のキーワードの知らせの言葉も出る');
   });
   let pcToken = null;
   await check('「🔗 パソコンをつなぐ」→ コードが出る → パソコンがつなぐ → 名前・フォルダ OK・空きが出る', async () => {

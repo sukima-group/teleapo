@@ -16,6 +16,7 @@ export function SettingsPage({ user }) {
   return html`<div class="top"><h1>設定</h1></div>
   <${System}/>
   <${Archive} v=${s.archive} save=${save}/>
+  <${CoachWords} v=${s.coach} save=${save}/>
   <div class="grid g2">
     <${Pacing} v=${s.pacing} save=${save}/>
     <${Device} v=${s.device} call=${s.call} rec=${s.recordings} save=${save}/>
@@ -230,5 +231,17 @@ function Archive({ v, save }) {
         <li>黒い画面に、このコードを入れる → 保存先のフォルダを確かめて Enter</li>
         <li>あとは、パソコンにログインしているあいだ、数分ごとに自動で保存します（パソコンを入れなおしたあとも、自動で始まります）</li>
       </ol></div>` : null}
+  </div>`;
+}
+
+/** 通話のキーワードの知らせ（SV）：文字起こしにこの言葉が出たら、ライブに知らせる */
+function CoachWords({ v, save }) {
+  const [t, setT] = useState((v?.alertWords || []).join('、'));
+  const words = () => t.split(/[、,，\n]/).map((x) => x.trim()).filter((x) => x);
+  return html`<div class="card" id="coachWordsCard"><h2>🚨 通話のキーワードの知らせ <small>SV のライブ</small></h2>
+    <div class="small muted" style="margin-bottom:8px">アポインターがスピーカー通話で文字起こしをしているとき、この言葉が出たら、ライブの画面の上に知らせます（同じ人・同じ言葉は1分に1回）。「、」で区切って入れます。</div>
+    <textarea id="coachWords" rows="3" style="width:100%" value=${t} onInput=${(e) => setT(e.target.value)}></textarea>
+    <div class="row" style="gap:8px;margin-top:8px;align-items:center"><span class="small muted">${words().length} 個</span><span style="flex:1"></span>
+      <button class="btn sm" onClick=${() => save('coach', { alertWords: words() })}>保存</button></div>
   </div>`;
 }

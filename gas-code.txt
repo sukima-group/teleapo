@@ -1,5 +1,7 @@
 // ==========================================
 // 川嶋メソッド テレアポ管理 — GAS完全版 v120
+// v128（2026-12-19）：⑴ いまの1位（架電数）：アポインターへの fetch_rank は、チーム（CONFIG.RANK_TEAM＝3課3係 伊東チーム）の中の1位と、自分の数だけ。
+//       アポの数・順位・2位より下は返さない。⑶ 名簿に2名を追加（PIN 095・097。前にその PIN だった退職の方の名簿の行は消す。記録は残す）
 // v126（2026-12-16）：当日・前日の休みの申請は、休む理由が必要（シフトの申請・修正申請で、前の申請で出勤だった日を、休み・削除にしたとき）
 //       理由がいる日＝あす以前（当日・前日・過ぎた日）。足りなければ保存しないで返す（code: need_leave_reason）。v126 より前のアプリからは受け取って「理由の入力なし」と記す
 //       「シフト申請」シートの「急な休みの理由（当日・前日）」列・「急な休み」シート（1日1行）・管理者へのメールの件名と本文・管理者の画面（承認待ち・シフト表・きょうとあすの急な休み）
@@ -194,9 +196,11 @@ var CONFIG = {
     { pin: "114", name: "片山佳代", sh: "片山", email: "katayama.sukimagroup@gmail.com", folderId: "" },
     // v115: 追加。PIN 093・095 は以前の方（坂上順子・浜田敏幸。v110 で削除）と同じだが、名前で区別するため前の方のデータは付かない
     { pin: "093", name: "石井和子", sh: "石井", email: "kazuo.sukimagroup@gmail.com", folderId: "" },
-    { pin: "095", name: "石河巧", sh: "石河", email: "", folderId: "", status: "退職" },   // v125
+    // v128: 追加。PIN 095 は退職された方（石河巧。v125 で退職）と同じ。前の方の名簿の行は DELETED_ACCOUNTS で消す（架電結果などの記録は残す）。メールは公開版では伏せる
+    { pin: "095", name: "水落友美", sh: "水落", email: v122Priv_("STAFF128A_EMAIL_HERE"), folderId: "" },
     // v116: 追加。PIN 097 は以前の方（藪内亜希）と同じだが、名前で区別するため前の方のデータは付かない
-    { pin: "097", name: "阿部竜彦", sh: "阿部", email: "tatsuhiko.sukimagroup@gmail.com", folderId: "", status: "退職" },   // v125
+    // v128: 追加。PIN 097 は退職された方（阿部竜彦。v125 で退職）と同じ。前の方の名簿の行は DELETED_ACCOUNTS で消す（記録は残す）。メールは公開版では伏せる
+    { pin: "097", name: "廣瀬ゆき", sh: "廣瀬", email: v122Priv_("STAFF128B_EMAIL_HERE"), folderId: "" },
     // v122: 追加。姓が 石井和子 さんと同じなので、架電リストのタブ名（姓）は「石井克」にする。メールは、公開している gas-code.txt では伏せる
     { pin: "120", name: "石井克己", sh: "石井克", email: v122Priv_("STAFF120_EMAIL_HERE"), folderId: "" },
     // v125: 追加。メールは、公開している gas-code.txt では伏せる
@@ -206,11 +210,18 @@ var CONFIG = {
   //       （名簿の正は「アポインター名簿」シートのため、上の ROSTER から外すだけでは消えない）。架電結果・勤怠などの業務の記録は残す
   DELETED_ACCOUNTS: [
     { pin: "093", name: "坂上順子", sh: "坂上" },
-    { pin: "095", name: "浜田敏幸", sh: "浜田" }
+    { pin: "095", name: "浜田敏幸", sh: "浜田" },
+    // v128: PIN を新しい方に付けるため、退職された方の名簿・暗証番号・各設定の行を消す（架電結果・勤怠・アポイントなどの記録は残す）
+    { pin: "095", name: "石河巧", sh: "石河" },
+    { pin: "097", name: "阿部竜彦", sh: "阿部" }
   ],
   // 過去に在籍した方（PINの再利用の確認、旧シートの退避、旧方式の録音転送に使う）
+  // v128: アポインターの画面の「いまの1位（架電数）」を数えるチーム（この PIN の中で、いちばん多い人だけを返す）
+  RANK_TEAM: { name: "テレアポ事業部3課3係 伊東チーム", pins: ["114", "101", "093", "103"] },
   FORMER_MEMBERS: [
     { pin: "093", name: "坂上順子", sh: "坂上", email: "" },
+    { pin: "095", name: "石河巧", sh: "石河", email: "" },     // v128（v125 で退職。PIN は 水落友美 さんへ）
+    { pin: "097", name: "阿部竜彦", sh: "阿部", email: "" },   // v128（v125 で退職。PIN は 廣瀬ゆき さんへ）
     { pin: "095", name: "浜田敏幸", sh: "浜田", email: "" },
     { pin: "", name: "園田絵里", sh: "園田", email: "sonoda.sukimagroup@gmail.com" },
     { pin: "", name: "堀内真紀子", sh: "堀内", email: "horiuchi.sukimagroup@gmail.com" },
@@ -295,7 +306,7 @@ var CONFIG = {
 var SHEET_ID = CONFIG.SHEET_ID;
 var ADMIN_SHEET_ID = CONFIG.ADMIN_SHEET_ID;
 // v95: この GAS がどの版で、どの機能に対応しているか
-var GAS_VERSION = "v126";
+var GAS_VERSION = "v128";
 var GAS_FEATURES = ["ping","ext_bulk_configure","ext_config_audit","ext_spread_setup",
   "ext_run_everyone","rec_upload_session","rec_collect","kanri_wb_install","nightly_run",
   "ext_prepare","pl_dashboard","pl_ledger","pl_projects","pl_bank","pl_quality","pl_bank_drive","jp_holidays",   // v105-107: 収支・損益・銀行明細
@@ -318,7 +329,8 @@ var GAS_FEATURES = ["ping","ext_bulk_configure","ext_config_audit","ext_spread_s
   "ai_v124",   // v124
   "ai_v125",   // v125（10件までのときは、退勤のあとに長い順）
   "roster_v125", "oa_v125", "acw_v125", "reflect_v125",   // v125（退職の手続き・OA機器の10項目・後処理の時間・記録からの振り返り）
-  "leave_v126"];   // v126（当日・前日の休みの申請は、休む理由が必要）
+  "leave_v126",   // v126（当日・前日の休みの申請は、休む理由が必要）
+  "rank_v128", "roster_v128"];   // v128（いまの1位＝チームの架電数だけ・名簿に2名）
 // 名簿（稼働中）→ PIN・氏名・姓・メール。起動時に「アポインター名簿」シートの内容で置き換わる（rosterApply_）
 var PIN_MAP = {}, FULL_NAME_MAP = {}, STAFF_EMAILS = {};
 (function () {
@@ -7866,7 +7878,7 @@ function kpiAlertsNow(days) {
 // ═══════════════════════════════════════════════════════════════
 var ROSTER_SHEET = "アポインター名簿";
 var ROSTER_HEADER = ["PIN", "氏名", "姓", "会社Gmail", "状態", "録音フォルダID", "備考", "更新日時"];
-var ROSTER_CACHE_KEY = "roster_v125";   // v125: 退職の手続きの前の控えを使わない（v110: 削除したアカウントを含む古い控えを使わない）
+var ROSTER_CACHE_KEY = "roster_v128";   // v128: PIN を引き継ぐ前の控えを使わない（v125: 退職の手続きの前・v110: 削除したアカウントを含む古い控え）
 
 // PINを3桁に揃える（"12"→"012"）
 function rosterNormPin_(p) {
@@ -11040,19 +11052,26 @@ function liveFetch_() {
   return { status: "ok", live: live, timestamp: new Date().toISOString(), serverAgg: true, gasVersion: GAS_VERSION, warnings: warnings, pace: pc122,
     server: { date: srv.date, at: srv.at, scanned: srv.scanned, dups: srv.dups } };
 }
-// アポインター用：きょうの順位（自分の順位と上位3名だけ。全員の現況は管理者だけが見られる）
+// アポインター用：いまの1位（架電数）。v128：チーム（CONFIG.RANK_TEAM）の中で、いちばん架電数が多い人と、自分の数だけ。
+//   アポの数・順位・2位より下は返さない（全員の現況は、これまでどおり管理者だけが見られる）
 function liveRank_(pin) {
-  var p = rosterNormPin_(pin), srv = liveToday_(false), arr = [];
+  var p = rosterNormPin_(pin), srv = liveToday_(false), arr = [], team = rank128Team_();
   Object.keys(srv.people).forEach(function (nm) {
     var s = srv.people[nm];
     if (!s.pin || !FULL_NAME_MAP[s.pin]) return;
-    arr.push({ pin: s.pin, name: nm, resultCount: s.total, apoCount: s.appo });
+    arr.push({ pin: s.pin, name: nm, resultCount: s.total });
   });
-  arr.sort(function (a, b) { return (b.resultCount - a.resultCount) || (b.apoCount - a.apoCount) || (a.pin < b.pin ? -1 : 1); });
-  var idx = -1;
-  arr.forEach(function (x, i) { if (x.pin === p) idx = i; });
-  function pub(x) { return { name: x.name, pin: x.pin === p ? x.pin : "", resultCount: x.resultCount, apoCount: x.apoCount }; }
-  return { rank: idx >= 0 ? idx + 1 : 0, total: arr.length, me: idx >= 0 ? pub(arr[idx]) : null, top: arr.slice(0, 3).map(pub), date: srv.date };
+  arr.sort(function (a, b) { return (b.resultCount - a.resultCount) || (a.pin < b.pin ? -1 : 1); });
+  var mine = null;
+  arr.forEach(function (x) { if (x.pin === p) mine = x; });
+  var pool = team.pins.length ? arr.filter(function (x) { return team.pins.indexOf(x.pin) >= 0; }) : arr;
+  var top = pool.length && pool[0].resultCount > 0 ? pool[0] : null;
+  function pub(x) { return { name: x.name, pin: x.pin === p ? x.pin : "", resultCount: x.resultCount }; }
+  return { v128: true, team: team.name, top: top ? [pub(top)] : [], me: mine ? pub(mine) : null, date: srv.date };
+}
+function rank128Team_() {
+  var t = CONFIG.RANK_TEAM || {};
+  return { name: String(t.name || ""), pins: (t.pins || []).map(function (x) { return rosterNormPin_(x); }).filter(function (x) { return !!x; }) };
 }
 // 管理者用：1人・1日の集計の点検（なぜ数字が合わないのかを、記録そのものから確かめる）
 //   記録ID（CID＝端末が保存した瞬間の世界時刻）を日本時間に直した時刻と、シートに書かれた時刻を比べる。
@@ -16940,6 +16959,7 @@ function v112SetupCheck() {
   var t124 = v124SelfTest();
   Logger.log("㉚ v124 の自己点検（通話のAI分析）: " + (t124.pass === t124.total ? "すべて合格" : "不合格 " + t124.failed.join("・")));
   try { var t125 = v125SelfTest(); Logger.log("㉝ v125 の自己点検（退職の手続き・OA機器の10項目・後処理の時間・記録からの振り返り）: " + (t125.pass === t125.total ? "すべて合格" : "不合格 " + t125.failed.join("・"))); } catch (eT125) { Logger.log("㉝ v125: " + eT125); }
+  try { var t128 = v128SelfTest(); Logger.log("㊱ v128 の自己点検（いまの1位・名簿に2名）: " + (t128.pass === t128.total ? "すべて合格" : "不合格 " + t128.failed.join("・"))); } catch (e128) { Logger.log("㊱ v128 の自己点検：" + e128); }
   try { var t126 = v126SelfTest(); Logger.log("㉟ v126 の自己点検（当日・前日の休みの理由）: " + (t126.pass === t126.total ? "すべて合格" : "不合格 " + t126.failed.join("・"))); } catch (eT126) { Logger.log("㉟ v126: " + eT126); }
   try { var r125 = roster125Status_(); Logger.log("㉞ 退職の手続き：" + (r125.retired.length ? r125.retired.join("・") : "なし") + (r125.pending.length ? "（名簿シートは、まだ「稼働」：" + r125.pending.join("・") + " → 次の要求で「退職」に変えます）" : "") + "／OA機器の案件：" + (r125.oa.join("・") || "なし")); } catch (eR125) { Logger.log("㉞ v125: " + eR125); }
   try { var c125 = ai124Cfg_(); Logger.log("㉜ v125：1人1日 " + c125.perDay + "件まで（" + (c125.perDay <= V124.STRICT_MAX ? "退勤のあとに、その日の長い通話から順に聞く" : "仕事のあいだにも、長めの通話を届いた順に聞いておく") + "）"); } catch (e125) { Logger.log("㉜ v125: " + e125); }
@@ -24423,7 +24443,7 @@ function v125SelfTest() {
   function ok(name, cond) { res.push({ name: name, ok: !!cond }); }
   ok("版が v125 以上・機能の一覧に v125 の4つ", Number(String(GAS_VERSION).replace(/\D/g, "")) >= 125 && ["roster_v125", "oa_v125", "acw_v125", "reflect_v125"].every(function (f) { return GAS_FEATURES.indexOf(f) >= 0; }));
   var ret = roster125RetireList_();
-  ok("退職の手続き：3名（PIN と氏名）・設定の名簿（稼働中）には入らない", ret.length === 3 && ret.every(function (m) { return /^\d{3}$/.test(m.pin) && m.name; }) &&
+  ok("退職の手続き：退職の方（PIN と氏名）は、設定の名簿（稼働中）には入らない（v128：2名の PIN は新しい方へ）", ret.length >= 1 && ret.every(function (m) { return /^\d{3}$/.test(m.pin) && m.name; }) &&
     rosterDefaultsStatic_().every(function (r) { return !ret.some(function (m) { return m.pin === String(r[0]).replace(/^'/, "") && normName_(m.name) === normName_(r[1]); }); }));
   ok("名簿の設定に、追加した方（103）がいる・設定に誤りがない", CONFIG.ROSTER.some(function (m) { return m.pin === "103" && (!m.status || m.status === "稼働") && m.sh; }) && rosterValidateConfig_(CONFIG).ok);
   ok("退職した方の PIN から断るのは、ログイン・同期・現況の知らせだけ（記録の送信は受け取る）", V125.RETIRE_BLOCK.fetch_state === 1 && V125.RETIRE_BLOCK.auth_check === 1 && V125.RETIRE_BLOCK.status_update === 1 && !V125.RETIRE_BLOCK.callResult && !V125.RETIRE_BLOCK.attendance && !V125.RETIRE_BLOCK.appointment && !V125.RETIRE_BLOCK.daily_report);
@@ -24606,6 +24626,28 @@ function v126SelfTest() {
   var T = [{ date: "2026-12-16", md: "12/16（水）", when: "当日", prev: "09:30〜18:00", reason: "発熱のため" }];
   ok("記録の文・件名・メールの先頭", v126Text_(T) === "12/16（水）当日：発熱のため" && v126Subj_(T) === " ／ 急な休み 12/16（水）当日" && v126Subj_([]) === "" &&
     /🚨 急な休み（当日・前日）があります。\n・12\/16（水） 当日　予定 09:30〜18:00 → 休み\n　休む理由：発熱のため/.test(v126MailHead_(T)) && v126MailHead_([]) === "");
+  var failed = res.filter(function (r) { return !r.ok; }).map(function (r) { return r.name; });
+  return { total: res.length, pass: res.length - failed.length, failed: failed, results: res };
+}
+
+// ═════════════════════════════════════════════════════════════════════
+// v128（2026-12-19 追加）：いまの1位（架電数）だけ・名簿に2名
+// ═════════════════════════════════════════════════════════════════════
+function v128SelfTest() {
+  var res = [];
+  function ok(name, cond) { res.push({ name: name, ok: !!cond }); }
+  ok("版が v128 以上・機能の一覧に rank_v128・roster_v128", Number(String(GAS_VERSION).replace(/\D/g, "")) >= 128 && GAS_FEATURES.indexOf("rank_v128") >= 0 && GAS_FEATURES.indexOf("roster_v128") >= 0);
+  var t = rank128Team_();
+  ok("いまの1位を数えるチーム：4名（名簿にいる PIN）", t.name.indexOf("伊東チーム") >= 0 && t.pins.length === 4 && t.pins.every(function (p) { return (CONFIG.ROSTER || []).some(function (m) { return m.pin === p && m.status !== "退職"; }); }));
+  var r095 = (CONFIG.ROSTER || []).filter(function (m) { return m.pin === "095"; }), r097 = (CONFIG.ROSTER || []).filter(function (m) { return m.pin === "097"; });
+  ok("名簿：095＝水落友美・097＝廣瀬ゆき（PIN は1人だけ）", r095.length === 1 && r095[0].name === "水落友美" && r095[0].sh === "水落" && r097.length === 1 && r097[0].name === "廣瀬ゆき" && r097[0].sh === "廣瀬");
+  var del = acctDeletedList_();
+  ok("前にその PIN だった退職の方は、名簿の行を消す一覧に（記録は残す）", del.some(function (a) { return a.pin === "095" && a.name === "石河巧"; }) && del.some(function (a) { return a.pin === "097" && a.name === "阿部竜彦"; }));
+  var pins = {}, dup = false;
+  (CONFIG.ROSTER || []).forEach(function (m) { if (m.pin) { if (pins[m.pin]) dup = true; pins[m.pin] = true; } });
+  ok("名簿の PIN に重なりがない", !dup);
+  var r = liveRank_("101");
+  ok("いまの1位の答えに、アポの数・順位は無い", r && r.v128 === true && !("rank" in r) && !("total" in r) && (r.top || []).every(function (x) { return !("apoCount" in x); }) && (!r.me || !("apoCount" in r.me)));
   var failed = res.filter(function (r) { return !r.ok; }).map(function (r) { return r.name; });
   return { total: res.length, pass: res.length - failed.length, failed: failed, results: res };
 }

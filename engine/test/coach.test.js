@@ -153,3 +153,42 @@ test('聞く・ささやくの守り：閲覧のみの人には流さない・�
   // いないアポインター
   await assert.rejects(sv.get('/api/live/coach/99999'), (e) => e.status === 404);
 });
+
+test('キーワードの知らせ：文字起こしに「責任者」などが出たら、SV にだけ知らせる（同じ言葉は1分に1回・言葉は変えられる）', async (t) => {
+  const E = await startEngine();
+  t.after(() => E.stop());
+  const { con, agent, ag } = await fullSetup(E.base);
+  const live = await liveStream(E.base, con.cookie);
+  t.after(() => live.conn.close());
+  const alerts = () => live.events.filter((e) => e.ev === 'txAlert').map((e) => e.data);
+
+  // 全角・空白のちがいも、そろえて見る（「責任者」「消費者 センター」）
+  await ag.post('/api/agent/live/transcript', { reset: true, lines: [{ t: 40, text: 'ちょっと責任者を出してもらえます？' }, { t: 52, text: '消費者 センターに言いますよ' }, { t: 60, text: 'お忙しいところすみません' }] });
+  await until(() => alerts().length === 2);
+  assert.deepEqual(alerts().map((a) => [a.word, a.t, a.agentName]), [['責任者', 40, '山田花子'], ['消費者センター', 52, '山田花子']]);
+  assert.equal(alerts()[0].text, 'ちょっと責任者を出してもらえます？');
+  // 同じ人・同じ言葉は1分に1回
+  await ag.post('/api/agent/live/transcript', { lines: [{ t: 70, text: 'だから責任者だって' }] });
+  await sleep(200);
+  assert.equal(alerts().length, 2);
+  // あとから開いた SV の画面にも出る（最近の知らせ）
+  const r = await con.get('/api/live/coach-alerts');
+  assert.deepEqual(r.alerts.map((a) => a.word), ['消費者センター', '責任者']);
+
+  // 閲覧のみの人には流さない・読めない
+  await con.post('/api/users', { email: 'viewer2@example.com', name: '閲覧', role: 'viewer', password: 'Viewer-pass-1234' });
+  const vw = new ConsoleClient(E.base);
+  await vw.post('/api/auth/login', { email: 'viewer2@example.com', password: 'Viewer-pass-1234' });
+  await assert.rejects(vw.get('/api/live/coach-alerts'), (e) => e.status === 403);
+
+  // 言葉を変える（空白を整え、重ねない）→ すぐ効く。多すぎ・長すぎは断る
+  await con.put('/api/settings/coach', { alertWords: [' 解約 ', '解約', '返金'] });
+  assert.deepEqual((await E.ctx.settings.get('coach')).alertWords, ['解約', '返金']);
+  E.ctx.coach.words.at = 0;
+  await ag.post('/api/agent/live/transcript', { lines: [{ t: 90, text: '前の会社、解約したいんだけど' }, { t: 95, text: '責任者は' }] });
+  await until(() => alerts().some((a) => a.word === '解約'));
+  assert.ok(!alerts().some((a) => a.t === 95), '外した言葉では知らせない');
+  await assert.rejects(con.put('/api/settings/coach', { alertWords: ['あ'.repeat(21)] }), (e) => e.status === 400);
+  await assert.rejects(con.put('/api/settings/coach', { alertWords: Array.from({ length: 41 }, (_, i) => `w${i}`) }), (e) => e.status === 400);
+  await assert.rejects(con.put('/api/settings/coach', { alertWords: '責任者' }), (e) => e.status === 400);
+});

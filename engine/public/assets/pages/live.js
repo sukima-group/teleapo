@@ -7,6 +7,8 @@ export function LivePage({ liveOn, user }) {
   const [coachFor, setCoachFor] = useState(null);   // 文字で聞く・ささやく の相手
   const [txAt, setTxAt] = useState({});             // アポインターごとの、文字起こしが最後に届いた時刻
   const coach = !!user && ['owner', 'admin', 'supervisor'].includes(user.role);
+  const [kw, setKw] = useState([]);                 // 通話のキーワードの知らせ（新しい順）
+  useEffect(() => { if (coach) get('/api/live/coach-alerts').then((r) => setKw(r.alerts || [])).catch(() => {}); }, [coach]);
   const [err, setErr] = useState(null);
   const now = useNow(1000);
   const timer = useRef(null);
@@ -16,6 +18,7 @@ export function LivePage({ liveOn, user }) {
     const off = onLive((ev, d) => {
       if (ev === 'open') { reload(); return; }
       if (ev === 'tx') { setTxAt((m) => ({ ...m, [d.agentId]: Date.now() })); return; }
+      if (ev === 'txAlert') { setKw((a) => [d, ...a.filter((x) => x.id !== d.id)].slice(0, 8)); return; }
       if (ev === 'whisper' || ev === 'whisperAck') return;
       setSnap((s) => {
         if (!s) return s;
@@ -55,6 +58,11 @@ export function LivePage({ liveOn, user }) {
     <div class="tile"><div class="l">稼働中</div><div class="v num">${snap.agents.filter((a) => a.state.key !== 'offline').length}<small>/ ${snap.agents.length}人</small></div></div>
   </div>
   ${snap.alerts.length ? html`<div class="card"><h2>⚠️ 知らせ <small>${snap.alerts.length}件</small></h2>${snap.alerts.slice(0, 12).map((a) => html`<div class="alert ${a.level}">${a.level === 'error' ? '🔴' : a.level === 'warn' ? '🟠' : 'ℹ️'} <span>${a.text}</span></div>`)}</div>` : null}
+  ${coach && kw.length ? html`<div class="card" id="kwAlerts" style="border:2px solid #fca5a5;background:#fff7f7"><h2>🚨 通話のキーワード <small>文字起こしに出た言葉</small><span style="flex:1"></span><button class="btn ghost sm" onClick=${() => setKw([])}>消す</button></h2>
+    ${kw.map((x) => html`<div class="row" key=${x.id} style="gap:8px;align-items:center;padding:6px 0;border-top:1px solid #fee2e2">
+      <span class="mono small muted" style="width:44px">${fmtTime(x.at)}</span><b style="min-width:80px">${x.agentName || (agents.find((g) => g.id === x.agentId) || {}).name || ''}</b>
+      <span class="badge b-red">${x.word}</span><span style="flex:1;min-width:0">「${x.text}」</span>
+      <button class="btn sub sm" data-kwlisten=${x.agentId} onClick=${() => { const g = agents.find((y) => y.id === x.agentId); if (g) setCoachFor(g); }}>👂 聞く</button></div>`)}</div>` : null}
   <div class="agents">${agents.map((a) => html`<${AgentCard} a=${a} now=${now} key=${a.id} txOn=${now - (txAt[a.id] || 0) < 20000} onCoach=${coach ? () => setCoachFor(a) : null}/>`)}
     ${!agents.length ? html`<div class="card empty">アポインターがまだいません。「アポインター」で追加して、接続コードを配ってください。</div>` : null}
   </div>

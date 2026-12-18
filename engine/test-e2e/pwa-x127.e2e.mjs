@@ -13,6 +13,7 @@ import { DeviceSim } from '../test/sim/device-sim.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(process.argv[2] || path.join(here, '../..'));
+const GAS_VER = (fs.readFileSync(path.join(REPO, 'index.html'), 'utf8').match(/var GAS_REQUIRED="(v\d+)"/) || [])[1] || 'v126';
 const CHROME = process.argv[3] || '/usr/bin/google-chrome';
 // Playwright：PLAYWRIGHT_PATH → playwright-core（CI で一時的に入れる）→ playwright の順に探す。ブラウザーは入っている Chrome を使う
 async function loadPlaywright() {
@@ -91,7 +92,8 @@ async function newApp({ pc = false, link = true } = {}) {
     let body = {};
     try { body = JSON.parse(req.postData() || '{}'); } catch { /* GET */ }
     gasCalls.push(body);
-    const out = { status: 'ok', handled: true, gasVersion: 'v126', version: 'v126', features: [], serverTime: new Date().toISOString() };
+    // サーバー（GAS）の版は、アプリが必要とする版（index.html の GAS_REQUIRED）に合わせる（v127＝v126・v128＝v128）
+    const out = { status: 'ok', handled: true, gasVersion: GAS_VER, version: GAS_VER, features: [], serverTime: new Date().toISOString() };
     // 画面が中身を読む要求には、それらしい形で返す（架空のデータ）
     if (body.type === 'kpi_summary') out.result = { members: [], days: 7 };
     if (body.type === 'pl_projects') out.result = [{ name: '特定技能 介護' }, { name: 'OA機器（複合機）' }];
@@ -165,7 +167,7 @@ try {
   });
 
   await shot(page, 'pwa-02-home-connected');
-  await check('サーバー（GAS）が v126 のままでも、「古い版」の警告を出さない', async () => {
+  await check(`サーバー（GAS）がアプリの必要とする版（${GAS_VER}）なら、「古い版」の警告を出さない`, async () => {
     const t = await page.innerText('body');
     assert.ok(!t.includes('サーバー（GAS）が古い版のままです'));
   });

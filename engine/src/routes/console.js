@@ -244,6 +244,14 @@ export function registerConsole(r, ctx) {
     if (key === 'device' || key === 'sms') for (const d of await ctx.db.many('select id from devices where not revoked')) await ctx.devices.pushConfig(d.id).catch(() => {});
     return { settings: Settings.redact(await ctx.settings.all()) };
   });
+  // v129：会社の休業の時間（会社スケジュールから）
+  r.get('/api/calendar', async (req) => { await consoleUser(ctx, req, 'calls:read'); return ctx.calendar.overview(60); });
+  r.post('/api/calendar/refresh', async (req, res, { ip }) => {
+    const u = await consoleUser(ctx, req, 'settings:write');
+    const result = await ctx.calendar.refresh();
+    await audit(ctx.db, { actor: `user:${u.id}`, action: 'calendar.refresh', detail: { ok: !!result.ok, count: result.count || 0 }, ip });
+    return { result, overview: await ctx.calendar.overview(60) };
+  });
   r.post('/api/settings/gas/test', async (req) => {
     await consoleUser(ctx, req, 'settings:write');
     const gas = await ctx.settings.get('gas');
@@ -335,6 +343,8 @@ function validateSetting(key, v) {
       boo('enabled'); num('minGapSec', 0, 600); num('maxPerHour', 1, 1000); num('maxPerDay', 1, 5000); boo('windowOn'); hm('windowStart'); hm('windowEnd');
       if (Array.isArray(o.days)) out.days = [...new Set(o.days.map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort();
       return out;
+    case 'calendar': boo('enabled'); boo('fromGas'); boo('blockHolidays'); num('refreshMin', 5, 120); return out;   // v129
+    case 'calendarCache': return out;   // v129：画面からは変えない
     case 'call': num('talkThresholdSec', 1, 600); num('dialAckTimeoutSec', 5, 60); num('maxCallMin', 10, 600); num('shortFailSec', 0, 30); return out;
     case 'device': boo('recordingSync'); boo('logExternal'); boo('returnToApp'); boo('incomingPopup'); return out;
     case 'recordings': num('retentionDays', 1, 3650); return out;

@@ -1,5 +1,10 @@
 // ==========================================
 // 川嶋メソッド テレアポ管理 — GAS完全版 v120
+// v129（2026-12-20）：会社スケジュール（営業カレンダー）の拡張。⑴ 休業に時刻（最初の日の「この時刻から」・最後の日の「この時刻まで」）。
+//       例：休業の最後の日の終了時刻を 15:00 にする → その日は 15:00 からの出勤だけ登録できる
+//       ⑵ SV不在に「シフト登録 不可」（その日はシフトを登録できない）⑶ シフトの申請：登録できない時間の出勤は、休みに直すか、登録できる時間に縮める
+//       ⑷ v129 のご依頼の予定（休業・不在）を、デプロイ後の最初の要求で1回だけ登録する（公開版では伏せる：CAL129_SEED）
+//       ⑸ 稼働前リスト・おいでんの「次の電話」の営業日に、会社の休業日を入れる ⑹ SIM発信エンジンへ、会社の休業の時間だけを渡す（cal_lock）
 // v128（2026-12-19）：⑴ いまの1位（架電数）：アポインターへの fetch_rank は、チーム（CONFIG.RANK_TEAM＝3課3係 伊東チーム）の中の1位と、自分の数だけ。
 //       アポの数・順位・2位より下は返さない。⑶ 名簿に2名を追加（PIN 095・097。前にその PIN だった退職の方の名簿の行は消す。記録は残す）
 // v126（2026-12-16）：当日・前日の休みの申請は、休む理由が必要（シフトの申請・修正申請で、前の申請で出勤だった日を、休み・削除にしたとき）
@@ -306,7 +311,7 @@ var CONFIG = {
 var SHEET_ID = CONFIG.SHEET_ID;
 var ADMIN_SHEET_ID = CONFIG.ADMIN_SHEET_ID;
 // v95: この GAS がどの版で、どの機能に対応しているか
-var GAS_VERSION = "v128";
+var GAS_VERSION = "v129";
 var GAS_FEATURES = ["ping","ext_bulk_configure","ext_config_audit","ext_spread_setup",
   "ext_run_everyone","rec_upload_session","rec_collect","kanri_wb_install","nightly_run",
   "ext_prepare","pl_dashboard","pl_ledger","pl_projects","pl_bank","pl_quality","pl_bank_drive","jp_holidays",   // v105-107: 収支・損益・銀行明細
@@ -330,7 +335,8 @@ var GAS_FEATURES = ["ping","ext_bulk_configure","ext_config_audit","ext_spread_s
   "ai_v125",   // v125（10件までのときは、退勤のあとに長い順）
   "roster_v125", "oa_v125", "acw_v125", "reflect_v125",   // v125（退職の手続き・OA機器の10項目・後処理の時間・記録からの振り返り）
   "leave_v126",   // v126（当日・前日の休みの申請は、休む理由が必要）
-  "rank_v128", "roster_v128"];   // v128（いまの1位＝チームの架電数だけ・名簿に2名）
+  "rank_v128", "roster_v128",   // v128（いまの1位＝チームの架電数だけ・名簿に2名）
+  "cal_v129", "cal_lock_v129", "biz_v129"];   // v129（休業の時刻・不在の日のシフト登録不可・エンジンへ休業の時間・営業日の計算に休業日）
 // 名簿（稼働中）→ PIN・氏名・姓・メール。起動時に「アポインター名簿」シートの内容で置き換わる（rosterApply_）
 var PIN_MAP = {}, FULL_NAME_MAP = {}, STAFF_EMAILS = {};
 (function () {
@@ -484,6 +490,7 @@ function doGet(e) {
 // 勤怠 / 架電結果 / 再架電 / アポ詳細 / シフト申請 / 退勤レポート の書き込み
 function doPost(e) {
   try { rosterApply_(false); } catch (eR) {}   // v100: 名簿はシートから
+  try { cal129Seed_(false); } catch (eC129) {}   // v129: ご依頼の予定（休業・不在）を1回だけ登録する
   try { ensureAllMemberSheets_(false); } catch (eS) {}   // v102: 全員のリストタブを保証
   try {
     // 防御的パース: postData がない場合は parameter からも取得を試みる
@@ -554,7 +561,8 @@ function doPost(e) {
       "cal_get", "cal_list", "rules_get", "pin_rows_audit",   // v112
       "recall_get",   // v113
       "prev_get",   // v114
-      "hours_get", "zoom_status"];   // v115
+      "hours_get", "zoom_status",   // v115
+      "cal_lock"];   // v129
     var idemOn = !!(d.clientReqId && READ_ONLY_TYPES.indexOf(d.type) < 0);
     if (idemOn) {
       var idempSeen = idemSeen_(d.clientReqId);
@@ -10609,8 +10617,8 @@ function shiftSubmit_(d) {
   if (!month) return { status: "error", handled: true, code: "bad_month", message: "対象月が読めません（" + (d.month || "") + "）" };
   var nd = shiftNormDays_(d.days || {}, month);
   // v112: 会社の休業日（シフト登録不可）の出勤は、休みに直して登録する（画面でも選べないが、古い版の画面・送信待ちの申請から届いたときの備え）
-  var closedAdj = [];
-  try { closedAdj = calApplyClosures_(nd.days); } catch (eCal) { closedAdj = []; }
+  var closedAdj = [], trimAdj = [];
+  try { var a129 = cal129ApplyLocks_(nd.days); closedAdj = a129.closed; trimAdj = a129.trimmed; } catch (eCal) { closedAdj = []; trimAdj = []; }   // v129: 一部だけ閉じている日は縮める
   if (!Object.keys(nd.days).length) return { status: "error", handled: true, code: "empty", message: "登録する日がありません", errors: nd.errors };
   var sum = shiftSummary_(nd.days);
   var reqId = String(d.requestId || d.clientReqId || ("S-" + Utilities.getUuid())).slice(0, 80);
@@ -10631,7 +10639,7 @@ function shiftSubmit_(d) {
         if (String(ids[i][0]) === reqId) {
           var dupRow = from + i;
           return { status: "ok", handled: true, saved: true, duplicate: true, requestId: reqId, month: month, pin: pin, name: name,
-            workCount: sum.workCount, offCount: sum.offCount, totalMins: sum.totalMins, days: nd.days, closedAdjusted: closedAdj,
+            workCount: sum.workCount, offCount: sum.offCount, totalMins: sum.totalMins, days: nd.days, closedAdjusted: closedAdj, trimmedAdjusted: trimAdj,
             notify: { status: String(sh.getRange(dupRow, col["通知状態"]).getValue() || "") } };
         }
       }
@@ -10660,11 +10668,11 @@ function shiftSubmit_(d) {
   // 通知（ロックの外で送る。結果は通知ログとシフト申請の「通知状態」に残る）
   var subj = (isModify ? "【シフト修正申請】" : "【シフト申請】") + month.replace("-", "年") + "月 " + name + v126Subj_(lv126.days);   // v126: 急な休みは件名にも
   var nr = notifyDispatch_(isModify ? "シフト修正申請" : "シフト申請", shiftNotifyList_(), subj,   // v109: 管理者ログインのGmailにも
-    v126MailHead_(lv126.days) + shiftMailBody_(isModify, name, pin, month, nd.days, sum, reqId) + calAdjText_(closedAdj), name + " / " + month + " / " + reqId, "SHIFT-" + reqId);   // v126: 急な休みの理由を先頭に
+    v126MailHead_(lv126.days) + shiftMailBody_(isModify, name, pin, month, nd.days, sum, reqId) + calAdjText_(closedAdj) + cal129TrimText_(trimAdj), name + " / " + month + " / " + reqId, "SHIFT-" + reqId);   // v126: 急な休みの理由を先頭に
   var nameNote = (d.name && !sameName_(d.name, name)) ? "（端末の表示名: " + d.name + "）" : "";
-  try { logAudit(isModify ? "シフト修正申請" : "シフト申請", name, month, "通知: " + nr.status + nameNote + (closedAdj.length ? "／休業日の出勤 " + closedAdj.length + "日を休みに変更" : "") + (lv126.days.length ? "／急な休み " + v126Text_(lv126.days) : "")); } catch (eA) {}
+  try { logAudit(isModify ? "シフト修正申請" : "シフト申請", name, month, "通知: " + nr.status + nameNote + (closedAdj.length ? "／休業日の出勤 " + closedAdj.length + "日を休みに変更" : "") + (trimAdj.length ? "／登録できる時間に合わせた日 " + trimAdj.length + "日" : "") + (lv126.days.length ? "／急な休み " + v126Text_(lv126.days) : "")); } catch (eA) {}
   return { status: "ok", handled: true, saved: true, requestId: reqId, month: month, pin: pin, name: name,
-    workCount: sum.workCount, offCount: sum.offCount, totalMins: sum.totalMins, days: nd.days, errors: nd.errors, closedAdjusted: closedAdj,
+    workCount: sum.workCount, offCount: sum.offCount, totalMins: sum.totalMins, days: nd.days, errors: nd.errors, closedAdjusted: closedAdj, trimmedAdjusted: trimAdj,
     notify: { id: nr.id, status: nr.status, error: nr.error || "", next: nr.next || "" }, leaveDays: lv126.days };   // v126
 }
 // シフト申請の「通知状態」を更新（通知IDから申請IDを引いて書く）
@@ -10835,7 +10843,12 @@ function shiftCalendar_(d) {
     if (outRows.length) calSh.getRange(2, 1, outRows.length, 4).setValues(outRows);
     try { calSh.setFrozenRows(1); calSh.setColumnWidth(4, 700); } catch (e) {}
   }
-  return { status: "ok", month: month, byDate: byDate };
+  var locks = {};   // v129: 日ごとの休業・不在（シフト登録不可）。表の日付の横に出す
+  try {
+    var lmM = cal129LockMapFrom_(calAll_(), month + "-01", month + "-31");
+    Object.keys(lmM).forEach(function (k) { locks[k] = { t: lmM[k].t, w: lmM[k].w, o: lmM[k].o.map(function (w) { return cal129Hm_(w[0]) + "-" + cal129Hm_(w[1]); }) }; });
+  } catch (eLk) {}
+  return { status: "ok", month: month, byDate: byDate, locks: locks };
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -16357,7 +16370,7 @@ function extCfgRepairInfo_() {
 var CAL_SHEET = "会社スケジュール";
 var CAL_HEADER = ["ID", "種別", "名称", "開始日", "終了日", "開始時刻", "終了時刻", "対象", "シフト登録", "連絡先", "メモ", "状態", "登録者", "登録日時", "更新日時"];
 var CAL_KINDS = { "休業": true, "行事": true, "SV不在": true };
-var CAL_CACHE_KEY = "cal_v112";
+var CAL_CACHE_KEY = "cal_v129";   // v129: 中身に lk・ab を足したため、鍵を変える
 var CAL_MAX_DAYS = 366;
 function calSheet_(create) {
   var ss = SpreadsheetApp.openById(SHEET_ID), sh = ss.getSheetByName(CAL_SHEET);
@@ -16383,12 +16396,14 @@ function calRowToItem_(r, rowNo) {
   var from = cellDateKey_(r[3]), to = cellDateKey_(r[4]) || from;
   if (!id || !CAL_KINDS[kind] || !calDateOk_(from)) return null;
   if (!calDateOk_(to) || to < from) to = from;
+  // v129: 休業・行事にも時刻（最初の日の「この時刻から」・最後の日の「この時刻まで」）。SV不在にも「シフト登録 不可」
   var it = { row: rowNo, id: id, kind: kind, title: String(r[2] == null ? "" : r[2]).trim(), from: from, to: to,
-    ft: kind === "SV不在" ? hm_(r[5]) : "", tt: kind === "SV不在" ? hm_(r[6]) : "", target: String(r[7] == null ? "" : r[7]).trim(),
-    lock: kind !== "SV不在" && String(r[8] == null ? "" : r[8]).trim() === "不可",
+    ft: hm_(r[5]), tt: hm_(r[6]), target: String(r[7] == null ? "" : r[7]).trim(),
+    lock: String(r[8] == null ? "" : r[8]).trim() === "不可",
     contact: String(r[9] == null ? "" : r[9]).trim(), memo: String(r[10] == null ? "" : r[10]).trim(),
     status: String(r[11] == null ? "" : r[11]).trim() === "取消" ? "取消" : "有効", by: String(r[12] == null ? "" : r[12]),
     createdAt: isDate_(r[13]) ? r[13].getTime() : 0, updatedAt: isDate_(r[14]) ? r[14].getTime() : 0 };
+  if (it.from === it.to && it.ft && it.tt && hmMin_(it.tt) <= hmMin_(it.ft)) it.tt = "";   // 読めない組み合わせは、終わりの時刻を使わない
   it.start = calJstMs_(it.from, it.ft || "00:00");
   it.end = it.tt ? calJstMs_(it.to, it.tt) : calJstMs_(v111AddDays_(it.to, 1), "00:00");
   if (it.end <= it.start) it.end = calJstMs_(v111AddDays_(it.to, 1), "00:00");
@@ -16420,14 +16435,16 @@ function calValidate_(x) {
   if (span > CAL_MAX_DAYS) return { ok: false, message: "期間が長すぎます（" + CAL_MAX_DAYS + "日まで）" };
   var it = { id: calText_(x.id, 40), kind: kind, title: calText_(x.title, 40), from: from, to: to, ft: "", tt: "", target: "", lock: false,
     contact: calText_(x.contact, 80), memo: calText_(x.memo, 200) };
+  // 時刻（v112 は SV不在だけ。v129 から休業・行事も：最初の日の「この時刻から」・最後の日の「この時刻まで」）
+  var rawF = String(x.ft == null ? "" : x.ft).trim(), rawT = String(x.tt == null ? "" : x.tt).trim();
+  it.ft = hm_(rawF); it.tt = hm_(rawT);
+  if (rawF && !it.ft) return { ok: false, message: "開始時刻が正しくありません（例 13:00）" };
+  if (rawT && !it.tt) return { ok: false, message: "終了時刻が正しくありません（例 15:00）" };
+  if (from === to && it.ft && it.tt && hmMin_(it.tt) <= hmMin_(it.ft)) return { ok: false, message: "終了時刻は、開始時刻より後にしてください" };
   if (kind === "SV不在") {
     it.target = calText_(x.target, 30) || "SV";
-    var rawF = String(x.ft == null ? "" : x.ft).trim(), rawT = String(x.tt == null ? "" : x.tt).trim();
-    it.ft = hm_(rawF); it.tt = hm_(rawT);
-    if (rawF && !it.ft) return { ok: false, message: "開始時刻が正しくありません（例 13:00）" };
-    if (rawT && !it.tt) return { ok: false, message: "終了時刻が正しくありません（例 15:00）" };
-    if (from === to && it.ft && it.tt && hmMin_(it.tt) <= hmMin_(it.ft)) return { ok: false, message: "終了時刻は、開始時刻より後にしてください" };
     if (!it.title) it.title = "不在";
+    it.lock = x.lock === true;   // v129: その間はシフトを登録できない（既定は登録できる）
   } else {
     if (!it.title) return { ok: false, message: "名称を入力してください（例：冬期休暇）" };
     it.target = "全員";
@@ -16452,7 +16469,7 @@ function calSave_(x, by) {
     }
     if (!it.id) it.id = calNewId_();
     var line = [asText_(it.id), it.kind, v111Txt_(it.title), asText_(it.from), asText_(it.to), asText_(it.ft), asText_(it.tt), v111Txt_(it.target),
-      it.kind === "SV不在" ? "" : (it.lock ? "不可" : "可"), v111Txt_(it.contact), v111Txt_(it.memo), "有効", String(by || "管理者"), created, now];
+      it.lock ? "不可" : (it.kind === "SV不在" ? "" : "可"), v111Txt_(it.contact), v111Txt_(it.memo), "有効", String(by || "管理者"), created, now];   // v129: SV不在にも「不可」
     if (row) sh.getRange(row, 1, 1, line.length).setValues([line]);
     else { gridEnsure_(sh, sh.getLastRow() + 2, CAL_HEADER.length); sh.getRange(sh.getLastRow() + 1, 1, 1, line.length).setValues([line]); }
     return { ok: true, id: it.id, created: !row };
@@ -16462,7 +16479,7 @@ function calSave_(x, by) {
   calCacheClear_();
   try {
     logAudit(it.kind === "SV不在" ? "SV不在の登録" : "会社スケジュールの登録", by || "管理者", (it.kind === "SV不在" ? it.target + " " : "") + it.title,
-      it.from + (it.ft ? " " + it.ft : "") + "〜" + it.to + (it.tt ? " " + it.tt : "") + (it.kind === "SV不在" ? "" : (it.lock ? "／シフト登録不可" : "／シフト登録可")));
+      it.from + (it.ft ? " " + it.ft : "") + "〜" + it.to + (it.tt ? " " + it.tt : "") + (it.lock ? "／シフト登録不可" : (it.kind === "SV不在" ? "" : "／シフト登録可")));
   } catch (eA) {}
   res.item = it;
   return res;
@@ -16490,20 +16507,26 @@ function calCancel_(id, by) {
 }
 // アポインターの画面へ渡す内容（純粋関数）：休業・行事（今月の初日以降に終わるもの）と、SV不在（まだ終わっていないもの・14日先まで）
 function calDigestFrom_(items, nowMs) {
-  var today = jstKey_(nowMs), monthStart = today.slice(0, 8) + "01", limit = v111AddDays_(today, 200), days = [], sv = [];
+  var today = jstKey_(nowMs), monthStart = today.slice(0, 8) + "01", limit = v111AddDays_(today, 200), days = [], sv = [], ab = [];
   (items || []).forEach(function (it) {
     if (it.status !== "有効") return;
     if (it.kind === "SV不在") {
+      // v129: シフト登録 不可の不在は、シフトの画面のために、先の分も渡す（ab）
+      if (it.lock && it.to >= monthStart && it.from <= limit) ab.push({ id: it.id, name: it.target || "SV", from: it.from, to: it.to, ft: it.ft, tt: it.tt, memo: it.memo });
       if (it.end <= nowMs || it.start > nowMs + 14 * 86400000) return;
-      sv.push({ id: it.id, name: it.target || "SV", from: it.from, to: it.to, ft: it.ft, tt: it.tt, s: it.start, e: it.end, memo: it.memo, contact: it.contact });
+      sv.push({ id: it.id, name: it.target || "SV", from: it.from, to: it.to, ft: it.ft, tt: it.tt, s: it.start, e: it.end, memo: it.memo, contact: it.contact, lock: !!it.lock });
     } else {
       if (it.to < monthStart || it.from > limit) return;
-      days.push({ id: it.id, kind: it.kind, title: it.title || it.kind, from: it.from, to: it.to, lock: !!it.lock, memo: it.memo });
+      days.push({ id: it.id, kind: it.kind, title: it.title || it.kind, from: it.from, to: it.to, lock: !!it.lock, memo: it.memo, ft: it.ft || "", tt: it.tt || "" });
     }
   });
   days.sort(function (a, b) { return a.from < b.from ? -1 : (a.from > b.from ? 1 : 0); });
   sv.sort(function (a, b) { return a.s - b.s; });
-  var out = { days: days, sv: sv };
+  ab.sort(function (a, b) { return a.from < b.from ? -1 : (a.from > b.from ? 1 : 0); });
+  // v129: 日ごとの「シフトを登録できる時間」（o：空＝終日できない）。名称（t）・理由（w：休業・不在・行事）
+  var lk = {}, lm = cal129LockMapFrom_(items, monthStart, limit);
+  Object.keys(lm).forEach(function (k) { var L = lm[k]; lk[k] = { t: L.t, w: L.w, o: L.o.map(function (w) { return cal129Hm_(w[0]) + "-" + cal129Hm_(w[1]); }) }; });
+  var out = { days: days, sv: sv, lk: lk, ab: ab };
   out.v = v111Hash_(JSON.stringify(out));
   return out;
 }
@@ -16516,12 +16539,9 @@ function calForClient_() {
 }
 // シフトを登録できない日 → 名称
 function calClosedMapFrom_(items) {
-  var map = {};
-  (items || []).forEach(function (it) {
-    if (it.status !== "有効" || it.kind === "SV不在" || !it.lock) return;
-    var k = it.from, guard = 0;
-    while (k && k <= it.to && guard++ <= CAL_MAX_DAYS) { if (!map[k]) map[k] = it.title || it.kind; k = v111AddDays_(k, 1); }
-  });
+  // v129: 終日シフトを登録できない日（休業・行事のシフト登録不可・SV不在のシフト登録不可）。時刻つきで一部だけ閉じている日は入れない（cal129LockMapFrom_ を使う）
+  var lm = cal129LockMapFrom_(items), map = {};
+  Object.keys(lm).forEach(function (k) { if (lm[k].full) map[k] = lm[k].t; });
   return map;
 }
 // 申請された日別の内容のうち、休業日の出勤を「休み」に直す（days を書き換える）。戻り値：直した日 [{date,title}]
@@ -16534,13 +16554,13 @@ function calApplyClosuresWith_(days, map) {
   return out;
 }
 function calApplyClosures_(days) {
-  if (!days || !Object.keys(days).length) return [];
-  return calApplyClosuresWith_(days, calClosedMapFrom_(calAll_()));
+  // v129: 一部だけ閉じている日（例：15:00 から）は、登録できる時間に縮める。ここでは休みに直した日だけを返す（縮めた日は cal129ApplyLocks_ の trimmed）
+  return cal129ApplyLocks_(days).closed;
 }
 function calMd_(k) { var p = String(k || "").split("-"); return p.length === 3 ? Number(p[1]) + "/" + Number(p[2]) + "（" + v111Dow_(k) + "）" : String(k || ""); }
 function calAdjText_(adj) {
   if (!adj || !adj.length) return "";
-  return "\n\n※ 会社の休業日のため、次の日の出勤は登録せず、休みにしました：\n" + adj.map(function (a) { return "・" + calMd_(a.date) + "　" + a.title; }).join("\n");
+  return "\n\n※ 会社の休業・不在（シフト登録不可）のため、次の日の出勤は登録せず、休みにしました：\n" + adj.map(function (a) { return "・" + calMd_(a.date) + "　" + a.title; }).join("\n");
 }
 function calMonthsBetween_(fromKey, toKey) {
   var out = [], y = Number(fromKey.slice(0, 4)), m = Number(fromKey.slice(5, 7)), end = toKey.slice(0, 7), guard = 0;
@@ -16554,16 +16574,24 @@ function calMonthsBetween_(fromKey, toKey) {
 }
 // 休業（シフト登録不可）の期間に、出勤が登録されている人。きょう以降の日だけ。戻り値：{ 予定ID: [{pin,name,month,days,status}] }
 function calConflicts_(items) {
+  // v129: 休業・行事・SV不在の「シフト登録 不可」すべて。一部だけ閉じている日（例：15:00 から）は、登録できる時間に収まらない出勤だけ
   var out = {}, cache = {}, today = jstKey_(new Date().getTime());
   (items || []).forEach(function (it) {
-    if (it.status !== "有効" || it.kind === "SV不在" || !it.lock || it.to < today) return;
-    var list = [];
-    calMonthsBetween_(it.from < today ? today : it.from, it.to).forEach(function (m) {
+    if (it.status !== "有効" || !it.lock || it.to < today) return;
+    var from = it.from < today ? today : it.from, lm = cal129LockMapFrom_([it], from, it.to), list = [];
+    if (!Object.keys(lm).length) return;
+    calMonthsBetween_(from, it.to).forEach(function (m) {
       if (!cache[m]) cache[m] = shiftLatest_(null, m);
       Object.keys(cache[m]).forEach(function (k) {
         var s = cache[m][k], hit = [];
         if (!FULL_NAME_MAP[s.pin]) return;
-        Object.keys(s.days || {}).forEach(function (dk) { var v = s.days[dk]; if (v && v !== "off" && dk >= it.from && dk <= it.to && dk >= today) hit.push(dk); });
+        Object.keys(s.days || {}).forEach(function (dk) {
+          var v = s.days[dk];
+          if (!lm[dk] || !v || v === "off" || dk < today) return;
+          var one = {}; one[dk] = JSON.parse(JSON.stringify(v));
+          var a = cal129ApplyLocksWith_(one, lm);
+          if (a.closed.length || a.trimmed.length) hit.push(dk);
+        });
         if (hit.length) list.push({ pin: s.pin, name: s.name, month: m, days: hit.sort(), status: s.status });
       });
     });
@@ -16575,22 +16603,25 @@ function calConflicts_(items) {
 function calShiftFix_(id, by) {
   var item = null;
   calAll_().forEach(function (it) { if (it.id === String(id || "").trim()) item = it; });
-  if (!item || item.status !== "有効" || item.kind === "SV不在" || !item.lock) return { ok: false, message: "シフトを登録できない休業の予定が見つかりません" };
+  if (!item || item.status !== "有効" || !item.lock) return { ok: false, message: "シフトを登録できない予定が見つかりません" };
   var conf = calConflicts_([item])[item.id] || [];
   if (!conf.length) return { ok: true, fixed: [], message: "この期間に登録されている出勤はありません" };
   var ss = SpreadsheetApp.openById(SHEET_ID), fixed = [], today = jstKey_(new Date().getTime());
+  var lm = cal129LockMapFrom_([item], item.from < today ? today : item.from, item.to);
   var res = v111Lock_(function () {
     var sh = ensureSheet(ss, SHIFT_REQ_SHEET, SHIFT_REQ_BASE), col = ensureCols_(sh, SHIFT_REQ_EXTRA);
     conf.forEach(function (c) {
       var cur = shiftLatest_(c.pin, c.month)[c.pin + "|" + c.month];
       if (!cur) return;
-      var days = JSON.parse(JSON.stringify(cur.days || {})), changed = [];
-      Object.keys(days).forEach(function (dk) { var v = days[dk]; if (v && v !== "off" && dk >= item.from && dk <= item.to && dk >= today) { days[dk] = "off"; changed.push(dk); } });
-      if (!changed.length) return;
+      var days = JSON.parse(JSON.stringify(cur.days || {})), sub = {};
+      Object.keys(days).forEach(function (dk) { if (dk >= today && lm[dk]) sub[dk] = days[dk]; });
+      var a = cal129ApplyLocksWith_(sub, lm);   // v129: 終日できない日は休み、一部だけの日は登録できる時間に縮める
+      if (!a.closed.length && !a.trimmed.length) return;
+      Object.keys(sub).forEach(function (dk) { days[dk] = sub[dk]; });
       var sum = shiftSummary_(days), now = new Date();
       var width = Math.max(SHIFT_REQ_BASE.length, col["申請ID"], col["通知状態"], col["日別JSON"]), line = [];
       for (var x = 0; x < width; x++) line.push("");
-      // 承認済みの月は承認済みのまま（会社の都合で休みにしただけのため）。それ以外は、もとの状態のまま
+      // 承認済みの月は承認済みのまま（会社の都合で変えただけのため）。それ以外は、もとの状態のまま
       var st = cur.status === "承認済" ? "承認済" : (cur.status === "差戻し" ? "差戻し" : (cur.status === "受付" ? "受付" : "修正受付"));
       var base = [now, "修正", cur.name, asText_(c.pin), asText_(c.month), sum.workCount, sum.offCount, sum.totalMins, shiftDetailText_(days), st];
       for (var b = 0; b < base.length; b++) line[b] = base[b];
@@ -16600,25 +16631,30 @@ function calShiftFix_(id, by) {
       gridEnsure_(sh, 0, width);
       sh.appendRow(line);
       shiftReplaceDetail_(ss, c.pin, cur.name, c.month, days, now);
-      fixed.push({ pin: c.pin, name: cur.name, month: c.month, days: changed.sort() });
+      fixed.push({ pin: c.pin, name: cur.name, month: c.month, days: a.closed.map(function (z) { return z.date; }).concat(a.trimmed.map(function (z) { return z.date; })).sort(),
+        off: a.closed.map(function (z) { return z.date; }), trimmed: a.trimmed });
     });
     return true;
   }, 20000, true);
   if (res === V111_NOLOCK) return { ok: false, busy: true, message: "ほかの処理が書き込み中です。少し待ってから、もう一度押してください" };
   var span = calMd_(item.from) + (item.to !== item.from ? "〜" + calMd_(item.to) : "");
+  var what = item.kind === "SV不在" ? ((item.target || "SV") + " の不在") : ("会社の休業（" + item.title + "）");
+  var head = item.kind === "SV不在" ? ((item.target || "SV") + " 不在") : item.title;
   fixed.forEach(function (f) {
     var to = personalEmailFor(f.pin);
     f.notified = false;
     if (!to) return;
     try {
-      var nr = notifyDispatch_("会社スケジュール（本人）", [to], "【シフト変更】" + item.title + "（" + span + "）のため、出勤予定を休みにしました",
-        f.name + " 様\n\n会社の休業（" + item.title + "：" + span + "）のため、次の日の出勤予定を「休み」に変更しました。\n\n" +
-        f.days.map(function (k) { return "・" + calMd_(k); }).join("\n") + "\n\nアプリのシフト画面でもご確認いただけます。\n\n川嶋メソッド テレアポ業務管理システム",
-        f.name + " / " + item.title, "CALFIX-" + item.id + "-" + f.pin + "-" + f.month + "-" + f.days.join(","));
+      var lines = f.off.map(function (k) { return "・" + calMd_(k) + "　休み"; })
+        .concat(f.trimmed.map(function (t) { return "・" + calMd_(t.date) + "　" + t.before + " → " + t.after + "（" + t.after.split("〜")[0] + " から登録できる日です）"; }));
+      var nr = notifyDispatch_("会社スケジュール（本人）", [to], "【シフト変更】" + head + "（" + span + "）のため、出勤予定を変更しました",
+        f.name + " 様\n\n" + what + "（" + span + "）のため、次の日の出勤予定を変更しました。\n\n" +
+        lines.join("\n") + "\n\nアプリのシフト画面でもご確認いただけます。\n\n川嶋メソッド テレアポ業務管理システム",
+        f.name + " / " + head, "CALFIX-" + item.id + "-" + f.pin + "-" + f.month + "-" + f.days.join(","));
       f.notified = nr && (nr.status === "送信済" || nr.status === "再送待ち");
     } catch (eN) {}
   });
-  try { logAudit("休業日の出勤を休みに変更", by || "管理者", item.title + "（" + item.from + "〜" + item.to + "）", fixed.map(function (f) { return f.name + " " + f.days.length + "日"; }).join(" / ")); } catch (eA) {}
+  try { logAudit("シフト登録不可の日の出勤を変更", by || "管理者", head + "（" + item.from + "〜" + item.to + "）", fixed.map(function (f) { return f.name + " " + f.days.length + "日"; }).join(" / ")); } catch (eA) {}
   return { ok: true, fixed: fixed };
 }
 // 管理者の画面へ渡す一覧（終わってから45日以内のものまで）
@@ -16630,10 +16666,10 @@ function calAdmin_() {
   items.forEach(function (it) { if (it.kind === "SV不在" && it.target && !names[it.target]) { names[it.target] = true; sv.push(it.target); } });
   return { today: today, now: now,
     items: list.map(function (it) {
-      return { id: it.id, kind: it.kind, title: it.title, from: it.from, to: it.to, ft: it.ft, tt: it.tt, target: it.target, lock: it.lock, contact: it.contact, memo: it.memo,
+      return { id: it.id, kind: it.kind, title: it.title, from: it.from, to: it.to, ft: it.ft, tt: it.tt, target: it.target, lock: it.lock, contact: it.contact, memo: it.memo, by: it.by,   // v129: 登録者（ご依頼の予定の印）
         status: it.status, s: it.start, e: it.end, state: it.status !== "有効" ? "取消" : (it.end <= now ? "終了" : (it.start <= now ? "期間中" : "予定")) };
     }),
-    conflicts: calConflicts_(items), svNames: sv, sheet: CAL_SHEET };
+    conflicts: calConflicts_(items), svNames: sv, sheet: CAL_SHEET, seed: cal129SeedInfo_() };   // v129: ご依頼の予定の登録の結果
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -16792,6 +16828,8 @@ function v112Handle_(d) {
       var cgPin = rosterNormPin_(d.pin);
       if (!cgPin || !FULL_NAME_MAP[cgPin]) return jsonOut_({ status: "error", handled: true, code: "pin", message: "PIN を確認できません" });
       return jsonOut_({ status: "ok", handled: true, cal: calForClient_(), now: new Date().getTime() });
+    case "cal_lock":         // v129: SIM発信エンジン（PIN なし）。会社の休業の時間だけ（名前・メモ・SV不在は渡さない）
+      return jsonOut_({ status: "ok", handled: true, cal: cal129EngineFrom_(calAll_(), new Date().getTime()), now: new Date().getTime() });
     case "recall_get":       // v113: アポインターの画面（同期のあとで、裏で取りに来る）。掛け直しの控えを作って返す。名簿にある PIN からの要求にだけ返す
       var rgPin = rosterNormPin_(d.pin);
       if (!rgPin || !FULL_NAME_MAP[rgPin]) return jsonOut_({ status: "error", handled: true, code: "pin", message: "PIN を確認できません" });
@@ -16959,6 +16997,8 @@ function v112SetupCheck() {
   var t124 = v124SelfTest();
   Logger.log("㉚ v124 の自己点検（通話のAI分析）: " + (t124.pass === t124.total ? "すべて合格" : "不合格 " + t124.failed.join("・")));
   try { var t125 = v125SelfTest(); Logger.log("㉝ v125 の自己点検（退職の手続き・OA機器の10項目・後処理の時間・記録からの振り返り）: " + (t125.pass === t125.total ? "すべて合格" : "不合格 " + t125.failed.join("・"))); } catch (eT125) { Logger.log("㉝ v125: " + eT125); }
+  try { var t129 = v129SelfTest(); Logger.log("㊲ v129 の自己点検（休業の時刻・不在の日のシフト登録不可・営業日）: " + (t129.pass === t129.total ? "すべて合格" : "不合格 " + t129.failed.join("・"))); } catch (e129) { Logger.log("㊲ v129 の自己点検：" + e129); }
+  try { var sd129 = cal129SeedInfo_(); Logger.log("㊳ v129 のご依頼の予定（休業・不在）：" + (sd129 ? "登録 " + sd129.added.length + "件・前からある " + sd129.skipped.length + "件・置き換え " + sd129.replaced.length + "件（" + sd129.at + "）" : (cal129SeedItems_().length ? "まだ（次の要求で登録します）" : "なし（公開版）"))); } catch (eS129) { Logger.log("㊳ v129: " + eS129); }
   try { var t128 = v128SelfTest(); Logger.log("㊱ v128 の自己点検（いまの1位・名簿に2名）: " + (t128.pass === t128.total ? "すべて合格" : "不合格 " + t128.failed.join("・"))); } catch (e128) { Logger.log("㊱ v128 の自己点検：" + e128); }
   try { var t126 = v126SelfTest(); Logger.log("㉟ v126 の自己点検（当日・前日の休みの理由）: " + (t126.pass === t126.total ? "すべて合格" : "不合格 " + t126.failed.join("・"))); } catch (eT126) { Logger.log("㉟ v126: " + eT126); }
   try { var r125 = roster125Status_(); Logger.log("㉞ 退職の手続き：" + (r125.retired.length ? r125.retired.join("・") : "なし") + (r125.pending.length ? "（名簿シートは、まだ「稼働」：" + r125.pending.join("・") + " → 次の要求で「退職」に変えます）" : "") + "／OA機器の案件：" + (r125.oa.join("・") || "なし")); } catch (eR125) { Logger.log("㉞ v125: " + eR125); }
@@ -20260,6 +20300,7 @@ function oi120IsBiz_(dk) {
   var w = new Date(Date.parse(dk + "T12:00:00+09:00")).getUTCDay();
   if (w === 0 || w === 6) return false;
   try { if (plHoliday_(dk)) return false; } catch (e) {}
+  try { var L = cal129ClosedDays_()[dk]; if (L && L.full) return false; } catch (e2) {}   // v129: 会社の休業日・シフト登録不可の不在の日
   return true;
 }
 // dk から n 営業日あと（n=0 は、その日が営業日ならその日、休みなら次の営業日）
@@ -20522,7 +20563,7 @@ function oi120Log_(d, who) {
     else if (!rc.done && !rc.esc) {
       var base = rc.needDate ? ret : today;
       var dk = oi120AddBiz_(base, rc.days || 1);
-      next = dk + " " + startHm;
+      next = cal129NextAt_(dk, startHm);   // v129: 登録できる時刻が後ろにずれている日（休業明けなど）は、その時刻に
     }
     var stage = rc.stage || "", todo = rc.todo !== undefined ? rc.todo : null;
     if (rc.code === "plan" && !stage && dl && dl.stage !== "契約書の送付") stage = "契約書の送付";
@@ -21804,7 +21845,7 @@ function fu122Log_(d, who) {
     t.lastReact = rc.label + extra + (memo ? "：" + memo.slice(0, 80) : "");
     var win = t.window || cfg[K.key].window, startHm = win.slice(0, 5), today = jstKey_(now), next = "";
     if (nextOver) next = nextOver;
-    else if (!rc.done && !rc.esc) next = oi120AddBiz_(rc.needDate ? ret : today, rc.days || 1) + " " + startHm;
+    else if (!rc.done && !rc.esc) next = cal129NextAt_(oi120AddBiz_(rc.needDate ? ret : today, rc.days || 1), startHm);   // v129: 登録できる時刻が後ろにずれている日（休業明けなど）は、その時刻に
     if (when) t.result = when; else if (ret) t.result = ret;
     if (rc.done) { t.state = "完了"; t.doneAt = now; t.doneWhy = rc.done; t.next = ""; }
     else if (rc.esc) { t.state = "要相談"; t.doneWhy = rc.esc; t.next = next; }
@@ -24648,6 +24689,266 @@ function v128SelfTest() {
   ok("名簿の PIN に重なりがない", !dup);
   var r = liveRank_("101");
   ok("いまの1位の答えに、アポの数・順位は無い", r && r.v128 === true && !("rank" in r) && !("total" in r) && (r.top || []).every(function (x) { return !("apoCount" in x); }) && (!r.me || !("apoCount" in r.me)));
+  var failed = res.filter(function (r) { return !r.ok; }).map(function (r) { return r.name; });
+  return { total: res.length, pass: res.length - failed.length, failed: failed, results: res };
+}
+
+// ═════════════════════════════════════════════════════════════════════
+// v129（2026-12-20 追加）：会社スケジュール（営業カレンダー）の拡張
+//   ⑴ 休業の時刻：最初の日の「この時刻から休業」（開始時刻）・最後の日の「この時刻まで休業」（終了時刻）。
+//      例：休業の最後の日の終了時刻を 15:00 にする → その日は 15:00 から出勤を登録できる
+//   ⑵ SV不在に「シフト登録 不可」：その間はシフトを登録できない（例：管理者がそろって終日不在の日）
+//   ⑶ シフトの申請：登録できない時間に入った出勤は、休みに直すか、登録できる時間に縮めて登録する（アプリでも選べない）
+//   ⑷ アプリへ渡す内容に、日ごとの「登録できる時間」（lk）と、シフト登録不可の不在（ab）を足す
+//   ⑸ v129 のご依頼の予定（休業・不在）を、デプロイ後の最初の要求で1回だけ登録する（公開版では伏せる：CAL129_SEED）
+//   ⑹ 営業日の計算（稼働前リスト・おいでんの「次の電話」）に、会社の休業日を入れる
+//   ⑺ SIM発信エンジンへ、会社の休業の時間だけを渡す（cal_lock。名前・メモ・SV不在は渡さない）
+//   シフトの時間の範囲は、アプリと同じ 8:00〜22:00（15分刻み）
+// ═════════════════════════════════════════════════════════════════════
+var CAL129 = { DAY_FROM: 8 * 60, DAY_TO: 22 * 60, MIN_SLOT: 15, SEED_KEY: "CAL_SEED_V129", SEED_BY: "システム（v129）", ID_PREFIX: "C129-" };
+// v129 のご依頼の予定（JSON の配列：[{ id, kind, title, from, to, ft, tt, target, lock, memo }]）。公開版では伏せる
+var CAL129_SEED = v122Priv_("CAL129_SEED_HERE");
+var CAL129_BIZ_ = null;   // 1回の実行の中で使い回す（日付 → シフトを登録できない日のまとめ）
+
+function cal129Hm_(m) { m = Math.max(0, Math.min(1440, Math.round(Number(m) || 0))); return ("0" + Math.floor(m / 60)).slice(-2) + ":" + ("0" + (m % 60)).slice(-2); }
+// 予定1件が、その日のどの時間を閉じるか [開始分, 終了分)。かからない日は null（純粋関数）
+function cal129ItemDayClosed_(it, k) {
+  if (!it || !k || k < it.from || k > it.to) return null;
+  var s = (k === it.from && it.ft) ? hmMin_(it.ft) : 0;
+  var e = (k === it.to && it.tt) ? hmMin_(it.tt) : 1440;
+  return e > s ? [s, e] : null;
+}
+function cal129Merge_(list) {
+  var a = (list || []).slice().sort(function (x, y) { return x[0] - y[0] || x[1] - y[1]; }), out = [];
+  a.forEach(function (r) { var last = out[out.length - 1]; if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]); else out.push([r[0], r[1]]); });
+  return out;
+}
+// シフトの時間の範囲（8:00〜22:00）から、閉じている時間を除いた区間（15分以上のもの）
+function cal129Open_(closed) {
+  var out = [], cur = CAL129.DAY_FROM;
+  cal129Merge_(closed).forEach(function (c) {
+    if (c[0] > cur) out.push([cur, Math.min(c[0], CAL129.DAY_TO)]);
+    if (c[1] > cur) cur = c[1];
+  });
+  if (cur < CAL129.DAY_TO) out.push([cur, CAL129.DAY_TO]);
+  return out.filter(function (w) { return w[1] - w[0] >= CAL129.MIN_SLOT; });
+}
+// 日ごとの「シフトを登録できない」まとめ（純粋関数）。from・to（省略可）の範囲の日だけ作る
+//   { 日付: { t: 名称, w: "休業"|"不在"|"行事", c: 閉じている時間 [[分,分]], o: 登録できる時間 [[分,分]]（空＝終日できない）, full: 終日できない, ids: [予定ID] } }
+function cal129LockMapFrom_(items, from, to) {
+  var raw = {};
+  (items || []).forEach(function (it) {
+    if (!it || it.status !== "有効" || !it.lock || !it.from || !it.to) return;
+    var k = (from && it.from < from) ? from : it.from, guard = 0;
+    while (k && k <= it.to && guard++ <= CAL_MAX_DAYS) {
+      if (to && k > to) break;
+      var c = cal129ItemDayClosed_(it, k);
+      if (c) {
+        var r = raw[k] || (raw[k] = { c: [], t: [], kinds: {}, ids: [] });
+        var title = it.kind === "SV不在" ? ((it.target || "SV") + " 不在") : (it.title || it.kind);
+        r.c.push(c);
+        if (r.t.indexOf(title) < 0) r.t.push(title);
+        r.kinds[it.kind] = true;
+        if (r.ids.indexOf(it.id) < 0) r.ids.push(it.id);
+      }
+      k = v111AddDays_(k, 1);
+    }
+  });
+  var out = {};
+  Object.keys(raw).forEach(function (k) {
+    var r = raw[k], c = cal129Merge_(r.c);
+    if (!c.some(function (x) { return x[1] > CAL129.DAY_FROM && x[0] < CAL129.DAY_TO; })) return;   // 8:00〜22:00 にかからない（例：朝7時まで）日は、制限なし
+    var o = cal129Open_(c);
+    out[k] = { t: r.t.join("・"), w: r.kinds["休業"] ? "休業" : (r.kinds["SV不在"] ? "不在" : "行事"), c: c, o: o, full: !o.length, ids: r.ids };
+  });
+  return out;
+}
+// 申請された日別の内容を、その日に登録できる時間に合わせる（days を書き換える。純粋関数）
+//   終日できない日 → 休み（closed）。一部だけの日 → 登録できる時間と重なるいちばん長い部分に縮める（trimmed）。15分も重ならなければ休み
+function cal129ApplyLocksWith_(days, lm) {
+  var out = { closed: [], trimmed: [] };
+  Object.keys(days || {}).sort().forEach(function (k) {
+    var v = days[k], L = lm && lm[k];
+    if (!L || !v || v === "off" || typeof v !== "object" || !v.start || !v.end) return;
+    if (L.full) { days[k] = "off"; out.closed.push({ date: k, title: L.t, why: L.w }); return; }
+    var s = hmMin_(v.start), e = hmMin_(v.end), i;
+    for (i = 0; i < L.o.length; i++) if (s >= L.o[i][0] && e <= L.o[i][1]) return;   // 登録できる時間に収まっている
+    var best = null;
+    L.o.forEach(function (w) {
+      var a = Math.max(s, w[0]), b = Math.min(e, w[1]);
+      if (b - a >= CAL129.MIN_SLOT && (!best || b - a > best[1] - best[0])) best = [a, b];
+    });
+    if (!best) { days[k] = "off"; out.closed.push({ date: k, title: L.t, why: L.w, part: true }); return; }
+    var nv = { start: cal129Hm_(best[0]), end: cal129Hm_(best[1]) }, br = [];
+    (Array.isArray(v.breaks) ? v.breaks : []).forEach(function (b) {
+      if (!b || !b.start || !b.end) return;
+      var bs = Math.max(hmMin_(b.start), best[0]), be = Math.min(hmMin_(b.end), best[1]);
+      if (be > bs) br.push({ start: cal129Hm_(bs), end: cal129Hm_(be) });
+    });
+    if (br.length) nv.breaks = br;
+    out.trimmed.push({ date: k, title: L.t, why: L.w, before: v.start + "〜" + v.end, after: nv.start + "〜" + nv.end });
+    days[k] = nv;
+  });
+  return out;
+}
+function cal129ApplyLocks_(days) {
+  var ks = Object.keys(days || {}).sort();
+  if (!ks.length) return { closed: [], trimmed: [] };
+  return cal129ApplyLocksWith_(days, cal129LockMapFrom_(calAll_(), ks[0], ks[ks.length - 1]));
+}
+function cal129TrimText_(adj) {
+  if (!adj || !adj.length) return "";
+  return "\n\n※ 次の日は、出勤を登録できる時間に合わせました：\n" + adj.map(function (a) { return "・" + calMd_(a.date) + "　" + a.before + " → " + a.after + "（" + a.title + "）"; }).join("\n");
+}
+
+// ── ⑹ 営業日の計算に、会社の休業日を入れる ──
+function cal129ClosedDays_() {
+  if (CAL129_BIZ_) return CAL129_BIZ_;
+  var m = {};
+  try { var today = jstKey_(new Date().getTime()); m = cal129LockMapFrom_(calAll_(), v111AddDays_(today, -7), v111AddDays_(today, 200)); } catch (e) { m = {}; }
+  CAL129_BIZ_ = m;
+  return m;
+}
+// 「次の電話」の時刻：その日に登録できる時間が後ろにずれている日（例：休業明けの日は 15:00 から）は、その時刻にする
+function cal129NextAt_(dk, hm) {
+  var L = null;
+  try { L = cal129ClosedDays_()[dk]; } catch (e) { L = null; }
+  if (!L || L.full || !L.o.length || !hm) return dk + " " + hm;
+  var m = hmMin_(hm);
+  for (var i = 0; i < L.o.length; i++) {
+    if (m >= L.o[i][0] && m < L.o[i][1]) return dk + " " + hm;
+    if (m < L.o[i][0]) return dk + " " + cal129Hm_(L.o[i][0]);
+  }
+  return dk + " " + hm;
+}
+
+// ── ⑺ SIM発信エンジンへ：会社の休業（シフト登録不可）の時間だけ。きのうから 120日先まで ──
+function cal129EngineFrom_(items, nowMs) {
+  var today = jstKey_(nowMs), from = v111AddDays_(today, -1), to = v111AddDays_(today, 120), days = {};
+  var only = (items || []).filter(function (it) { return it && it.status === "有効" && it.lock && it.kind === "休業"; });
+  var lm = cal129LockMapFrom_(only, from, to);
+  Object.keys(lm).sort().forEach(function (k) { days[k] = { t: lm[k].t, c: lm[k].c }; });
+  var out = { from: from, to: to, days: days };
+  out.v = v111Hash_(JSON.stringify(out));
+  return out;
+}
+
+// ── ⑸ ご依頼の予定（休業・不在）を1回だけ登録する ──
+function cal129SeedItems_(raw) {
+  var txt = String(raw === undefined ? (CAL129_SEED || "") : (raw || "")).trim(), arr = null, out = [];
+  if (!txt) return [];
+  try { arr = JSON.parse(txt); } catch (e) { return []; }
+  if (!Array.isArray(arr)) return [];
+  arr.forEach(function (x) {
+    if (!x || !x.id) return;
+    var v = calValidate_(x);
+    if (!v.ok) return;
+    v.item.id = calText_(x.id, 40);
+    out.push(v.item);
+  });
+  return out;
+}
+function cal129SeedInfo_() {
+  try { var r = PropertiesService.getScriptProperties().getProperty(CAL129.SEED_KEY + "_REPORT"); return r ? JSON.parse(r) : null; } catch (e) { return null; }
+}
+//   同じ ID の行があれば、取消してあっても登録し直さない（管理者が取り消した予定を戻さない）。
+//   この予定の期間の中に収まる、前に登録した「休業」は、取消にして置き換える（行は残る。管理者の画面の「終わった予定・取り消した予定」に出る）
+function cal129Seed_(force) {
+  var items = cal129SeedItems_();
+  if (!items.length) return null;
+  var sig = v111Hash_(JSON.stringify(items)), props = PropertiesService.getScriptProperties(), cache = null;
+  try { cache = CacheService.getScriptCache(); if (!force && cache.get(CAL129.SEED_KEY) === sig) return null; } catch (e0) { cache = null; }
+  if (!force && props.getProperty(CAL129.SEED_KEY) === sig) { try { if (cache) cache.put(CAL129.SEED_KEY, sig, 21600); } catch (e1) {} return null; }
+  var rep = { at: fmtJst_(new Date()), added: [], skipped: [], replaced: [] };
+  var res = v111Lock_(function () {
+    if (!force && props.getProperty(CAL129.SEED_KEY) === sig) return "done";   // 待っている間に、別の実行が済ませた
+    var sh = calSheet_(true), now = new Date(), cur = calAll_(), have = {};
+    cur.forEach(function (it) { have[it.id] = it; });
+    items.forEach(function (it) {
+      if (have[it.id]) { rep.skipped.push(it.id); return; }
+      if (it.kind === "休業" && it.lock) {
+        cur.forEach(function (o) {
+          if (o.status !== "有効" || o.kind !== "休業" || !o.lock || String(o.id).indexOf(CAL129.ID_PREFIX) === 0) return;
+          if (o.from >= it.from && o.to <= it.to) {
+            sh.getRange(o.row, 12).setValue("取消");
+            sh.getRange(o.row, 15).setValue(now);
+            o.status = "取消";
+            rep.replaced.push({ id: o.id, title: o.title, from: o.from, to: o.to, by: it.id });
+          }
+        });
+      }
+      var line = [asText_(it.id), it.kind, v111Txt_(it.title), asText_(it.from), asText_(it.to), asText_(it.ft), asText_(it.tt), v111Txt_(it.target),
+        it.lock ? "不可" : (it.kind === "SV不在" ? "" : "可"), v111Txt_(it.contact), v111Txt_(it.memo), "有効", CAL129.SEED_BY, now, now];
+      gridEnsure_(sh, sh.getLastRow() + 2, CAL_HEADER.length);
+      sh.getRange(sh.getLastRow() + 1, 1, 1, line.length).setValues([line]);
+      rep.added.push(it.id);
+    });
+    props.setProperty(CAL129.SEED_KEY, sig);
+    // 結果の控え：登録・置き換えがあったときだけ書き直す（点検し直して何もしなかったときは、前の結果を残す）
+    if (rep.added.length || rep.replaced.length || !props.getProperty(CAL129.SEED_KEY + "_REPORT")) props.setProperty(CAL129.SEED_KEY + "_REPORT", JSON.stringify(rep));
+    return "ok";
+  }, 20000, true);
+  if (res === V111_NOLOCK || res === "done") return null;
+  calCacheClear_();
+  CAL129_BIZ_ = null;
+  try { if (cache) cache.put(CAL129.SEED_KEY, sig, 21600); } catch (e2) {}
+  try {
+    logAudit("会社スケジュールの登録（v129 のご依頼）", CAL129.SEED_BY, "登録 " + rep.added.length + "件",
+      (rep.added.join("・") || "なし") + (rep.replaced.length ? "／置き換えて取消：" + rep.replaced.map(function (x) { return x.title + "（" + x.from + "〜" + x.to + "）"; }).join("・") : ""));
+  } catch (eA) {}
+  return rep;
+}
+
+// ── 自己点検（エディタから。シートは変えない） ──
+function v129SelfTest() {
+  var res = [];
+  function ok(name, cond) { res.push({ name: name, ok: !!cond }); }
+  ok("版が v129 以上・機能の一覧に cal_v129・cal_lock_v129・biz_v129", Number(String(GAS_VERSION).replace(/\D/g, "")) >= 129 &&
+    ["cal_v129", "cal_lock_v129", "biz_v129"].every(function (f) { return GAS_FEATURES.indexOf(f) >= 0; }));
+  var row = function (id, kind, title, from, to, ft, tt, target, lock, st) { return calRowToItem_([id, kind, title, from, to, ft || "", tt || "", target || "", lock || "", "", "", st || "有効", "", "", ""], 2); };
+  var A = row("T1", "休業", "研修のため休業", "2027-02-10", "2027-02-11", "", "", "全員", "不可");
+  var B = row("T2", "休業", "年末年始休業", "2026-12-29", "2027-01-04", "", "13:00", "全員", "不可");
+  var C = row("T3", "SV不在", "不在", "2027-02-17", "2027-02-17", "", "", "Aさん・Bさん", "不可");
+  var D = row("T4", "SV不在", "不在", "2027-02-18", "2027-02-18", "13:00", "15:00", "SV", "");
+  var E = row("T5", "休業", "早じまい", "2027-02-24", "2027-02-24", "13:00", "", "全員", "不可");
+  ok("休業の時刻・SV不在の「不可」を読む", B.tt === "13:00" && B.lock === true && C.lock === true && D.lock === false && E.ft === "13:00");
+  var lm = cal129LockMapFrom_([A, B, C, D, E]);
+  ok("終日できない日（2/10・2/11・12/29〜1/3・2/17）", lm["2027-02-10"].full && lm["2027-02-11"].full && lm["2026-12-29"].full && lm["2027-01-03"].full && lm["2027-02-17"].full && lm["2027-02-17"].w === "不在");
+  ok("休業の最後の日（1/4）は 13:00 から（13:00〜22:00 だけ登録できる）", !lm["2027-01-04"].full && JSON.stringify(lm["2027-01-04"].o) === JSON.stringify([[780, 1320]]) && lm["2027-01-04"].w === "休業");
+  ok("早じまいの日は 8:00〜13:00 だけ・シフト登録可の不在（2/18）は制限なし", JSON.stringify(lm["2027-02-24"].o) === JSON.stringify([[480, 780]]) && !lm["2027-02-18"] && !lm["2026-12-28"] && !lm["2027-01-05"]);
+  var cm = calClosedMapFrom_([A, B, C]);
+  ok("終日の休業日の一覧（v126 の休む理由・v112 の一覧と同じ形）に、一部だけの日（1/4）は入れない", cm["2027-02-10"] && cm["2027-02-17"] === "Aさん・Bさん 不在" && !cm["2027-01-04"] && Object.keys(cm).length === 2 + 6 + 1);
+  var W = function (s, e, br) { var o = { start: s, end: e }; if (br) o.breaks = br; return o; };
+  var days = { "2027-02-09": W("09:30", "18:00"), "2027-02-10": W("09:30", "18:00"), "2027-01-04": W("09:30", "18:00", [{ start: "12:00", end: "13:00" }, { start: "16:00", end: "16:30" }]),
+    "2027-02-17": W("13:00", "18:00"), "2027-02-24": W("12:00", "18:00") };
+  var ad = cal129ApplyLocksWith_(days, lm);
+  ok("申請：終日できない日は休み・一部だけの日は縮める（休憩も合わせる）・ほかの日は変えない",
+    days["2027-02-10"] === "off" && days["2027-02-17"] === "off" && days["2027-02-09"].start === "09:30" &&
+    days["2027-01-04"].start === "13:00" && days["2027-01-04"].end === "18:00" && JSON.stringify(days["2027-01-04"].breaks) === JSON.stringify([{ start: "16:00", end: "16:30" }]) &&
+    days["2027-02-24"].start === "12:00" && days["2027-02-24"].end === "13:00" && ad.closed.length === 2 && ad.trimmed.length === 2);
+  var d2 = { "2027-01-04": W("09:00", "12:55") };
+  ok("登録できる時間と15分も重ならない出勤は、休み", cal129ApplyLocksWith_(d2, lm).closed.length === 1 && d2["2027-01-04"] === "off");
+  var d3 = { "2027-01-04": W("13:00", "21:00") };
+  ok("収まっている出勤は、そのまま", cal129ApplyLocksWith_(d3, lm).trimmed.length === 0 && d3["2027-01-04"].start === "13:00");
+  var vB = calValidate_({ kind: "休業", title: "年末年始休業", from: "2026-12-29", to: "2027-01-04", tt: "13:00" });
+  var vC = calValidate_({ kind: "SV不在", target: "Aさん", from: "2027-02-17", lock: true });
+  ok("登録の点検：休業の終了時刻・SV不在の「シフト登録 不可」・同じ日で終了が開始より前は断る", vB.ok && vB.item.tt === "13:00" && vB.item.lock === true && vC.ok && vC.item.lock === true &&
+    !calValidate_({ kind: "休業", title: "x", from: "2027-02-24", ft: "15:00", tt: "13:00" }).ok && !calValidate_({ kind: "休業", title: "x", from: "2027-02-24", tt: "25:00" }).ok &&
+    calValidate_({ kind: "SV不在", from: "2027-02-17" }).item.lock === false);
+  var dg = calDigestFrom_([A, B, C, D, E], Date.parse("2026-12-20T10:00:00+09:00"));
+  ok("アプリへ渡す内容：lk（1/4 は 13:00-22:00）・ab（シフト登録不可の不在）", dg.lk["2027-01-04"].o.join(",") === "13:00-22:00" && dg.lk["2027-02-10"].o.length === 0 &&
+    dg.ab.length === 1 && dg.ab[0].id === "T3" && dg.days.some(function (x) { return x.id === "T2" && x.tt === "13:00"; }));
+  var en = cal129EngineFrom_([A, B, C, D, E], Date.parse("2026-12-20T10:00:00+09:00")), enTxt = JSON.stringify(en);
+  ok("エンジンへ渡す内容：休業だけ（SV不在・名前・メモは渡さない）", en.days["2027-02-10"] && en.days["2027-01-04"].c[0][1] === 780 && !en.days["2027-02-17"] && enTxt.indexOf("Aさん") < 0 && enTxt.indexOf("memo") < 0);
+  var save = CAL129_BIZ_;
+  try {
+    CAL129_BIZ_ = cal129LockMapFrom_([A, B, C]);
+    ok("営業日の計算：休業日・不在の日を飛ばす（12/28 の次は 1/4・2/9 の次は 2/12・2/16 の次は 2/18）", oi120AddBiz_("2026-12-28", 1) === "2027-01-04" && oi120AddBiz_("2027-02-09", 1) === "2027-02-12" && oi120AddBiz_("2027-02-16", 1) === "2027-02-18" && oi120AddBiz_("2026-12-29", 0) === "2027-01-04");
+    ok("次の電話の時刻：1/4 は 13:00 に合わせる・ほかの日は変えない", cal129NextAt_("2027-01-04", "10:00") === "2027-01-04 13:00" && cal129NextAt_("2027-01-04", "16:00") === "2027-01-04 16:00" && cal129NextAt_("2027-01-05", "10:00") === "2027-01-05 10:00");
+  } finally { CAL129_BIZ_ = save; }
+  var sd = cal129SeedItems_('[{"id":"C129-T1","kind":"休業","title":"x","from":"2027-02-10","to":"2027-02-11"},{"id":"C129-T2","kind":"SV不在","target":"Aさん","from":"2027-02-17","lock":true},{"kind":"休業","title":"IDなし","from":"2026-12-01"},{"id":"bad","kind":"休業","from":"2026-13-40"}]');
+  ok("ご依頼の予定の読み取り（ID と日付の正しいものだけ）・公開版は空", sd.length === 2 && sd[0].lock === true && sd[1].lock === true && cal129SeedItems_("") .length === 0 && cal129SeedItems_("x").length === 0);
+  ok("アプリの要求 cal_lock は、読み取りだけ・管理者専用ではない", !ADMIN_ONLY_TYPES["cal_lock"]);
   var failed = res.filter(function (r) { return !r.ok; }).map(function (r) { return r.name; });
   return { total: res.length, pass: res.length - failed.length, failed: failed, results: res };
 }

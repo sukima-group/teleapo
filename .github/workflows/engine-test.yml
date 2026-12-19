@@ -28,11 +28,13 @@ jobs:
           cache: npm
           cache-dependency-path: engine/package-lock.json
       - run: npm ci
-      - name: エンジンのテスト（発信・終話・録音・SMS・着信・分析・安全）
+      - name: エンジンのテスト（発信・終話・録音・SMS・着信・分析・安全・休業日）
         run: npm test
       - name: アプリ（index.html v127）× エンジン × 発信アプリのまね を、Chrome で通しで確かめる
         run: |
           npm i --no-save --no-audit --no-fund playwright-core@1
           node test-e2e/pwa-x127.e2e.mjs .. "$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"
+      - name: アプリ（index.html v129）の会社の休業・不在の日・一部だけの日（15:00 から）のシフト申請を、Chrome で確かめる
+        run: node test-e2e/pwa-x129.e2e.mjs .. "$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"
       - name: 管理画面の「👂 聞く・💬 ささやく」を、Chrome で確かめる
         run: node test-e2e/console-coach.e2e.mjs "$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"

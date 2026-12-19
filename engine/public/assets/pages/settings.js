@@ -1,4 +1,4 @@
-// 設定：発信のペース・通話・端末・録音・v126 のドライブ・AI・SMS・回線の健康・外部への知らせ・利用者・架電禁止・システム
+// 設定：会社の休業日（v129）・発信のペース・通話・端末・録音・v126 のドライブ・AI・SMS・回線の健康・外部への知らせ・利用者・架電禁止・システム
 import { html, useState, useEffect, get, put, post, patch, del, Err, toast, Modal, fmtDT, ago } from '../lib.js';
 import { ROLE } from '../bus.js';
 
@@ -17,6 +17,7 @@ export function SettingsPage({ user }) {
   <${System}/>
   <${Archive} v=${s.archive} save=${save}/>
   <${CoachWords} v=${s.coach} save=${save}/>
+  <${Closures} v=${s.calendar} save=${save}/>
   <div class="grid g2">
     <${Pacing} v=${s.pacing} save=${save}/>
     <${Device} v=${s.device} call=${s.call} rec=${s.recordings} save=${save}/>
@@ -30,12 +31,12 @@ export function SettingsPage({ user }) {
   <${Webhooks} v=${s.webhooks} save=${save}/>`;
 }
 
-function Form({ title, sub, initial, onSave, children }) {
+function Form({ title, sub, initial, onSave, children, id }) {
   const [f, setF] = useState(initial);
   const [dirty, setDirty] = useState(false);
   useEffect(() => { setF(initial); setDirty(false); }, [JSON.stringify(initial)]);
   const set = (k, v) => { setF((x) => ({ ...x, [k]: v })); setDirty(true); };
-  return html`<div class="card"><h2>${title}${sub ? html` <small>${sub}</small>` : null}</h2>
+  return html`<div class="card" id=${id}><h2>${title}${sub ? html` <small>${sub}</small>` : null}</h2>
     ${children(f, set)}
     <div class="row" style="justify-content:flex-end"><button class="btn" disabled=${!dirty} onClick=${async () => { if (await onSave(f)) setDirty(false); }}>保存</button></div></div>`;
 }
@@ -244,4 +245,36 @@ function CoachWords({ v, save }) {
     <div class="row" style="gap:8px;margin-top:8px;align-items:center"><span class="small muted">${words().length} 個</span><span style="flex:1"></span>
       <button class="btn sm" onClick=${() => save('coach', { alertWords: words() })}>保存</button></div>
   </div>`;
+}
+
+/** v129：会社の休業日（会社スケジュール）。休業の時間は、SIM で発信しない */
+function Closures({ v, save }) {
+  const [o, setO] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const load = () => get('/api/calendar').then(setO).catch(() => {});
+  useEffect(load, []);
+  const reload = async () => {
+    setBusy(true);
+    try { const r = await post('/api/calendar/refresh'); setO(r.overview); toast(r.result.ok ? `読み直しました（休業の日 ${r.result.count}日）` : `⚠️ ${r.result.message}`); } catch (e) { toast(`⚠️ ${e.message}`); }
+    setBusy(false);
+  };
+  const dow = (k) => DOWS[new Date(`${k}T12:00:00+09:00`).getUTCDay()];
+  const md = (k) => `${Number(k.slice(5, 7))}/${Number(k.slice(8, 10))}（${dow(k)}）`;
+  return html`<${Form} id="calForm" title="🗓 会社の休業日（SIM で発信しない）" sub="会社スケジュールから" initial=${v} onSave=${async (f) => { const ok = await save('calendar', f); if (ok) load(); return ok; }}>${(f, set) => html`
+    <div id="calCard">
+    ${o ? html`<div class=${o.now.ok ? 'small' : 'warnbox small'} id="calNow" style="margin-bottom:8px">${o.now.ok ? '✅ いまは発信できます' : `⛔ ${o.now.message}`}</div>` : null}
+    <div class="small muted">アプリの管理者の画面「🗓 会社スケジュール」で「休業（シフト登録不可）」にした日と時間は、SIM での発信を止めます（例：年末年始・休業明けの日は 15:00 から）。SV不在の日は止めません。GAS の URL は「v126 のドライブ」と同じものを使います。</div>
+    ${chk(f, set, 'enabled', '休業の時間は発信しない')}
+    ${chk(f, set, 'fromGas', '会社スケジュール（GAS）から読む', `${f.refreshMin || 10}分ごとに読み直します。読めないときは、前に読めた分を使います`)}
+    ${chk(f, set, 'blockHolidays', '祝日も発信しない', '介護施設など、祝日も開いている先があるため、はじめは止めません')}
+    ${num(f, set, 'refreshMin', '読み直す間（分）', '', 5, 120)}
+    ${o ? html`<div class="small" id="calSrc" style="margin:6px 0">${o.source.at ? html`最後に読めた時刻：<b>${fmtDT(o.source.at)}</b>（休業の日 ${o.source.count}日）` : html`<span class="muted">まだ読めていません</span>`}
+      ${o.last && o.last.ok === false ? html`<div class="err" style="margin-top:4px">⚠️ ${o.last.message}</div>` : null}</div>` : null}
+    <div class="row" style="gap:8px;align-items:center"><button class="btn sm sub" id="calReload" disabled=${busy} onClick=${reload}>${busy ? '読んでいます…' : '今すぐ読み直す'}</button></div>
+    ${o && o.days.length ? html`<table class="tbl small" id="calDays" style="margin-top:8px"><thead><tr><th>日</th><th>休業</th><th>止める時間</th></tr></thead><tbody>
+      ${o.days.slice(0, 40).map((d) => html`<tr><td>${md(d.date)}</td><td>${d.title || (d.holiday ? html`<span class="muted">祝日（${d.holiday}）</span>` : '')}${d.title && d.holiday ? html` <span class="muted">／祝日（${d.holiday}）</span>` : null}</td>
+        <td>${d.closed.length ? (d.allDay ? '終日' : d.closed.join('・')) : (d.holiday ? (f.blockHolidays ? '終日（祝日）' : html`<span class="muted">止めない</span>`) : '')}</td></tr>`)}
+    </tbody></table>` : null}
+    </div>
+  `}<//>`;
 }

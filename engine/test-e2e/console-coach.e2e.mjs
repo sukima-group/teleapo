@@ -1,4 +1,4 @@
-// 管理画面の「👂 聞く・💬 ささやく」（ライブ）と「💾 録音の保存先」（設定）を、本物のブラウザー（Chrome）で確かめる。
+// 管理画面の「👂 聞く・💬 ささやく」（ライブ）と「💾 録音の保存先」「🗓 会社の休業日」（設定）を、本物のブラウザー（Chrome）で確かめる。
 //   node test-e2e/console-coach.e2e.mjs [Chrome の場所]
 // 架空のデータだけを使う（実在の名前は使わない）。E2E_DOCS にフォルダを入れると、説明書用の画面を残す
 import assert from 'node:assert/strict';
@@ -23,7 +23,7 @@ async function check(name, fn) {
 const E = await startEngine();
 const { con, agent, ag } = await fullSetup(E.base);
 await ag.listen();
-const browser = await chromium.launch({ executablePath: CHROME, args: ['--no-sandbox'] });
+const browser = await chromium.launch({ executablePath: CHROME, args: ['--no-sandbox', '--host-resolver-rules=MAP script.google.com 127.0.0.1:9'] });   // v129: 本物の GAS へは送らない
 const errors = [];
 try {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'ja-JP', timezoneId: 'Asia/Tokyo' });
@@ -123,6 +123,26 @@ try {
     await until(async () => (await page.innerText('#archiveCard')).includes('まだパソコンをつないでいません'), 8000);
     const res = await fetch(`${E.base}/api/pc/pending`, { headers: { Authorization: `Bearer ${pcToken}` } });
     assert.equal(res.status, 401);
+    assert.deepEqual(errors, []);
+  });
+  // ───────────────── v129：会社の休業日（SIM で発信しない） ─────────────────
+  await check('設定：「🗓 会社の休業日」→ 今すぐ読み直す → GAS（まね）の休業の日・時間が一覧に出る', async () => {
+    const day = (n) => new Date(Date.now() + 9 * 3600000 + n * 86400000).toISOString().slice(0, 10);
+    const days = { [day(3)]: { t: 'テスト休業', c: [[0, 1440]] }, [day(5)]: { t: 'テスト年始', c: [[0, 900]] } };
+    E.ctx.calendar.fetch = async () => new Response(JSON.stringify({ status: 'ok', handled: true, cal: { v: 'e2e', from: day(-1), to: day(120), days } }), { headers: { 'Content-Type': 'application/json' } });
+    await page.goto(`${E.base}/#/live`); await page.goto(`${E.base}/#/settings`);
+    await page.waitForSelector('#calCard', { timeout: 10000 });
+    assert.ok((await page.innerText('#calCard')).includes('まだ読めていません'));
+    await page.click('#calReload');
+    await page.waitForSelector('#calDays', { timeout: 8000 });
+    const t = await page.innerText('#calDays');
+    assert.ok(t.includes('テスト休業') && t.includes('終日') && t.includes('テスト年始') && t.includes('00:00〜15:00'), t);
+    assert.ok((await page.innerText('#calSrc')).includes('休業の日 2日'));
+    assert.ok((await page.innerText('#calNow')).includes('いまは発信できます'));
+    if (process.env.E2E_DOCS) { await sleep(300); await page.locator('#calForm').screenshot({ path: `${process.env.E2E_DOCS}/console-09-closures.png` }); }
+    await page.click('#calCard label:has-text("祝日も発信しない") input');
+    await page.click('#calForm button:has-text("保存")');
+    await until(async () => (await E.ctx.settings.get('calendar')).blockHolidays === true, 8000);
     assert.deepEqual(errors, []);
   });
   await context.close();

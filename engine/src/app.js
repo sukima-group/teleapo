@@ -21,6 +21,7 @@ import { Live } from './services/live.js';
 import { Analytics } from './services/analytics.js';
 import { Coach } from './services/coach.js';
 import { Archive } from './services/archive.js';
+import { Calendar } from './services/calendar.js';
 import { registerArchive } from './routes/archive.js';
 import { registerPublic } from './routes/public.js';
 import { registerConsole } from './routes/console.js';
@@ -62,7 +63,9 @@ export async function createApp(cfg, { log = console } = {}) {
   ctx.live = new Live(ctx);
   ctx.coach = new Coach(ctx);
   ctx.archive = new Archive(ctx);
+  ctx.calendar = new Calendar(ctx);   // v129：会社の休業の時間
   await ctx.settings.load();
+  await ctx.calendar.load();
 
   const router = new Router();
   registerPublic(router, ctx);
@@ -136,6 +139,12 @@ export async function createApp(cfg, { log = console } = {}) {
     every(cfg.testMode ? 500 : 4000, () => ctx.calls.sweepTimeouts());
     every(cfg.testMode ? 500 : 15000, () => ctx.jobs.tick(5));
     every(60 * 60000, async () => { await ctx.recordings.retention(); ctx.rate.sweep(); await db.query(`delete from sessions where revoked and created_at < now() - interval '30 days'`); });
+    // v129：会社の休業の時間を、GAS から読み直す（テストでは、外へつながない）
+    if (!cfg.testMode) {
+      const calTick = async () => { const s = await ctx.settings.get('calendar'); const min = Math.max(5, Number(s.refreshMin) || 10); if (Date.now() - (ctx.calendar.last.at || 0) >= min * 60000 - 5000) await ctx.calendar.refresh(); };
+      const first = setTimeout(() => ctx.calendar.refresh().catch(() => {}), 5000); first.unref?.(); timers.push(first);
+      every(60000, calTick);
+    }
   }
 
   async function close() {

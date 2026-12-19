@@ -79,7 +79,10 @@ await dev.connect();
 await dev.status();
 
 // ───── ブラウザー ─────
-const browser = await chromium.launch({ executablePath: CHROME, args: ['--no-sandbox'] });
+// 本物の GAS には、どの経路でも送らない：画面を閉じるときのビーコン（sendBeacon）は、Playwright の route では止まらないため、
+// Chrome が本物のサーバーの名前を引けないようにする（届くのは、下の route のまねだけ）。v129 で直した（v127 のテストは、ビーコンが本物へ届いていた）
+const NO_REAL_GAS = '--host-resolver-rules=MAP script.google.com 127.0.0.1:9, MAP script.googleusercontent.com 127.0.0.1:9, MAP *.googleusercontent.com 127.0.0.1:9';
+const browser = await chromium.launch({ executablePath: CHROME, args: ['--no-sandbox', NO_REAL_GAS] });
 const gasCalls = [];
 async function newApp({ pc = false, link = true } = {}) {
   const ua = pc
@@ -100,6 +103,10 @@ async function newApp({ pc = false, link = true } = {}) {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(out) });
   });
   await context.route(/googleusercontent|googleapis|gstatic/, (r) => r.abort());
+  // ビーコン（sendBeacon）も fetch で送り、GAS のまね（route）に届くようにする
+  await context.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, 'sendBeacon', { configurable: true, value(url, data) { try { fetch(url, { method: 'POST', body: data, keepalive: true }).catch(() => {}); return true; } catch { return false; } } });
+  });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));

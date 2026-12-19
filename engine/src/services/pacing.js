@@ -1,10 +1,15 @@
-// SIM 回線を守るペースの確認：同じ SIM での最短の間・1時間・1日の上限・発信してよい時間
+// SIM 回線を守るペースの確認：会社の休業の時間（v129）・同じ SIM での最短の間・1時間・1日の上限・発信してよい時間
 import { conflict } from '../http.js';
 import { jstParts, jstDate, jstDayStart, parseHM } from '../util.js';
 
 const DOW = ['日', '月', '火', '水', '木', '金', '土'];
 
 export async function checkPacing(ctx, { deviceId, slot, now = new Date() }) {
+  // v129：会社の休業の時間（会社スケジュール）は、発信しない（ペースの設定とは別に止める）
+  if (ctx.calendar) {
+    const c = await ctx.calendar.check(now);
+    if (!c.ok) throw conflict(c.code, c.message, { until: c.until });
+  }
   const p = await ctx.settings.get('pacing');
   if (!p.enabled) return { ok: true };
   if (p.windowOn) {

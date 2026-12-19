@@ -15,6 +15,14 @@ export const DEFAULTS = {
     windowEnd: '20:30',
     days: [1, 2, 3, 4, 5, 6], // 発信してよい曜日（0=日）
   },
+  // v129：会社の休業（会社スケジュール）の時間は、発信しない。休業の時間は GAS（v129）から読む
+  calendar: {
+    enabled: true,         // 休業の時間は発信しない
+    fromGas: true,         // 会社スケジュール（GAS の cal_lock）から読む（GAS の URL は「v126 のドライブ」の設定と同じ）
+    refreshMin: 10,        // 読み直す間（分）
+    blockHolidays: false,  // 祝日も発信しない（既定は止めない：祝日も開いている先があるため）
+  },
+  calendarCache: { v: '', from: '', to: '', days: {}, at: 0 },   // v129：最後に読めた休業の時間（再起動しても使う。画面からは変えない）
   call: {
     talkThresholdSec: 20,  // これ以上話した通話を「会話」と数える
     dialAckTimeoutSec: 12, // 端末が発信を始めたと知らせてくるまで待つ秒
@@ -105,6 +113,7 @@ export class Settings {
     const o = JSON.parse(JSON.stringify(all));
     if (o.ai) { o.ai.apiKeySet = !!o.ai.apiKey; o.ai.apiKeyTail = o.ai.apiKey ? String(o.ai.apiKey).slice(-4) : ''; delete o.ai.apiKey; }
     if (o.webhooks?.list) o.webhooks.list = o.webhooks.list.map((w) => ({ ...w, secret: w.secret ? '••••' : '' }));
+    delete o.calendarCache;   // v129：休業の時間の控えは /api/calendar で見る
     return o;
   }
 }

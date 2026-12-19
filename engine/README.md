@@ -9,10 +9,17 @@
 npm ci
 npm start                          # PORT=8787・DATA_DIR=./.data（Postgres が無ければ PGlite）
 node scripts/demo.js --port 8790   # 架空のデータ・端末のまねつき（demo@example.com / Demo-pass-2026）
-npm test                           # 自動テスト（25件）
-npm i --no-save playwright-core@1 && node test-e2e/pwa-x127.e2e.mjs .. /usr/bin/google-chrome   # アプリとの通しのテスト（19件）
+npm test                           # 自動テスト（38件）
+npm i --no-save playwright-core@1 && node test-e2e/pwa-x127.e2e.mjs .. /usr/bin/google-chrome   # アプリとの通しのテスト（21件）
+node test-e2e/pwa-x129.e2e.mjs .. /usr/bin/google-chrome   # アプリの休業日・不在の日・一部だけの日（20件）
 node test/sim/device-sim.js --engine http://localhost:8787 --code ABCD2345   # 発信アプリのまね（実機が無いとき）
 ```
+
+## 会社の休業日（v129）
+
+管理者の画面（アプリ）の「🗓 会社スケジュール」で「休業（シフト登録不可）」にした日と時間は、エンジンが発信を断ります（`pacing_closed`。アプリはオートコールも止めます）。
+休業の日と時間は、GAS（v129）の `cal_lock` から読みます（10分ごと。人の名前・メモ・SV不在は受け取りません）。読めないときは、前に読めた分を使います（一度も読めていなければ止めません）。
+管理画面の「設定 → 🗓 会社の休業日」で、止める・止めない・祝日も止める（はじめは止めない）を変えられ、これから60日の休業の日を確かめられます。
 
 ## 環境変数
 

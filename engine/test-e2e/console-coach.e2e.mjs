@@ -134,7 +134,8 @@ try {
     await page.waitForSelector('#calCard', { timeout: 10000 });
     assert.ok((await page.innerText('#calCard')).includes('まだ読めていません'));
     await page.click('#calReload');
-    await page.waitForSelector('#calDays', { timeout: 8000 });
+    // 祝日だけの一覧は、読み直す前から出ている。読み直しが終わって、休業の日が入るまで待つ
+    await until(async () => (await page.innerText('#calCard')).includes('テスト休業'), 8000);
     const t = await page.innerText('#calDays');
     assert.ok(t.includes('テスト休業') && t.includes('終日') && t.includes('テスト年始') && t.includes('00:00〜15:00'), t);
     assert.ok((await page.innerText('#calSrc')).includes('休業の日 2日'));

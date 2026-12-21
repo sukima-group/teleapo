@@ -80,7 +80,7 @@ const WEB = `http://127.0.0.1:${web.address().port}`;
 // 本物の GAS には、どの経路でも送らない：画面を閉じるときのビーコン（sendBeacon）は、Playwright の route では止まらないため、
 // Chrome が本物のサーバーの名前を引けないようにする（届くのは、下の route のまねだけ）。v129 で直した（v127 のテストは、ビーコンが本物へ届いていた）
 const NO_REAL_GAS = '--host-resolver-rules=MAP script.google.com 127.0.0.1:9, MAP script.googleusercontent.com 127.0.0.1:9, MAP *.googleusercontent.com 127.0.0.1:9';
-const browser = await chromium.launch({ executablePath: CHROME, args: ['--no-sandbox', NO_REAL_GAS] });
+const browser = await chromium.launch({ executablePath: CHROME, args: ['--no-sandbox', '--no-proxy-server', NO_REAL_GAS] });   // v130: プロキシの設定があっても使わない（名前の決まりが、いつも効く）
 const gasCalls = [];
 const NOW = new Date('2026-12-20T10:00:00+09:00');
 async function newApp() {

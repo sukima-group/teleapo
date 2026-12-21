@@ -23,7 +23,7 @@ async function check(name, fn) {
 const E = await startEngine();
 const { con, agent, ag } = await fullSetup(E.base);
 await ag.listen();
-const browser = await chromium.launch({ executablePath: CHROME, args: ['--no-sandbox', '--host-resolver-rules=MAP script.google.com 127.0.0.1:9'] });   // v129: 本物の GAS へは送らない
+const browser = await chromium.launch({ executablePath: CHROME, args: ['--no-sandbox', '--no-proxy-server', '--host-resolver-rules=MAP script.google.com 127.0.0.1:9'] });   // v129: 本物の GAS へは送らない（v130: プロキシの設定があっても使わない）
 const errors = [];
 try {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'ja-JP', timezoneId: 'Asia/Tokyo' });

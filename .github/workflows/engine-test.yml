@@ -36,5 +36,7 @@ jobs:
           node test-e2e/pwa-x127.e2e.mjs .. "$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"
       - name: アプリ（index.html v129）の会社の休業・不在の日・一部だけの日（15:00 から）のシフト申請を、Chrome で確かめる
         run: node test-e2e/pwa-x129.e2e.mjs .. "$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"
+      - name: アプリ（index.html v130）のアポの録音を部長へ（録音を並べる・この通話の録音・部長へ送る・並ばないときの直し方）を、Chrome で確かめる
+        run: node test-e2e/pwa-x130.e2e.mjs .. "$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"
       - name: 管理画面の「👂 聞く・💬 ささやく」を、Chrome で確かめる
         run: node test-e2e/console-coach.e2e.mjs "$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"

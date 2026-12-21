@@ -85,6 +85,13 @@ kbd{display:inline-block;padding:1px 6px;border:1px solid #cbd5e1;border-bottom-
 /* ==========================================================================
    川嶋メソッド テレアポ管理 PWA  v32 (15分刻みシフト + 再架電保存バグ修正 + 管理者シフトExcel取得)
    ==========================================================================
+   v130 変更（2026-12-22。詳しくは README.md）:
+   - 🎙 アポの録音を部長へ：アポを送ったあとの画面に、きのう・きょうの録音をアプリが並べる（スマホの録音のフォルダ＋会社のドライブへ保存済みの録音。
+     スマホから消えた録音も）。電話番号・時刻が合う録音を「この通話の録音」にする。「部長へ送る」を押すと、サーバーが部長へ録音つきのメールを送る（Gmail は不要）
+   - 並ばないときは、理由と直し方を出す（フォルダがつながっていない・許可・Zoom/PC発信・きょうの録音が無い＝自動録音オフ／保存先の変更）。きょうの録音が無いときは、録音の場所を探し直す
+   - 端末の画面から選んだ録音も、そのまま部長へ送る（予備）。ホームに「部長へ、まだ送っていないアポの録音」（3日まで）
+   - 🤖 自動で部長へ：アポの電話番号と同じ録音が会社のドライブに入ると、サーバーが自動で送る（画面は「自動で届いています」）
+   - 管理者：アポごとに、録音が部長へ届いたか（自動・アプリ・Gmail・録音を待っている・まだ）・▶ 聞く・自動で送るの入切。部品は x130
    v129 変更（2026-12-20。詳しくは README.md）:
    - 🗓 シフトの申請：会社の休業・管理者の不在（シフト登録不可）の日は選べない。一部だけの日（例：休業明けの日は 15:00 から）は、その時間の中だけで登録できる
      （時刻の選択肢を絞る・一括入力とクイック設定は時間を合わせる・送る前にも直す）。サーバーも同じ決め方で直す（v129）。部品は x129
@@ -318,8 +325,8 @@ var SHIFT_NOTIFY_TO = CONFIG.NOTIFY.SHIFT_TO;
 var DAILY_REPORT_TO = CONFIG.NOTIFY.DAILY_REPORT_TO;  /* v14: 退勤レポート通知先 */
 
 /* v26: 起動時キャッシュクリア - 旧バージョンのキャッシュを強制削除 */
-var APP_VERSION="v129";
-var GAS_REQUIRED="v129";   /* v129: 休業の時刻（休業明けの日は 15:00 から など）・不在の日のシフト登録不可は、サーバー（GAS）v129 が必要。サーバーの版の確認は、この版とくらべる */
+var APP_VERSION="v130";
+var GAS_REQUIRED="v130";   /* v130: アポの録音を部長へ（保存済みの録音の一覧・部長へ送るメール）は、サーバー（GAS）v130 が必要。サーバーの版の確認は、この版とくらべる */
 /* v35: 会社ロゴ(スキマ) 埋め込み - オフラインでも表示 */
 var LOGO="data:image/png;base64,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";
 (function(){
@@ -5351,12 +5358,13 @@ function sendAppo(force){
   vib([60,40,60,40,120]);
   var srv118=false;try{srv118=x118SrvMailOn()}catch(eM8){}
   if(!srv118)window.location.href="mailto:"+APPO_MAIL_TO+"?subject="+encodeURIComponent(subj)+"&body="+encodeURIComponent(body);   /* v118: システムから送るときは、メールアプリを開かない */
-  var apoCo=a.company||"";
+  var apoCo=a.company||"",apoPh=a.phone||"",apoCid=a.callCid||"",apoSent=!!a.recSent;   /* v130: 部長へ送る録音を選ぶため */
   setTimeout(function(){
     af=afBlank();AF_HOLD=false;afDraftClear();
     advanceAfterCall();   /* v110 */
     /* v84: アポ登録の直後に、その通話の録音を送ってもらう */
-    apoRecTarget={company:apoCo,at:Date.now()};
+    apoRecTarget={company:apoCo,at:Date.now(),phone:apoPh,apoId:String(apoId),cid:apoCid};
+    try{x130TodoAdd(apoRecTarget,apoSent)}catch(e130){}   /* v130: 部長へ送るまで、ホームに知らせる（Gmail で送った印があれば出さない） */
     V="apoRec";
     flash("✅ アポを送信しました。続けて録音を送ってください");
     render();
@@ -7999,6 +8007,7 @@ function admLoadTop(){
     render();
   }).catch(function(e){admTop.err=e.message;render()});
   try{x121AdmRecLoad()}catch(eX21l){}   /* v121: 送れた割合・版・発信のしかた（サーバーが古いときは前の形） */
+  try{x130AdmLoad()}catch(eX30l){}   /* v130: アポの録音（部長へ）：アポごとに届いたか・自動で送るの入切 */
   try{x110Load()}catch(eX){}   /* v110: 削除したアカウントの状態 */
   try{x111Load()}catch(eX1){}  /* v111: アポイント台帳・架電報告書 */
   try{x112Load()}catch(eX2){}  /* v112: 会社スケジュール・SV不在・架電ルール・設定シートの整理 */
@@ -8044,6 +8053,7 @@ function admTopCards(){
   /* 録音の自動送信（v121：送れた割合・直し方・本人へ知らせる） */
   try{h+=x121UpdBanner()}catch(eX21u){}
   try{h+=x121AdmRec()}catch(eX21r){h+='<div style="font-size:11px;color:#b91c1c;margin-bottom:10px">v121 の録音の点検を表示できませんでした：'+htmlEsc(String(eX21r&&eX21r.message||eX21r))+'</div>'}
+  try{h+=x130AdmCard()}catch(eX30a){}   /* v130: アポの録音（部長へ） */
   try{h+=x123AdminCards()}catch(eX23a){}   /* v123: 録音のHDD保管 */
   try{h+=x124AdminCard()}catch(eX24a){h+='<div style="font-size:11px;color:#b91c1c;margin-bottom:10px">v124（通話のAI分析）のカードを表示できませんでした：'+htmlEsc(String(eX24a&&eX24a.message||eX24a))+'</div>'}   /* v124: 通話のAI分析・きょうの振り返り */
   try{h+=x121AdmOps()}catch(eX21o){}   /* v121: 架電の流れ（コールセンター式の指標） */
@@ -20330,25 +20340,14 @@ else if(V==="apoRec"){
   h+='<div style="font-size:11px;color:#065f46;line-height:1.7;margin-top:6px">この通話の<b>録音</b>を送信してください。<br>大切な成功事例として、指導や共有に活用します。</div>';
   h+='</div>';
 
-  h+='<div style="background:#fff;border:2px solid #1a237e;border-radius:14px;padding:14px;margin-bottom:12px">';
-  h+='<div style="font-size:13px;font-weight:800;color:#1a237e;margin-bottom:6px">🎙 録音を選んで送信</div>';
-  if(recUpBusy&&recUpProg){
+  /* v130: 部長へ送る録音を、アプリが並べる（スマホの録音のフォルダ＋会社のドライブへ保存済み）。端末の画面から選ぶのは予備（選んだ録音も部長へ送る） */
+  h+=x130Panel();
+  h+=x130PickBox();
+  if(recUpBusy&&recUpProg){   /* 共有メニューから届いた録音を保存しているとき（v82） */
     var pct2=Math.round(recUpProg.done/Math.max(1,recUpProg.total)*100);
-    h+='<div style="font-size:12px;color:#1d4ed8;font-weight:800;margin-bottom:5px">送信中 '+recUpProg.done+' / '+recUpProg.total+' 件</div>';
-    h+='<div style="height:10px;background:#e2e8f0;border-radius:5px;overflow:hidden"><div style="height:100%;width:'+pct2+'%;background:#2563eb;border-radius:5px"></div></div>';
-    h+='<div style="font-size:10px;color:#64748b;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+htmlEsc(recUpProg.now||"")+'</div>';
-  }else{
-    h+='<div style="font-size:11px;color:#64748b;line-height:1.7;margin-bottom:9px">下のボタンを押すと、端末の<b>音声ファイルを選ぶ画面</b>が開きます。<br><b>Call</b>（または Recordings）の中から、いまの通話の録音を選んで<b>完了</b>を押してください。<b>複数まとめて選べます。</b></div>';
-    h+='<label for="apoRecFile" style="display:block;padding:18px;border:none;border-radius:12px;background:#1a237e;color:#fff;font-weight:800;font-size:16px;text-align:center;cursor:pointer">🎙 録音を選んで送信</label>';
-    h+='<input id="apoRecFile" type="file" accept="audio/*,.m4a,.mp3,.amr,.3gp,.wav,.ogg" multiple style="display:none">';
+    h+='<div style="background:#fff;border:1.5px solid #c7d2fe;border-radius:12px;padding:11px;margin-bottom:12px"><div style="font-size:12px;color:#1d4ed8;font-weight:800;margin-bottom:5px">保存中 '+recUpProg.done+' / '+recUpProg.total+' 件</div>';
+    h+='<div style="height:10px;background:#e2e8f0;border-radius:5px;overflow:hidden"><div style="height:100%;width:'+pct2+'%;background:#2563eb;border-radius:5px"></div></div></div>';
   }
-  if(recUpDone){
-    h+='<div style="margin-top:9px;padding:10px;border-radius:9px;background:'+(recUpDone.ng?"#fef2f2":"#ecfdf5")+';border:1.5px solid '+(recUpDone.ng?"#fca5a5":"#a7f3d0")+'">';
-    h+='<div style="font-size:13px;font-weight:800;color:'+(recUpDone.ng?"#dc2626":"#059669")+'">'+(recUpDone.ng?"⚠️ ":"✅ ")+recUpDone.ok+'件を保存しました'+(recUpDone.dup?"（重複"+recUpDone.dup+"件）":"")+'</div>';
-    if(recUpDone.errors&&recUpDone.errors.length)h+='<div style="font-size:10px;color:#b45309;margin-top:4px;line-height:1.5">'+htmlEsc(recUpDone.errors.slice(0,3).join(" / "))+'</div>';
-    h+='</div>';
-  }
-  h+='</div>';
 
   h+='<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:11px;margin-bottom:12px">';
   h+='<div style="font-size:10px;color:#475569;line-height:1.8">📁 保存先は<b>あなた専用のフォルダ</b>です。<b>日付ごとに自動で仕分け</b>されます。<br>例）'+htmlEsc((U&&U.nm)||"")+' ／ '+td().slice(0,7)+' ／ '+td().slice(8)+'</div>';
@@ -20419,10 +20418,10 @@ else if(V==="appo"){
   }   /* v125: OA機器でない案件の入力は、ここまで */
   /* v60: 録音音声の送付案内 */
   h+='<div style="border:2px solid #f59e0b;border-radius:12px;padding:12px;margin-bottom:12px;background:#fffbeb">';
-  h+='<div style="font-size:12px;font-weight:800;color:#92400e;margin-bottom:5px">🎙 アポ取得時の録音音声をお送りください</div>';
-  h+='<div style="font-size:11px;color:#78350f;line-height:1.7">ボイスレコーダーから<b>今回のアポの録音</b>を探して、Gmailで下記へ送付してください。<br>';
+  h+='<div style="font-size:12px;font-weight:800;color:#92400e;margin-bottom:5px">🎙 アポの録音は、このあと送れます</div>';
+  h+='<div style="font-size:11px;color:#78350f;line-height:1.7">アポを送ったあとの画面に、<b>この通話の録音</b>が並びます。<b>「部長へ送る」</b>を押すと、録音を付けたメールが下記へ届きます（<b>Gmail は いりません</b>）。<br>';
   h+='<div style="background:#fff;border:1px solid #fcd34d;border-radius:8px;padding:8px;margin:6px 0;font-weight:800;color:#92400e">音声送付先：'+CONFIG.NOTIFY.APPO_MAIL_NAME+'<br><span style="font-family:monospace;font-size:12px">'+CONFIG.NOTIFY.APPO_MAIL_TO+'</span></div>';
-  h+='送信後にこのチェックを入れてください（未チェックでも送信はできます）</div>';
+  h+='<b>Gmail などで、もう録音を送った人だけ</b>、チェックを入れてください</div>';
   h+='<label style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:800;color:#92400e;margin-top:6px;cursor:pointer"><input id="af_recSent" type="checkbox" '+(af.recSent?"checked":"")+' style="width:18px;height:18px"> 録音音声を送付しました</label>';
   h+='</div>';
   h+='</div>';
@@ -23997,6 +23996,425 @@ function x129AdmLock(L,n){
   var txt=full?(L.w==="不在"?"🔕 "+L.t+"（シフト不可）":"🏢 "+L.t):"⏰ "+L.o.join("・").replace(/-/g,"〜")+" のみ（"+L.t+"）";
   return '<div class="x129AdmLock" style="font-size:9.5px;font-weight:800;color:'+(bad?"#b91c1c":(full?"#475569":"#1d4ed8"))+';margin-bottom:2px">'+htmlEsc(txt)+(bad?" ⚠ 出勤が入っています":"")+'</div>';
 }
+
+/* ══════════ v130：アポの録音を、部長へ（アプリの1タップ） ══════════
+   ご依頼：アポインターから「部長に音声が送れません。先週までの音声しか出ません」。
+   スマホの「ファイルを選ぶ画面」に、きょうの録音が出ない（録音の保存先が変わった・自動録音がオフ・自動保存でスマホから消えた など）。
+   ⑴ アポを送ったあとの画面に、きのう・きょうの録音を、アプリが並べる：
+      スマホの録音のフォルダ（録音の自動保存でつないだフォルダ）＋会社のドライブへ保存済みの録音（スマホから消えた分も）。
+      きょうの録音が無いときは、つないだフォルダの中で録音の場所を探し直す。電話番号・時刻が合う録音を「この通話の録音」にする
+   ⑵ 「部長へ送る」：まだドライブに無ければ先に保存 → サーバーが、部長へ録音つきのメールを送る（apo_rec_send・サーバー v130）
+   ⑶ 並ばないとき：理由と直し方（フォルダがつながっていない・許可・Zoom/PC発信・きょうの録音が無い）。管理者の診断（録音の自動送信）にも残す
+   ⑷ 端末の画面から選んだ録音も、そのまま部長へ送る（予備）。選ぶ画面で見つけやすい手順も出す
+   ⑸ ホーム：部長へ、まだ送っていないアポの録音（3日まで）。「送る」「送った（Gmail などで送ったとき）」。自動で届いたアポは、知らせから消す
+   ⑹ 自動で部長へ（サーバー v130）：アポの電話番号と同じ録音が会社のドライブに入ると、サーバーが自動で送る。録音の画面は「自動で届いています」と出す
+   ⑺ 管理者：アポごとに、録音が部長へ届いたか（自動・アプリ・Gmail・録音を待っている・まだ）・▶ 聞く・自動で送るの入切
+*/
+var X130={tk:"",sig:"",busy:false,at:0,list:[],map:{},best:"",st:null,srv:null,sending:"",done:null,msg:"",code:"",more:false,logged:false,recheck:0,todoAt:0,todoBusy:false};
+var X130A={st:null,err:"",days:1,busy:false};   /* 管理者のカード */
+var X130_SHOW=8,X130_TODO_DAYS=3;
+function x130On(){return !!(U&&U!=="admin"&&!asAppointer)}
+function x130Digits(s){var d=String(s==null?"":s).replace(/[０-９]/g,function(c){return String.fromCharCode(c.charCodeAt(0)-0xFEE0)}).replace(/\D/g,"");if(/^81\d{9,10}$/.test(d))d="0"+d.slice(2);return d}
+/* ファイル名の中の電話番号（サーバーの recPhoneIn_ と同じ読み方） */
+function x130PhoneIn(name){
+  var d=String(name||"").replace(/\.[A-Za-z0-9]{2,5}$/,"");
+  d=d.replace(/[_\- ]\d{6}[_\- ]\d{6}$/," ");
+  d=d.replace(/(20\d{2})([-_\/.]?)(\d{2})\2(\d{2})[ _T\-]+(\d{2})[-_:;.]?(\d{2})([-_:;.]?\d{2})?/g,function(all,y,sep,mo,dd){return (+mo>=1&&+mo<=12&&+dd>=1&&+dd<=31)?" ":all});
+  var m=d.match(/\+?\d[\d\-()\s]{7,}\d/g);if(!m)return "";
+  for(var i=0;i<m.length;i++){var v=x130Digits(m[i]);if(v.length>=9&&v.length<=11)return v}
+  return "";
+}
+function x130Tk(T){return T?(String(T.apoId||"")+"|"+(T.at||0)):""}
+function x130Hm(ms){var d=new Date(ms);return pad(d.getHours())+":"+pad(d.getMinutes())}
+function x130Md(ms){var d=new Date(ms);return (d.getMonth()+1)+"/"+d.getDate()}
+function x130Date(ms){var d=new Date(ms);return (d.getMonth()+1)+"月"+d.getDate()+"日 "+x130Hm(ms)}
+function x130MB(b){b=Number(b)||0;return b>=1048576?(Math.round(b/104857.6)/10)+"MB":Math.max(1,Math.round(b/1024))+"KB"}
+function x130When(c){var t=c.t||c.lm||0;if(!t)return "時刻不明";var t0=x120TodayStart();return (t>=t0?"":(t>=t0-86400000?"きのう ":x130Md(t)+" "))+x130Hm(t)}
+function x130Dial(){try{return x121Dial()}catch(e){return "tel"}}
+function x130Sig(){try{return (RA.handle?"1":"0")+"|"+(RA.perm||"")}catch(e){return ""}}
+/* 部長へ送った録音（この端末の控え） */
+function x130SentKey(){return "x130sent-"+((U&&U.id)||"x")}
+function x130SentLoad(){var o=ld(x130SentKey());return (o&&typeof o==="object"&&!Array.isArray(o))?o:{}}
+function x130SentMark(k){var o=x130SentLoad();o[k]=Date.now();var ks=Object.keys(o);if(ks.length>300){ks.sort(function(a,b){return o[a]-o[b]});ks.slice(0,ks.length-300).forEach(function(x){delete o[x]})}sv(x130SentKey(),o)}
+/* 部長へ、まだ送っていないアポ（3日まで） */
+function x130TodoKey(){return "x130todo-"+((U&&U.id)||"x")}
+function x130TodoLoad(){var L=ld(x130TodoKey()),lim=Date.now()-X130_TODO_DAYS*86400000;if(!Array.isArray(L))return [];return L.filter(function(t){return t&&Number(t.at)>=lim}).sort(function(a,b){return Number(b.at)-Number(a.at)})}
+function x130TodoSave(L){sv(x130TodoKey(),(L||[]).slice(0,10))}
+function x130TodoAdd(T,sent){if(!x130On()||!T||sent)return;var k=x130Tk(T),L=x130TodoLoad().filter(function(t){return x130Tk(t)!==k});L.unshift({company:String(T.company||""),at:Number(T.at)||Date.now(),phone:String(T.phone||""),apoId:String(T.apoId||""),cid:String(T.cid||"")});x130TodoSave(L)}
+function x130TodoDone(T){if(!T)return;var k=x130Tk(T);x130TodoSave(x130TodoLoad().filter(function(t){return x130Tk(t)!==k}))}
+function x130ApoMark(T){try{var ch=false;(appos||[]).forEach(function(a){if(T&&T.apoId&&String(a.apoId||a.id||"")===String(T.apoId)&&!a.recSent){a.recSent=true;ch=true}});if(ch)sv("a-"+U.id,appos)}catch(e){}}
+
+/* ── スマホの録音のフォルダ（きのう・きょうの録音） ── */
+function x130ListDir(o){
+  var T=apoRecTarget||{},tp=x130Digits(T.phone),tail8=tp.length>=8?tp.slice(-8):"";
+  return Promise.resolve().then(function(){return typeof x119RaResolve==="function"?x119RaResolve():null}).then(function(){
+    var D=(typeof x119RaDir==="function")?x119RaDir():RA.handle;
+    if(!D||!D.values){o.state="none";return o}
+    o.state="ok";o.folder=RA.folderName||D.name||"";
+    var it=D.values(),t1=x120TodayStart()-86400000,cand=[],n=0;
+    /* ① 名前だけを見る（開かない）。名前の日時が、きのうより前の録音は使わない */
+    function step(){return it.next().then(function(r){
+      if(r.done)return null;
+      var e=r.value;n++;
+      if(e&&e.kind==="file"&&raIsAudio(e.name)){
+        o.audio++;var nt=x120NameTime(e.name);
+        if(nt&&nt>o.newest)o.newest=nt;
+        if(!nt||nt>=t1)cand.push({e:e,nt:nt,pm:!!(tail8&&x130Digits(e.name).indexOf(tail8)>=0)});
+      }
+      if(n%80===0)return new Promise(function(res){setTimeout(res,0)}).then(step);   /* 画面を固めない */
+      return step();
+    })}
+    /* ② 電話番号が合う録音と、新しい録音から 120件まで開く（1日に何百件あっても、この通話の録音は落とさない） */
+    return step().then(function(){
+      cand.sort(function(a,b){return (b.pm?1:0)-(a.pm?1:0)||(b.nt||0)-(a.nt||0)});
+      var pick=cand.slice(0,120),i=0;
+      function open(){
+        if(i>=pick.length)return o;
+        var c=pick[i++];
+        return c.e.getFile().then(function(f){var t=c.nt||f.lastModified||0;if(t>o.newest)o.newest=t;if(t>=t1)o.files.push({name:f.name,size:f.size,lm:f.lastModified||0,t:t,file:f});return open()},function(){return open()});
+      }
+      return open();
+    });
+  });
+}
+function x130Phone(){
+  var o={state:"",files:[],newest:0,audio:0,folder:"",err:"",redug:false};
+  try{if(!RA.supported){o.state="nosupport";return Promise.resolve(o)}if(!RA.handle){o.state="none";return Promise.resolve(o)}}catch(e0){o.state="none";return Promise.resolve(o)}
+  return raPerm(false).then(function(p){
+    if(p!=="granted"){o.state="perm";return o}
+    return x130ListDir(o).then(function(){
+      var t0=x120TodayStart();
+      if(o.files.some(function(f){return f.t>=t0})||typeof x123Ensure!=="function")return o;
+      /* きょうの録音が無い：つないだフォルダの中で、録音の場所を探し直す（スマホの更新で、保存先が変わることがある） */
+      return x123Ensure("now").then(function(ch){
+        if(!ch)return o;
+        var o2={state:"",files:[],newest:0,audio:0,folder:"",err:"",redug:true};
+        return x130ListDir(o2).then(function(){return o2.audio?o2:o});
+      },function(){return o});
+    });
+  }).catch(function(e){o.state="err";o.err=String(e&&e.message||e).slice(0,80);return o});
+}
+/* ── 会社のドライブへ保存済みの録音（サーバー v130） ── */
+function x130Srv(){
+  if(!GAS||!navigator.onLine)return Promise.resolve({ok:false,items:[],off:true});
+  var T=apoRecTarget||{};
+  return directGasPost({type:"apo_rec_list",pin:U.pin,apoId:String(T.apoId||"")},30000).then(function(r){
+    if(r&&r.result)return r.result;
+    return {ok:false,items:[],old:true};
+  }).catch(function(e){return {ok:false,items:[],err:String(e&&e.message||e).slice(0,80)}});
+}
+/* ── まとめる・この通話の録音を選ぶ ── */
+function x130Merge(ph,srv){
+  var T=apoRecTarget||{},t1=x120TodayStart()-86400000,map={},list=[],sent=x130SentLoad();
+  function add(name,size){var k=name+"|"+(Number(size)||0),c=map[k];if(!c){c=map[k]={key:k,name:name,size:Number(size)||0,t:0,lm:0,phone:false,saved:false,sent:!!sent[k],file:null};list.push(c)}return c}
+  ((ph&&ph.files)||[]).forEach(function(f){var c=add(f.name,f.size);c.phone=true;c.file=f.file;c.lm=f.lm;c.t=f.t});
+  var led={};try{led=raLedger()||{}}catch(eL){led={}}
+  Object.keys(led).forEach(function(k){
+    var r=led[k];if(!r||!r.done)return;var i=k.lastIndexOf("|");if(i<1)return;
+    var nm=k.slice(0,i),sz=Number(k.slice(i+1))||0,t=x120NameTime(nm)||r.lm||0;
+    if(!t||t<t1||!sz)return;
+    var c=add(nm,sz);c.saved=true;if(!c.t)c.t=t;if(!c.lm)c.lm=r.lm||0;
+  });
+  ((srv&&srv.items)||[]).forEach(function(it){var t=Number(it.stamp)||Number(it.at)||0;if(!it.name||!(Number(it.size)>0)||t<t1)return;var c=add(it.name,it.size);c.saved=true;if(it.sent)c.sent=true;if(!c.t)c.t=t});
+  (X130.list||[]).forEach(function(o){if(o.picked&&!map[o.key]){map[o.key]=o;list.push(o)}});   /* 端末の画面から選んだ録音は残す */
+  var tp=x130Digits(T.phone),tail8=tp.length>=8?tp.slice(-8):"",at=Number(T.at)||Date.now(),best=null,bs=-1;
+  list.forEach(function(c){
+    var p=x130PhoneIn(c.name);c.tail=p?p.slice(-4):"";
+    c.pm=!!(tail8&&p&&p.slice(-8)===tail8);
+    var dt=at-(c.t||0),near=!!c.t&&dt>=-5*60000&&dt<=3*3600000;   /* 録音の始まりが、アポの報告の 3時間前から5分後まで */
+    var s=(c.pm?1000:0)+(near?(500-Math.min(499,Math.abs(dt)/60000)):0);
+    if((c.pm||near)&&s>bs){bs=s;best=c}
+  });
+  list.sort(function(a,b){if(best&&a===best)return -1;if(best&&b===best)return 1;return (b.t||0)-(a.t||0)});
+  X130.list=list;X130.map=map;X130.best=best?best.key:"";
+  /* サーバーが、このアポの録音を、もう部長へ送ってある（自動・アプリ） */
+  var ap=srv&&srv.apo;
+  if(ap&&ap.name){
+    var k2=ap.name+"|"+(Number(ap.size)||0),c2=map[k2];
+    if(c2)c2.sent=true;
+    try{x130SentMark(k2)}catch(eS){}
+    if(!(X130.done&&X130.done.tk===X130.tk))X130.done={tk:X130.tk,key:k2,attached:!!ap.attached,already:false,auto:!!ap.auto,at:ap.at||"",srv:true};
+    x130TodoDone(T);x130ApoMark(T);
+  }
+}
+function x130Log(){
+  if(X130.logged)return;X130.logged=true;
+  var st=X130.st||{},a=0,b=0,t0=x120TodayStart();
+  X130.list.forEach(function(c){if(c.t>=t0){if(c.phone)a++;if(c.saved)b++}});
+  try{x120Ev("v130 アポの録音：きょうの候補 スマホ "+a+"件・保存済み "+b+"件"+(st.state&&st.state!=="ok"?"（フォルダ："+st.state+"）":"")+(st.newest?"・最新の録音 "+x130Md(st.newest)+" "+x130Hm(st.newest):"")+(st.redug?"・場所を探し直した":"")+"・"+x130Dial())}catch(e){}
+  try{raReport(true)}catch(e2){}
+}
+function x130Scan(){
+  var T=apoRecTarget;if(!T||!x130On()||X130.busy)return Promise.resolve();
+  X130.busy=true;X130.sig=x130Sig();X130.msg="";
+  var tk=X130.tk;
+  try{render()}catch(eR){}
+  return Promise.all([x130Phone(),x130Srv()]).then(function(R){
+    X130.busy=false;X130.at=Date.now();
+    if(X130.tk!==tk){render();return}   /* 途中で、ほかのアポの画面に変わった：その画面で、さがし直す */
+    X130.st=R[0];X130.srv=R[1];
+    x130Merge(R[0],R[1]);
+    x130Log();
+    /* 自動で送るのを待つ：この通話の録音（電話番号が同じ）が、もうドライブにあるのに、まだ送っていないときは、8秒後にもう一度だけ確かめる */
+    var b=X130.map[X130.best];
+    if(R[1]&&R[1].auto&&!R[1].apo&&b&&b.pm&&b.saved&&!b.sent&&X130.recheck<1){X130.recheck++;setTimeout(function(){if(V==="apoRec"&&X130.tk===tk&&!X130.busy&&!X130.sending){X130.at=0;x130Scan()}},8000)}
+    render();
+  }).catch(function(e){X130.busy=false;X130.at=Date.now();X130.msg=String(e&&e.message||e).slice(0,120);render()});
+}
+function x130Kick(){
+  var T=apoRecTarget;if(!T)return;
+  var tk=x130Tk(T);
+  if(X130.tk!==tk){X130.tk=tk;X130.list=[];X130.map={};X130.best="";X130.done=null;X130.msg="";X130.code="";X130.more=false;X130.at=0;X130.st=null;X130.srv=null;X130.logged=false;X130.recheck=0}
+  if(X130.busy||(X130.at&&X130.sig===x130Sig()))return;
+  setTimeout(function(){x130Scan()},0);
+}
+/* ── 送る ── */
+function x130Post(c,again){
+  var T=apoRecTarget||{};
+  return directGasPost({type:"apo_rec_send",pin:U.pin,name:c.name,size:c.size,lm:c.lm||c.t||0,apoId:String(T.apoId||""),company:String(T.company||""),phone:String(T.phone||""),again:!!again},120000).then(function(r){
+    if(r&&r.result)return r.result;
+    if(r&&r.status==="duplicate")return {ok:true,already:true};
+    if(r&&r.status==="processing")return {ok:false,code:"busy",message:"送っている途中です。少し待ってから、もう一度押してください"};
+    return {ok:false,code:"old",message:"サーバーが、まだ新しくなっていません（v130）。いまは「端末の画面から選ぶ」か、Gmail で送ってください"};
+  });
+}
+function x130Send(k,again){
+  var c=X130.map[k];if(!c||X130.sending)return Promise.resolve(false);
+  if(!GAS||!navigator.onLine){flash("⚠️ 電波のよいところで、もう一度押してください");return Promise.resolve(false)}
+  X130.sending=k;X130.msg="";X130.code="";render();
+  var up=function(){
+    if(!c.file)return Promise.reject(new Error("この録音は、スマホにも会社のドライブにも見つかりません"));
+    return raUploadVerified(c.file).then(function(r){var m=raLedger();m[c.key]={t:Date.now(),done:true,del:false,already:!!(r&&r.already),lm:c.lm||0,man:true};raLedgerSave(m);c.saved=true});
+  };
+  return (c.saved?Promise.resolve():up()).then(function(){return x130Post(c,again)}).then(function(x){
+    if(x&&x.ok===false&&x.code==="notfound"&&c.file&&!c.reup){c.reup=true;return up().then(function(){return x130Post(c,again)})}   /* ドライブで見つからない：スマホから送り直す */
+    return x;
+  }).then(function(x){
+    X130.sending="";
+    if(x&&x.ok&&(x.sent||x.already)){
+      c.sent=true;if(X130.map[c.key])X130.map[c.key].sent=true;x130SentMark(c.key);x130TodoDone(apoRecTarget);x130ApoMark(apoRecTarget);
+      X130.done={tk:X130.tk,key:c.key,attached:!!x.attached,already:!!x.already,at:x.at||x130Hm(Date.now())};
+      vib([40,30,40]);flash(x.already?"✅ この録音は、もう部長へ送ってあります":"✅ 部長へ録音を送りました");
+      try{x120Ev("v130 部長へ送った："+x130When(c)+(x.attached?"（録音つき）":"（リンク）"))}catch(eE){}
+      render();return true;
+    }
+    X130.msg=(x&&x.message)||"送れませんでした";X130.code=(x&&x.code)||"";
+    flash("⚠️ "+X130.msg);render();return false;
+  }).catch(function(e){X130.sending="";X130.msg=String(e&&e.message||e).slice(0,140);X130.code="";flash("⚠️ "+X130.msg);render();return false});
+}
+/* 端末の画面から選んだ録音：一覧に入れて、1件ずつ部長へ送る（3件まで） */
+function x130PickFiles(files){
+  files=(files||[]).filter(function(f){return raIsAudio(f.name)||/^audio\//.test(f.type||"")}).slice(0,3);
+  if(!files.length){flash("⚠️ 録音（音声のファイル）が選ばれていません");return Promise.resolve(false)}
+  var led={};try{led=raLedger()||{}}catch(e){led={}}
+  var keys=files.map(function(f){
+    var k=f.name+"|"+f.size,c=X130.map[k];
+    if(!c){c={key:k,name:f.name,size:f.size,lm:f.lastModified||0,t:x120NameTime(f.name)||f.lastModified||Date.now(),phone:true,saved:!!(led[k]&&led[k].done),sent:!!x130SentLoad()[k],file:f,picked:true};var p=x130PhoneIn(f.name);c.tail=p?p.slice(-4):"";X130.map[k]=c;X130.list.unshift(c)}
+    else{c.file=f;c.phone=true;c.picked=true}
+    return k;
+  });
+  var i=0,okN=0;
+  function next(){if(i>=keys.length)return Promise.resolve(okN>0);var k=keys[i++];return x130Send(k,false).then(function(r){if(r)okN++;return next()})}
+  return next();
+}
+/* ── 画面 ── */
+function x130DiagHtml(){
+  var S=X130,st=S.st||{},d=x130Dial(),t0=x120TodayStart(),h='';
+  if(S.busy||!S.at)return "";
+  if(S.list.some(function(c){return (c.t||0)>=t0}))return "";   /* きょうの録音が並んでいれば、出さない */
+  var BTN=X119_BIG;
+  h+='<div id="x130Diag" style="margin-top:10px;background:#fff7ed;border:1.5px solid #fb923c;border-radius:11px;padding:10px;font-size:11.5px;color:#7c2d12;line-height:1.75">';
+  if(d==="zoom"||d==="pc"){
+    h+='<b>この端末は「'+(d==="zoom"?"Zoom Phone":"PC発信")+'」でかける設定です。</b>スマホには、通話の録音が残りません。Zoom の録音は、管理者のドライブに入ります。管理者へ「アポの録音」とお伝えください。';
+  }else if(st.state==="nosupport"){
+    h+='<b>この端末では、録音のフォルダをアプリにつなげません。</b>下の「端末の画面から選ぶ」を使ってください。';
+  }else if(st.state==="none"){
+    h+='<b>録音のフォルダが、まだアプリにつながっていません。</b>つなぐと、ここに録音が並びます（このあとは、会社のドライブにも自動で保存されます）。';
+    h+='<button data-ra="connect" style="'+BTN+';background:#2563eb;color:#fff">📂 録音のフォルダをつなぐ</button>';
+  }else if(st.state==="perm"){
+    h+='<b>録音のフォルダの許可が外れています。</b>押して「許可」を選ぶと、ここに録音が並びます。';
+    h+='<button data-ra="resume" style="'+BTN+';background:#f59e0b;color:#fff">🔓 1回タップして許可</button>';
+  }else if(st.state==="err"){
+    h+='<b>録音のフォルダを読めませんでした</b>（'+htmlEsc(st.err||"")+'）。';
+    h+='<button data-x130="rescan" style="'+BTN+';background:#fff;color:#7c2d12;border:1.5px solid #fb923c">🔄 もう一度さがす</button>';
+  }else{
+    h+='<b>このスマホの「'+htmlEsc(st.folder||"Call")+'」に、きょうの録音がありません。</b>'+(st.newest?'いちばん新しい録音は <b>'+htmlEsc(x130Date(st.newest))+'</b> です。':'')+'<br>';
+    h+='① 電話アプリ → 右上の ︙ →「設定」→「通話を録音」→「<b>通話の自動録音</b>」がオンか、確かめてください（オフの間の通話は、録音されていません）。<br>';
+    h+='② スマホの更新で、録音の保存先が変わることがあります。下のボタンで「<b>Recordings</b>」を選び直すと、アプリが録音の場所を探します。';
+    h+='<button data-ra="connect" style="'+BTN+';background:#2563eb;color:#fff">📂 録音のフォルダを選び直す</button>';
+    h+='<div style="margin-top:6px">③「ボイスレコーダー」→ 左上の ≡ →「通話録音」に、きょうの録音があるときは、下の「端末の画面から選ぶ」で送れます。</div>';
+  }
+  h+='</div>';
+  return h;
+}
+function x130Panel(){
+  if(!x130On()||!apoRecTarget)return "";
+  x130Kick();
+  var S=X130,nm=(CONFIG.NOTIFY&&CONFIG.NOTIFY.APPO_MAIL_NAME)||"部長",h='';
+  h+='<div id="x130Panel" style="background:#fff;border:2px solid #059669;border-radius:14px;padding:14px;margin-bottom:12px">';
+  h+='<div style="font-size:14px;font-weight:900;color:#065f46;margin-bottom:4px">🎙 この通話の録音を、部長へ送る</div>';
+  h+='<div style="font-size:11px;color:#475569;line-height:1.7">録音の「部長へ送る」を押すと、'+htmlEsc(nm)+'へ、録音を付けたメールが届きます（Gmail は いりません）。</div>';
+  if(S.srv&&S.srv.auto&&!(S.done&&S.done.tk===S.tk))h+='<div id="x130AutoNote" style="margin-top:5px;font-size:11px;color:#065f46;background:#f0fdf4;border-radius:8px;padding:6px 8px;line-height:1.7">🤖 この通話と<b>同じ電話番号の録音</b>が会社のドライブに入ると、<b>自動で部長へ届きます</b>。届いていないときは、下から選んで「部長へ送る」を押してください。</div>';
+  if(S.done&&S.done.tk===S.tk){
+    var dT=S.done.srv?(S.done.auto?'✅ この通話の録音は、自動で部長へ届いています（'+htmlEsc(S.done.at)+'）':'✅ この通話の録音は、もう部長へ送ってあります（'+htmlEsc(S.done.at)+'）'):(S.done.already?'✅ この録音は、もう部長へ送ってあります（'+htmlEsc(S.done.at)+'）':'✅ 部長へ送りました（'+htmlEsc(S.done.at)+'）');
+    h+='<div id="x130Done" style="margin-top:9px;padding:10px;border-radius:10px;background:#ecfdf5;border:1.5px solid #34d399;font-size:12.5px;color:#065f46;line-height:1.7"><b>'+dT+'</b>'+
+      (S.done.already?'':'<br>'+(S.done.auto?'電話番号が同じ録音を、システムが見つけて送りました。':'')+(S.done.attached?'録音のファイルを、メールに付けました。':'録音が大きいため、会社のドライブのリンクで送りました。'))+'<br>「完了して次へ」を押してください。</div>';
+  }
+  if(S.busy&&!S.list.length)h+='<div style="margin-top:10px;font-size:12.5px;color:#1d4ed8;font-weight:800">⏳ きのう・きょうの録音を、さがしています…</div>';
+  if(S.list.length){
+    var shown=S.more?S.list.slice(0,30):S.list.slice(0,X130_SHOW);
+    shown.forEach(function(c){
+      var best=c.key===S.best,sending=S.sending===c.key;
+      h+='<div class="x130Item" data-key="'+htmlEsc(c.key)+'" style="border:1.5px solid '+(best?"#059669":"#e2e8f0")+';border-radius:11px;padding:9px 10px;margin-top:8px;background:'+(best?"#ecfdf5":"#fff")+'">';
+      h+='<div style="display:flex;align-items:center;gap:8px"><div style="flex:1;min-width:0">';
+      if(best)h+='<div style="font-size:10.5px;font-weight:900;color:#047857">★ この通話の録音（'+(c.pm?"電話番号が同じ":"時刻が近い")+'）</div>';
+      h+='<div style="font-size:14px;font-weight:900;color:#0f172a">'+htmlEsc(x130When(c))+' の通話'+(c.tail?'<span style="font-size:11.5px;font-weight:700;color:#475569">・末尾 '+htmlEsc(c.tail)+'</span>':'')+'</div>';
+      var where=[];if(c.phone)where.push("スマホにある");if(c.saved)where.push("ドライブに保存済み"+(c.phone?"":"（スマホの画面には出ません）"));
+      h+='<div style="font-size:10.5px;color:#64748b">'+x130MB(c.size)+'・'+htmlEsc(where.join("・"))+(c.sent?'・<b style="color:#047857">✅ 部長へ送った</b>':'')+'</div>';
+      h+='</div><button data-x130="send" data-k="'+htmlEsc(c.key)+'" style="padding:11px 12px;border:none;border-radius:10px;background:'+(c.sent?"#94a3b8":"#059669")+';color:#fff;font-weight:900;font-size:13px;font-family:inherit;white-space:nowrap;cursor:pointer"'+(S.sending?" disabled":"")+'>'+(sending?"送っています…":(c.sent?"もう一度送る":"部長へ送る"))+'</button></div></div>';
+    });
+    if(S.list.length>shown.length)h+='<button data-x130="more" style="display:block;width:100%;margin-top:8px;padding:9px;border:1px dashed #94a3b8;border-radius:9px;background:#f8fafc;color:#334155;font-size:12px;font-weight:700;font-family:inherit">ほかの録音も見る（全部で '+S.list.length+'件）</button>';
+    if(!S.busy)h+='<button data-x130="rescan" style="display:block;width:100%;margin-top:6px;padding:8px;border:none;background:none;color:#64748b;font-size:11px;font-family:inherit;text-decoration:underline">🔄 一覧を新しくする（いま終わった通話の録音が無いとき）</button>';
+  }
+  if(S.msg){
+    h+='<div id="x130Err" style="margin-top:9px;padding:9px 10px;border-radius:10px;background:#fef2f2;border:1.5px solid #fca5a5;font-size:11.5px;color:#991b1b;line-height:1.7"><b>⚠️ '+htmlEsc(S.msg)+'</b>';
+    h+='<br>送れないときは、「ボイスレコーダー」→ 左上の ≡ →「通話録音」→ 録音を長押し →「共有」→ Gmail で、'+htmlEsc(nm)+'（'+htmlEsc((CONFIG.NOTIFY&&CONFIG.NOTIFY.APPO_MAIL_TO)||"")+'）へ送れます。</div>';
+  }
+  if(RA&&RA.handle&&RA.mode==="move"&&S.at){
+    h+='<div style="margin-top:9px;font-size:11px;color:#475569;line-height:1.7;background:#f8fafc;border-radius:9px;padding:8px 10px">この端末は、録音の自動保存が「保存できたらスマホから消す」方式です。保存した録音は、スマホの画面には出ません（上の一覧から送れます）。'+
+      '<button data-x130="keep" style="display:block;width:100%;margin-top:6px;padding:9px;border:1px solid #cbd5e1;border-radius:9px;background:#fff;color:#334155;font-weight:800;font-size:12px;font-family:inherit">⇄ スマホにも残す方式にする</button></div>';
+  }
+  h+=x130DiagHtml();
+  h+='</div>';
+  return h;
+}
+function x130PickBox(){
+  if(!x130On()||!apoRecTarget)return "";
+  var h='<details id="x130PickBox" style="background:#fff;border:1.5px solid #cbd5e1;border-radius:12px;padding:10px 12px;margin-bottom:12px"'+((X130.at&&!X130.list.length)?" open":"")+'>';
+  h+='<summary style="font-size:12.5px;font-weight:800;color:#1a237e;cursor:pointer">📂 上に無いとき：端末の画面から選んで送る</summary>';
+  h+='<div style="font-size:11px;color:#475569;line-height:1.75;margin-top:6px">選ぶ画面で、きょうの録音が見つからないとき：左上の ≡ →「Galaxy A25 5G」（または 内部ストレージ）→「<b>Recordings</b>」→「<b>Call</b>」。右上の ︙ →「並べ替え」→「<b>新しい順</b>」にすると、きょうの録音が上に出ます。選んだ録音は、そのまま部長へ送ります（3件まで）。</div>';
+  h+='<label for="x130Pick" style="'+X119_BIG+';background:#1a237e;color:#fff">🎙 端末の画面から録音を選ぶ</label>';
+  h+='<input id="x130Pick" type="file" accept="audio/*,.m4a,.amr,.3gp,.aac,.wav,.ogg,.opus,.mp3" multiple style="display:none">';
+  h+='</details>';
+  return h;
+}
+/* ── ホーム：部長へ、まだ送っていないアポの録音 ── */
+/* 知らせの中に、自動で部長へ届いたアポがあれば消す（5分に1回まで） */
+function x130TodoSync(){
+  if(!x130On()||X130.todoBusy||!GAS||!navigator.onLine||Date.now()-X130.todoAt<300000)return;
+  var L=x130TodoLoad();if(!L.length)return;
+  X130.todoBusy=true;X130.todoAt=Date.now();
+  directGasPost({type:"apo_rec_list",pin:U.pin,onlyApos:true,apoIds:L.map(function(t){return String(t.apoId||"")}).filter(String)},30000).then(function(r){
+    X130.todoBusy=false;
+    var A=(r&&r.result&&r.result.apos)||{},n=0;
+    L.forEach(function(t){if(t.apoId&&A[t.apoId]){x130TodoDone(t);x130ApoMark(t);n++}});
+    if(n){if(V==="home")render();flash("✅ アポの録音 "+n+"件は、自動で部長へ届いていました")}
+  }).catch(function(){X130.todoBusy=false});
+}
+function x130TodoBanner(){
+  if(!x130On())return "";
+  var L=x130TodoLoad();if(!L.length)return "";
+  setTimeout(x130TodoSync,0);
+  var h='<div id="x130Todo" style="margin:0 0 10px;padding:10px 12px;border-radius:12px;background:#fffbeb;border:1.5px solid #f59e0b">';
+  h+='<div style="font-size:12.5px;font-weight:900;color:#92400e">🎙 部長へ、まだ送っていないアポの録音：'+L.length+'件</div>';
+  L.slice(0,3).forEach(function(t,i){
+    h+='<div style="display:flex;align-items:center;gap:6px;margin-top:6px"><div style="flex:1;min-width:0;font-size:12px;color:#78350f;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+htmlEsc(t.company||"（法人名なし）")+'<span style="color:#a16207">（'+x130Md(t.at)+' '+x130Hm(t.at)+'）</span></div>';
+    h+='<button data-x130="todoGo" data-i="'+i+'" style="padding:8px 11px;border:none;border-radius:9px;background:#059669;color:#fff;font-weight:900;font-size:12px;font-family:inherit">送る</button>';
+    h+='<button data-x130="todoOff" data-i="'+i+'" style="padding:8px 9px;border:1px solid #fcd34d;border-radius:9px;background:#fff;color:#92400e;font-weight:700;font-size:11px;font-family:inherit">送った</button></div>';
+  });
+  h+='<div style="font-size:10.5px;color:#a16207;margin-top:5px">「送った」は、Gmail などで、もう送ったときに押してください。</div></div>';
+  return h;
+}
+/* ── 管理者：アポの録音（部長へ） ── */
+function x130AdmLoad(){
+  if(!admTok||U!=="admin"||X130A.busy)return;
+  X130A.busy=true;
+  directGasPost({type:"apo_rec_admin",action:"status",days:X130A.days},30000).then(function(r){
+    X130A.busy=false;
+    if(r&&r.result&&r.result.ok){X130A.st=r.result;X130A.err=""}
+    else if(r&&r.status==="error"){X130A.err=r.message||"読めませんでした"}
+    else{X130A.st=null;X130A.err="old"}
+    if(V==="admin")render();
+  }).catch(function(e){X130A.busy=false;X130A.err=String(e&&e.message||e).slice(0,100);if(V==="admin")render()});
+}
+var X130_ST={none:["まだ","#b91c1c","#fef2f2"],wait:["録音を待っている","#92400e","#fffbeb"],gmail:["Gmail","#475569","#f1f5f9"],app:["アプリ","#047857","#ecfdf5"],auto:["自動","#047857","#ecfdf5"]};
+function x130AdmCard(){
+  if(U!=="admin")return "";
+  var S=X130A.st,h='';
+  if(!S){
+    if(X130A.err==="old")return '<div id="x130Adm" style="background:#fff;border-radius:14px;padding:10px 12px;margin-bottom:12px;border:1.5px solid #e2e8f0;font-size:11.5px;color:#64748b">🎙 アポの録音（部長へ）：サーバーが v130 になると、ここに出ます</div>';
+    if(X130A.err)return '<div id="x130Adm" style="background:#fff;border-radius:14px;padding:10px 12px;margin-bottom:12px;border:1.5px solid #fca5a5;font-size:11.5px;color:#b91c1c">🎙 アポの録音（部長へ）：'+htmlEsc(X130A.err)+'</div>';
+    return "";
+  }
+  var c=S.counts||{},bad=(c.none||0)>0;
+  h+='<div id="x130Adm" style="background:#fff;border-radius:14px;padding:12px;margin-bottom:12px;border:1.5px solid '+(bad?"#fca5a5":"#6ee7b7")+'">';
+  h+='<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px"><div style="flex:1;font-size:14px;font-weight:800;color:#065f46">🎙 アポの録音（部長へ）</div>';
+  [1,7].forEach(function(d){h+='<button data-x130="admDays" data-v="'+d+'" style="padding:5px 9px;border-radius:8px;border:1px solid '+(S.days===d?"#059669":"#cbd5e1")+';background:'+(S.days===d?"#ecfdf5":"#fff")+';color:#065f46;font-size:11px;font-weight:700;font-family:inherit">'+(d===1?"きょう":"7日")+'</button>'});
+  h+='</div>';
+  h+='<div style="font-size:12px;color:#334155;line-height:1.7">'+(S.days===1?"きょう":"7日間")+'のアポ <b>'+(c.total||0)+'件</b>：部長へ届いた <b style="color:#047857">'+(c.sent||0)+'件</b>（自動 '+(c.auto||0)+'・アプリ '+(c.app||0)+'・Gmail '+(c.gmail||0)+'）'+
+    ((c.wait||0)?'・録音を待っている <b style="color:#92400e">'+c.wait+'件</b>':'')+((c.none||0)?'・<b style="color:#b91c1c">まだ '+c.none+'件</b>':'')+'</div>';
+  (S.items||[]).slice(0,8).forEach(function(x){
+    var st=X130_ST[x.state]||X130_ST.none,d=new Date(x.at);
+    h+='<div style="display:flex;align-items:center;gap:6px;padding:6px 0;border-top:1px solid #f1f5f9;font-size:11.5px">';
+    h+='<span style="flex:none;padding:2px 7px;border-radius:7px;background:'+st[2]+';color:'+st[1]+';font-weight:800;font-size:10.5px">'+st[0]+'</span>';
+    h+='<span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><b>'+htmlEsc(x.company||"（法人名なし）")+'</b> <span style="color:#64748b">'+htmlEsc(x.who||"")+'・'+(S.days===1?"":(d.getMonth()+1)+"/"+d.getDate()+" ")+x130Hm(x.at)+(x.sentAt?'→'+htmlEsc(x.sentAt):'')+'</span></span>';
+    if(x.url&&/^https:\/\/drive\.google\.com\//.test(x.url))h+='<a href="'+htmlEsc(x.url)+'" target="_blank" rel="noopener" style="flex:none;padding:5px 9px;border-radius:8px;background:#059669;color:#fff;font-weight:800;font-size:11px;text-decoration:none">▶ 聞く</a>';
+    h+='</div>';
+  });
+  if((S.items||[]).length>8)h+='<div style="font-size:10.5px;color:#64748b;margin-top:2px">ほか '+(S.items.length-8)+'件（「アポの録音（部長へ）」シートと「アポイント」シートにも残っています）</div>';
+  h+='<div style="display:flex;align-items:center;gap:8px;margin-top:8px;padding-top:8px;border-top:1px dashed #cbd5e1"><div style="flex:1;font-size:11px;color:#475569;line-height:1.6">🤖 自動で部長へ送る：<b style="color:'+(S.auto?"#047857":"#b91c1c")+'">'+(S.auto?"入":"切")+'</b><br><span style="font-size:10.5px">アポの電話番号と同じ録音が、会社のドライブに入ったら送ります</span></div>';
+  h+='<button data-x130="admAuto" style="padding:8px 11px;border-radius:9px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-weight:800;font-size:11.5px;font-family:inherit">'+(S.auto?"切る":"入れる")+'</button></div>';
+  h+='</div>';
+  return h;
+}
+var x130HomeBanner0=x112HomeBanner;
+x112HomeBanner=function(){var a="";try{a=x130TodoBanner()}catch(e){}return a+x130HomeBanner0.apply(this,arguments)};
+document.addEventListener("click",function(e){
+  var el=e.target&&e.target.closest?e.target.closest("[data-x130]"):null;if(!el)return;
+  var a=el.getAttribute("data-x130");
+  if(a==="admDays"||a==="admAuto"){
+    if(U!=="admin"||!admTok)return;
+    e.preventDefault();
+    if(a==="admDays"){X130A.days=Number(el.getAttribute("data-v"))===7?7:1;x130AdmLoad();return}
+    var on=!(X130A.st&&X130A.st.auto);
+    if(!on&&!confirm("アポの録音を、自動で部長へ送るのを止めますか？\n（アポインターがアプリの「部長へ送る」を押せば、送れます）"))return;
+    directGasPost({type:"apo_rec_admin",action:"auto",on:on},30000).then(function(r){
+      if(r&&r.result&&r.result.ok){flash(on?"🤖 自動で部長へ送ります":"自動で送るのを止めました");if(X130A.st)X130A.st.auto=!!r.result.auto}
+      else flash("⚠️ "+((r&&r.message)||"変えられませんでした"));
+      x130AdmLoad();
+    }).catch(function(e2){flash("⚠️ "+String(e2&&e2.message||e2).slice(0,80))});
+    return;
+  }
+  if(!x130On())return;
+  e.preventDefault();
+  if(a==="send"){
+    var k=el.getAttribute("data-k"),c=X130.map[k];if(!c)return;
+    if(c.sent&&!confirm("この録音は、もう部長へ送ってあります。もう一度送りますか？"))return;
+    x130Send(k,!!c.sent);return;
+  }
+  if(a==="more"){X130.more=true;render();return}
+  if(a==="rescan"){X130.at=0;x130Scan();return}
+  if(a==="keep"){if(RA.mode==="move"){RA.mode="copy";sv(raKey()+"-mode","copy");flash("スマホにも残します（コピー）");try{raReport(true)}catch(e1){}}render();return}
+  if(a==="todoGo"||a==="todoOff"){
+    var L=x130TodoLoad(),t=L[Number(el.getAttribute("data-i"))||0];if(!t)return;
+    if(a==="todoOff"){
+      if(!confirm("「"+(t.company||"法人名なし")+"」の録音は、Gmail などで、もう部長へ送りましたか？\n「OK」を押すと、この知らせを消します。"))return;
+      x130TodoDone(t);x130ApoMark(t);render();return;
+    }
+    apoRecTarget={company:t.company,at:t.at,phone:t.phone,apoId:t.apoId,cid:t.cid||""};recUpDone=null;V="apoRec";render();
+    try{window.scrollTo(0,0)}catch(e3){}
+  }
+});
+document.addEventListener("change",function(e){
+  var t=e.target;if(!t||t.id!=="x130Pick")return;
+  var fs=Array.prototype.slice.call(t.files||[]);try{t.value=""}catch(e2){}
+  x130PickFiles(fs);
+});
+/* 電話から戻ったとき：いま終わった通話の録音を並べる（録音は、通話が終わってから保存される） */
+document.addEventListener("visibilitychange",function(){
+  if(document.visibilityState!=="visible"||V!=="apoRec"||!apoRecTarget||!x130On())return;
+  setTimeout(function(){if(V==="apoRec"&&!X130.busy){X130.at=0;x130Scan()}},3500);
+});
 
 /* 初期描画 */
 render();

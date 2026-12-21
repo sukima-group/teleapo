@@ -1,5 +1,10 @@
 // ==========================================
 // 川嶋メソッド テレアポ管理 — GAS完全版 v120
+// v130（2026-12-22）：アポの録音を、部長へ。⑴ apo_rec_list：きのう・きょう会社のドライブへ保存した録音の一覧（スマホから消えた録音も選べる）
+//       ⑵ apo_rec_send：選んだ録音をドライブで探し、部長（アポ報告の送り先）へメールで送る（20MB まで録音を付ける・リンクも書く）。
+//       アポイントの行の「録音送付」を「送付済」に。同じ録音は2回送らない ⑶ 送った記録は「アポの録音（部長へ）」シート
+//       ⑷ アポの電話番号と同じ録音が会社のドライブに入ったら、自動で部長へ（アポの報告のとき・録音の保存が終わったとき）
+//       ⑸ apo_rec_admin（管理者）：アポごとに録音が部長へ届いたか・自動で送るの入切
 // v129（2026-12-20）：会社スケジュール（営業カレンダー）の拡張。⑴ 休業に時刻（最初の日の「この時刻から」・最後の日の「この時刻まで」）。
 //       例：休業の最後の日の終了時刻を 15:00 にする → その日は 15:00 からの出勤だけ登録できる
 //       ⑵ SV不在に「シフト登録 不可」（その日はシフトを登録できない）⑶ シフトの申請：登録できない時間の出勤は、休みに直すか、登録できる時間に縮める
@@ -311,7 +316,7 @@ var CONFIG = {
 var SHEET_ID = CONFIG.SHEET_ID;
 var ADMIN_SHEET_ID = CONFIG.ADMIN_SHEET_ID;
 // v95: この GAS がどの版で、どの機能に対応しているか
-var GAS_VERSION = "v129";
+var GAS_VERSION = "v130";
 var GAS_FEATURES = ["ping","ext_bulk_configure","ext_config_audit","ext_spread_setup",
   "ext_run_everyone","rec_upload_session","rec_collect","kanri_wb_install","nightly_run",
   "ext_prepare","pl_dashboard","pl_ledger","pl_projects","pl_bank","pl_quality","pl_bank_drive","jp_holidays",   // v105-107: 収支・損益・銀行明細
@@ -336,7 +341,8 @@ var GAS_FEATURES = ["ping","ext_bulk_configure","ext_config_audit","ext_spread_s
   "roster_v125", "oa_v125", "acw_v125", "reflect_v125",   // v125（退職の手続き・OA機器の10項目・後処理の時間・記録からの振り返り）
   "leave_v126",   // v126（当日・前日の休みの申請は、休む理由が必要）
   "rank_v128", "roster_v128",   // v128（いまの1位＝チームの架電数だけ・名簿に2名）
-  "cal_v129", "cal_lock_v129", "biz_v129"];   // v129（休業の時刻・不在の日のシフト登録不可・エンジンへ休業の時間・営業日の計算に休業日）
+  "cal_v129", "cal_lock_v129", "biz_v129",   // v129（休業の時刻・不在の日のシフト登録不可・エンジンへ休業の時間・営業日の計算に休業日）
+  "apo_rec_v130", "apo_rec_list_v130", "apo_rec_auto_v130"];   // v130（アポの録音を、アプリの1タップで部長へ・保存済みの録音の一覧・電話番号が同じ録音を自動で部長へ）
 // 名簿（稼働中）→ PIN・氏名・姓・メール。起動時に「アポインター名簿」シートの内容で置き換わる（rosterApply_）
 var PIN_MAP = {}, FULL_NAME_MAP = {}, STAFF_EMAILS = {};
 (function () {
@@ -562,7 +568,8 @@ function doPost(e) {
       "recall_get",   // v113
       "prev_get",   // v114
       "hours_get", "zoom_status",   // v115
-      "cal_lock"];   // v129
+      "cal_lock",   // v129
+      "apo_rec_list"];   // v130
     var idemOn = !!(d.clientReqId && READ_ONLY_TYPES.indexOf(d.type) < 0);
     if (idemOn) {
       var idempSeen = idemSeen_(d.clientReqId);
@@ -622,6 +629,9 @@ function doPostRoute_(d) {
     // v122: 稼働前リスト（再アポ取得・契約書回収）・報酬の初期値（v122 のご依頼）
     // v123: 録音のHDD保管・スマホの報告（見ているフォルダ）・点検（録音が見つからない）
     // v124: 通話の録音の AI 分析・きょうの振り返り
+    // v130: アポの録音を部長へ（apo_rec_list・apo_rec_send）
+    var v130Res = v130Handle_(d);
+    if (v130Res) return v130Res;
     var v124Res = v124Handle_(d);
     if (v124Res) return v124Res;
     var v123Res = v123Handle_(d);
@@ -11528,7 +11538,9 @@ var ADMIN_ONLY_TYPES = (function () {
    // v123（保管用のパソコンの登録・設定・ドライブに戻す。写す・消すは、登録してあるパソコンの合言葉でも通す）
    "arc_station_register arc_station_revoke arc_cfg_set arc_restore " +
    // v124（通話のAI分析の設定・API キー・テスト・判定の見直し。本人の ai_tick・ai_my・ai_ack は、本人の暗証番号で確かめる）
-   "ai_admin ").split(" ").forEach(function (t) { if (t) o[t] = true; });
+   "ai_admin " +
+   // v130（アポの録音を部長へ：アポごとの届いたか・自動で送るの入切）
+   "apo_rec_admin ").split(" ").forEach(function (t) { if (t) o[t] = true; });
   return o;
 })();
 
@@ -16997,6 +17009,7 @@ function v112SetupCheck() {
   var t124 = v124SelfTest();
   Logger.log("㉚ v124 の自己点検（通話のAI分析）: " + (t124.pass === t124.total ? "すべて合格" : "不合格 " + t124.failed.join("・")));
   try { var t125 = v125SelfTest(); Logger.log("㉝ v125 の自己点検（退職の手続き・OA機器の10項目・後処理の時間・記録からの振り返り）: " + (t125.pass === t125.total ? "すべて合格" : "不合格 " + t125.failed.join("・"))); } catch (eT125) { Logger.log("㉝ v125: " + eT125); }
+  try { var t130 = v130SelfTest(); Logger.log("㊴ v130 の自己点検（アポの録音を部長へ）: " + (t130.pass === t130.total ? "すべて合格" : "不合格 " + t130.failed.join("・"))); } catch (e130) { Logger.log("㊴ v130 の自己点検：" + e130); }
   try { var t129 = v129SelfTest(); Logger.log("㊲ v129 の自己点検（休業の時刻・不在の日のシフト登録不可・営業日）: " + (t129.pass === t129.total ? "すべて合格" : "不合格 " + t129.failed.join("・"))); } catch (e129) { Logger.log("㊲ v129 の自己点検：" + e129); }
   try { var sd129 = cal129SeedInfo_(); Logger.log("㊳ v129 のご依頼の予定（休業・不在）：" + (sd129 ? "登録 " + sd129.added.length + "件・前からある " + sd129.skipped.length + "件・置き換え " + sd129.replaced.length + "件（" + sd129.at + "）" : (cal129SeedItems_().length ? "まだ（次の要求で登録します）" : "なし（公開版）"))); } catch (eS129) { Logger.log("㊳ v129: " + eS129); }
   try { var t128 = v128SelfTest(); Logger.log("㊱ v128 の自己点検（いまの1位・名簿に2名）: " + (t128.pass === t128.total ? "すべて合格" : "不合格 " + t128.failed.join("・"))); } catch (e128) { Logger.log("㊱ v128 の自己点検：" + e128); }
@@ -19677,7 +19690,7 @@ function v118ApoMailText_(rec, d) {
   if (hear) L.push("", "【ヒアリング（" + (proj118Canon_(rec.project) || "案件") + "）】", hear);
   if (String(rec.handoff || "").trim()) L.push("", "【商談への引き継ぎ】", rec.handoff);
   if (rec.isTokutei === "YES") L.push("", "【ヒアリング項目（特定技能外国人）】", "外国人雇用: " + (rec.gaikokujin || "—"), "特定技能: " + (rec.tokutei || "—"), "技人国: " + (rec.gijinkoku || "—"), "面接・採用決定者: " + (rec.decider || "—"));
-  L.push("", "録音音声の送付: " + (rec.recSent === "送付済" ? "送付済み" : "未送付（要対応）"), "", "報告者: " + rec.reporter);
+  L.push("", "録音音声の送付: " + (rec.recSent === "送付済" ? "送付済み" : apo130MailRs_(rec)), "", "報告者: " + rec.reporter);
   if (proj118IsCrm_(rec.project)) L.push("", "※ 成果報酬の案件です。アプリの「📇 成果報酬の案件」で、契約書の回収まで追います。");
   return { subject: "【アポ報告】" + rec.company + " " + rec.person + "様 - " + rec.reporter, body: L.join("\n") };
 }
@@ -24429,7 +24442,7 @@ function oa125MailText_(rec, d) {
   L.push("⑩ 契約する場合、最終的に誰が決裁するのか: " + dash(o.decider));
   var ho = String(rec.handoffRaw === undefined ? (rec.handoff || "") : rec.handoffRaw).trim();
   if (ho) L.push("", "【商談への引き継ぎ】", ho);
-  L.push("", "録音音声の送付: " + (rec.recSent === "送付済" ? "送付済み" : "未送付（要対応）"), "", "報告者: " + rec.reporter);
+  L.push("", "録音音声の送付: " + (rec.recSent === "送付済" ? "送付済み" : apo130MailRs_(rec)), "", "報告者: " + rec.reporter);
   return { subject: "【アポ報告】" + rec.company + " " + rec.person + "様 - " + rec.reporter + (o.addr === "YES" ? "" : "（訪問先住所：未確認）"), body: L.join("\n") };
 }
 
@@ -24949,6 +24962,437 @@ function v129SelfTest() {
   var sd = cal129SeedItems_('[{"id":"C129-T1","kind":"休業","title":"x","from":"2027-02-10","to":"2027-02-11"},{"id":"C129-T2","kind":"SV不在","target":"Aさん","from":"2027-02-17","lock":true},{"kind":"休業","title":"IDなし","from":"2026-12-01"},{"id":"bad","kind":"休業","from":"2026-13-40"}]');
   ok("ご依頼の予定の読み取り（ID と日付の正しいものだけ）・公開版は空", sd.length === 2 && sd[0].lock === true && sd[1].lock === true && cal129SeedItems_("") .length === 0 && cal129SeedItems_("x").length === 0);
   ok("アプリの要求 cal_lock は、読み取りだけ・管理者専用ではない", !ADMIN_ONLY_TYPES["cal_lock"]);
+  var failed = res.filter(function (r) { return !r.ok; }).map(function (r) { return r.name; });
+  return { total: res.length, pass: res.length - failed.length, failed: failed, results: res };
+}
+// ═══════════════════════════════════════════════════════════════════════
+// v130（2026-12-22）：アポの録音を、部長へ（アプリの1タップ＋自動）
+//   ご依頼：アポインターから「部長に音声が送れません。先週までの音声しか出ません」。
+//     スマホの「ファイルを選ぶ画面」に、きょうの録音が出ない（スマホに録音が無い・保存先が変わった・自動保存でスマホから消えた など）。
+//   ⑴ apo_rec_list：この人が、きのう・きょう会社のドライブへ保存した録音（録音取込ログ）と、このアポの録音を部長へ送ったかを返す
+//       返すのは、ファイル名・大きさ・時刻・部長へ送ったかだけ（ドライブのリンクは返さない）
+//   ⑵ apo_rec_send：選んだ録音を、この人の録音取込ログからドライブで探して、部長（アポ報告の送り先）へメールで送る。
+//       20MB までは録音のファイルをメールに付ける（ドライブのリンクも書く）。同じ録音は2回送らない（もう一度送るときは again）。
+//       アポイントの行の「録音送付」を「送付済」にし、「録音（部長へ）」の列に、送った日時とリンクを書く
+//   ⑶ 送った記録：「アポの録音（部長へ）」シート。1人1日 40件まで（押しまちがい・いたずらの歯止め）
+//   ⑷ 自動で部長へ：アポの電話番号と同じ録音（録音の始まりが、アポの報告の3時間前から10分後まで）が会社のドライブに入ったら、
+//       アポインターが何もしなくても送る。アポの報告のとき（すでに保存済みの録音）と、録音の保存が終わったとき（あとから届いた録音）に確かめる。
+//       電話番号で合うときだけ（時刻だけでは送らない）。Gmail で送った印があるアポは送らない。管理者が止められる
+//   ⑸ apo_rec_admin（管理者）：アポごとに、録音が部長へ届いたか（自動・アプリ・Gmail・待っている・まだ）と、自動で送るの入切
+// ═══════════════════════════════════════════════════════════════════════
+var V130 = {
+  MAX_ATTACH: 20 * 1024 * 1024,   // メールに付ける録音の大きさの上限。これより大きい録音は、リンクだけを送る
+  PER_DAY: 40,                     // 1人・1日に、部長へ送れる録音の数
+  LOG_SHEET: "アポの録音（部長へ）",
+  LOG_HEADER: ["送った日時", "PIN", "名前", "アポID", "法人名", "電話番号", "録音のファイル名", "大きさ", "ドライブ", "メール", "結果", "送り方"],
+  LIST_DAYS: 2,                    // 一覧に出すのは、きのう・きょう保存した録音
+  LIST_MAX: 60,
+  SCAN_MAX: 20000,                 // 録音取込ログを、後ろから読む行数の上限
+  CHUNK: 2000,
+  COL_APO: "録音（部長へ）",        // 「アポイント」シートに足す列
+  RS_COL: 20,                      // 「アポイント」シートの「録音送付」（APO_BASE_HEADER の 20 番目）
+  FROM_NAME: "川嶋メソッド（アポの録音）",
+  AUTO_PROP: "APO130_AUTO",        // "off" で、自動で送るのを止める（管理者）
+  PEND_PROP: "APO130_PENDING",     // 録音を待っているアポ（電話番号・時刻）
+  AUTO_BEFORE: 3 * 3600000,        // 録音の始まりが、アポの報告の3時間前から
+  AUTO_AFTER: 10 * 60000,          // 10分後まで（端末の時計のずれ）
+  PEND_TTL: 6 * 3600000,           // 6時間たったら、待つのをやめる
+  PEND_MAX: 80
+};
+function v130Now_() { return new Date().getTime(); }
+function apo130Day0_(ms) { return Date.parse(jstKey_(ms) + "T00:00:00+09:00"); }
+// 録音取込ログの「保存先」の文字から、ドライブのファイルの番号を取り出す（「指定フォルダ:URL」「URL / 保管庫:URL」）
+function apo130Ids_(text) {
+  var out = [], s = String(text === null || text === undefined ? "" : text), re = /(?:\/d\/|[?&]id=)([-\w]{20,})/g, m;
+  while ((m = re.exec(s))) if (out.indexOf(m[1]) < 0) out.push(m[1]);
+  return out;
+}
+function apo130Size_(b) {
+  var n = Number(b) || 0;
+  if (n >= 1048576) return (Math.round(n / 104857.6) / 10) + "MB";
+  return Math.max(1, Math.round(n / 1024)) + "KB";
+}
+function apo130Ms_(v) { if (isDate_(v)) return v.getTime(); var t = Date.parse(String(v || "")); return isNaN(t) ? 0 : t; }
+// 電話番号を比べる形（先頭の0を外した数字。+81 は 0 に。9けた未満は比べない）
+function apo130Pk_(v) {
+  var s = normPhone_(v);
+  if (/^81\d{9,10}$/.test(s)) s = "0" + s.slice(2);
+  var k = s.replace(/^0+/, "");
+  return k.length >= 9 ? k : "";
+}
+function apo130LogSheet_() { return ensureSheet(SpreadsheetApp.openById(SHEET_ID), V130.LOG_SHEET, V130.LOG_HEADER); }
+// 部長へ送った記録を読む（pin を渡すと、その人の分だけ）。keys：{ "ファイル名|大きさ": 時刻 }・today：きょう送った数・apos：{ アポID: {at, pin, name, size, auto, url, attached} }
+function apo130Sent_(pin) {
+  var out = { keys: {}, today: 0, apos: {} }, sh = null;
+  try { sh = SpreadsheetApp.openById(SHEET_ID).getSheetByName(V130.LOG_SHEET); } catch (e) { sh = null; }
+  if (!sh || sh.getLastRow() < 2) return out;
+  var t0 = apo130Day0_(v130Now_()), last = sh.getLastRow(), n = Math.min(last - 1, 5000);
+  sh.getRange(last - n + 1, 1, n, V130.LOG_HEADER.length).getValues().forEach(function (r) {
+    if (String(r[10] || "") !== "送信") return;
+    var p = rosterNormPin_(r[1]);
+    if (pin && p !== pin) return;
+    var at = apo130Ms_(r[0]);
+    out.keys[(pin ? "" : p + "|") + String(r[6] || "") + "|" + (Number(r[7]) || 0)] = at || 1;
+    if (at >= t0) out.today++;
+    var id = String(r[3] === null || r[3] === undefined ? "" : r[3]).trim();
+    if (id && (!out.apos[id] || at > out.apos[id].at)) out.apos[id] = { at: at, pin: p, name: String(r[6] || ""), size: Number(r[7]) || 0, url: String(r[8] || ""),
+      attached: /付けた/.test(String(r[9] || "")), auto: String(r[11] || "") === "自動" };
+  });
+  return out;
+}
+// この人の録音を、録音取込ログで探して、ドライブのファイルを開く（同じ名前・同じ大きさ。ゴミ箱のものは使わない）
+function apo130FindSaved_(pin, name, size) {
+  var sh = SpreadsheetApp.openById(SHEET_ID).getSheetByName(REC_INBOX_SHEET);
+  if (!sh || sh.getLastRow() < 2) return null;
+  var last = sh.getLastRow(), cand = null;
+  try {
+    var hits = sh.getRange(2, 5, last - 1, 1).createTextFinder(String(name)).matchEntireCell(true).matchCase(true).findAll() || [];
+    cand = hits.slice(-30).map(function (h) { return sh.getRange(h.getRow(), 1, 1, 8).getValues()[0]; });
+  } catch (eTf) { cand = null; }
+  if (!cand) {   // 文字で探せないとき：後ろから読む
+    cand = [];
+    var n = Math.min(last - 1, V130.SCAN_MAX);
+    sh.getRange(last - n + 1, 1, n, 8).getValues().forEach(function (r) { if (String(r[4] || "") === String(name)) cand.push(r); });
+  }
+  for (var i = cand.length - 1; i >= 0; i--) {
+    var r = cand[i];
+    if (rosterNormPin_(r[2]) !== pin) continue;
+    if (Number(size) > 0 && Number(r[5]) !== Number(size)) continue;
+    var ids = apo130Ids_(r[6]);
+    for (var k = 0; k < ids.length; k++) {
+      try {
+        var f = DriveApp.getFileById(ids[k]);
+        if (rec123Trashed_(f)) continue;
+        if (Number(size) > 0 && Number(f.getSize()) !== Number(size)) continue;
+        return { file: f, url: f.getUrl(), name: f.getName() };
+      } catch (eF) {}
+    }
+  }
+  return null;
+}
+// アポイントの行（アポID。無いときは、同じ人・同じ電話番号の、きのう・きょうの行の新しいほう）
+function apo130FindApo_(apoId, pin, phone) {
+  var sh = SpreadsheetApp.openById(SHEET_ID).getSheetByName(APO_SHEET);
+  if (!sh || sh.getLastRow() < 2) return null;
+  var last = sh.getLastRow(), w = Math.max(V130.RS_COL, sh.getLastColumn());
+  var hdr = sh.getRange(1, 1, 1, w).getValues()[0].map(function (h) { return String(h === null || h === undefined ? "" : h).trim(); });
+  var ci = hdr.indexOf(APO_X.id), pi = hdr.indexOf(APO_X.pin), n = Math.min(last - 1, 3000), top = last - n + 1;
+  var v = sh.getRange(top, 1, n, w).getValues(), id = String(apoId || "").trim(), pk = phone ? phKey_(phone) : "";
+  var floor = jstKey_(v130Now_() - 86400000);
+  function out(i) { var r = v[i]; return { sheet: sh, row: top + i, company: String(r[5] || "").trim(), phone: String(r[6] === null || r[6] === undefined ? "" : r[6]).trim(),
+    date: v111DateKey_(r[0]), meetingDate: v111DateKey_(r[3]), meetingTime: v111Hm_(r[4]), apoId: ci >= 0 ? String(r[ci] || "").trim() : "" }; }
+  if (id && ci >= 0) for (var i = v.length - 1; i >= 0; i--) if (String(v[i][ci] === null || v[i][ci] === undefined ? "" : v[i][ci]).trim() === id) return out(i);
+  if (!pk) return null;
+  for (var j = v.length - 1; j >= 0; j--) {
+    var r = v[j];
+    if (phKey_(r[6]) !== pk) continue;
+    if (pi >= 0 && rosterNormPin_(r[pi]) !== pin) continue;
+    var dk = v111DateKey_(r[0]);
+    if (dk && dk < floor) continue;
+    return out(j);
+  }
+  return null;
+}
+function apo130MailText_(x) {
+  var L = [];
+  L.push(x.auto ? "アポを取った通話の録音です（アポの電話番号と同じ録音を、システムが自動で見つけて送りました）。"
+    : "アポを取った通話の録音です（アポインターが、アプリの「部長へ送る」から送りました）。", "");
+  L.push("法人名: " + (x.company || "（不明）"));
+  if (x.phone) L.push("電話番号: " + x.phone);
+  if (x.meeting) L.push("商談日時: " + x.meeting);
+  if (x.apoDate) L.push("アポの報告: " + x.apoDate + (x.apoId ? "（アポID " + x.apoId + "）" : ""));
+  if (x.recAt) L.push("通話の時刻: " + x.recAt);
+  L.push("録音: " + (x.fileName || "") + "（" + apo130Size_(x.size) + "）");
+  if (x.url) L.push("ドライブ: " + x.url);
+  L.push("", x.attached ? "録音のファイルを、このメールに付けています。" : "録音が大きいため、メールには付けていません。上のドライブのリンクから聞いてください。");
+  L.push("", "報告者: " + (x.who || ""));
+  return { subject: "【アポの録音】" + (x.company || "（法人名なし）") + " - " + (x.who || ""), body: L.join("\n") };
+}
+// ⑴ 一覧：きのう・きょう保存した、この人の録音。apoId を渡すと、そのアポの録音を部長へ送ったかも返す（apoIds：ホームの「まだ送っていない」の確かめ）
+function apo130List_(d) {
+  d = d || {};
+  var pin = rosterNormPin_(d.pin);
+  if (!pin || !FULL_NAME_MAP[pin]) return { ok: false, code: "pin", message: "PIN を確認できません" };
+  var now = v130Now_(), floor = apo130Day0_(now - (V130.LIST_DAYS - 1) * 86400000), items = [], seen = {};
+  var S = apo130Sent_(pin);
+  var ids = (Array.isArray(d.apoIds) ? d.apoIds : []).slice(0, 20).map(function (x) { return String(x === null || x === undefined ? "" : x).trim(); }).filter(String);
+  var sentApos = {};
+  ids.forEach(function (id) { var a = S.apos[id]; if (a) sentApos[id] = { at: fmtJst_(new Date(a.at), "M/d HH:mm"), auto: a.auto }; });
+  var apo = null, aid = String(d.apoId === null || d.apoId === undefined ? "" : d.apoId).trim();
+  if (aid && S.apos[aid]) { var A = S.apos[aid]; apo = { at: fmtJst_(new Date(A.at), "M/d HH:mm"), name: A.name, size: A.size, auto: A.auto, attached: A.attached }; }
+  if (d.onlyApos === true) return { ok: true, items: [], apo: apo, apos: sentApos, auto: apo130AutoOn_(), now: now };
+  var sh = SpreadsheetApp.openById(SHEET_ID).getSheetByName(REC_INBOX_SHEET);
+  if (sh && sh.getLastRow() >= 2) {
+    var end = sh.getLastRow(), read = 0;
+    while (end >= 2 && read < V130.SCAN_MAX && items.length < V130.LIST_MAX) {
+      var n = Math.min(V130.CHUNK, end - 1), start = end - n + 1, older = false;
+      var v = sh.getRange(start, 1, n, 8).getValues(); read += n;
+      for (var i = v.length - 1; i >= 0 && items.length < V130.LIST_MAX; i--) {
+        var r = v[i], at = apo130Ms_(r[0]);
+        if (at && at < floor) { older = true; continue; }   // 行の並びが少し前後することがあるので、この塊は最後まで見る
+        if (rosterNormPin_(r[2]) !== pin) continue;
+        var nm = String(r[4] || ""), sz = Number(r[5]) || 0, key = nm + "|" + sz;
+        if (!nm || seen[key] || !apo130Ids_(r[6]).length) continue;
+        seen[key] = 1;
+        var st = 0; try { st = recParseStamp_(nm, at); } catch (eS) { st = 0; }
+        items.push({ name: nm, size: sz, at: at, stamp: st || at });
+      }
+      if (older) break;
+      end = start - 1;
+    }
+  }
+  items.forEach(function (it) { it.sent = !!S.keys[it.name + "|" + it.size]; });
+  items.sort(function (a, b) { return (b.stamp || 0) - (a.stamp || 0); });
+  return { ok: true, items: items, sentToday: S.today, limit: V130.PER_DAY, apo: apo, apos: sentApos, auto: apo130AutoOn_(), now: now };
+}
+// 送る（手動・自動の共通）：ドライブで探す → 部長へメール（録音を付ける）→ アポイントの行に印 → 記録
+//   メールを送る間は、サーバー全体のロックを持たない（ほかの人の架電の記録を待たせない）。同じ録音を同時に2回送らないよう、2分の印を付ける
+function apo130Deliver_(pin, name, size, lm, ctx, auto) {
+  ctx = ctx || {};
+  var who = FULL_NAME_MAP[pin] || "", key = name + "|" + size, apoId = String(ctx.apoId || "").trim().slice(0, 40), S = apo130Sent_(pin);
+  if (S.keys[key] && ctx.again !== true) return { ok: true, sent: false, already: true, at: fmtJst_(new Date(S.keys[key]), "M/d HH:mm") };
+  if (auto && apoId && S.apos[apoId]) return { ok: true, sent: false, already: true, at: fmtJst_(new Date(S.apos[apoId].at), "M/d HH:mm") };   // 自動：このアポは、もう送ってある
+  if (S.today >= V130.PER_DAY) return { ok: false, code: "limit", message: "きょう部長へ送れる録音は " + V130.PER_DAY + " 件までです。管理者へお知らせください" };
+  var cache = null, ck = "apo130_" + v111Hash_(pin + "|" + key);
+  try {
+    cache = CacheService.getScriptCache();
+    if (cache.get(ck)) return { ok: false, code: "busy", message: "この録音は、いま送っている途中です。少し待ってから、もう一度押してください" };
+    cache.put(ck, "1", 120);
+  } catch (eC) { cache = null; }
+  try {
+    var F = apo130FindSaved_(pin, name, size);
+    if (!F) return { ok: false, code: "notfound", message: "会社のドライブで、この録音が見つかりませんでした" };
+    try { if (MailApp.getRemainingDailyQuota && MailApp.getRemainingDailyQuota() < 1) return { ok: false, code: "quota", message: "きょうは、メールの送信の上限に達しました。Gmail で送ってください" }; } catch (eQ) {}
+    var A = null; try { A = apo130FindApo_(apoId, pin, ctx.phone); } catch (eA) { A = null; }
+    var recMs = 0; try { recMs = recParseStamp_(name, Number(lm) || 0); } catch (eR) { recMs = 0; }
+    var info = { who: who, auto: !!auto, company: (A && A.company) || String(ctx.company || "").trim().slice(0, 120), phone: (A && A.phone) || String(ctx.phone || "").replace(/[^\d\-+() ]/g, "").slice(0, 20),
+      meeting: A && A.meetingDate ? A.meetingDate + (A.meetingTime ? " " + A.meetingTime : "") : "", apoDate: A ? A.date : "", apoId: (A && A.apoId) || apoId,
+      recAt: recMs ? fmtJst_(new Date(recMs), "yyyy/MM/dd HH:mm") : "", fileName: F.name, size: size, url: F.url, attached: size <= V130.MAX_ATTACH };
+    var m = apo130MailText_(info), sentOk = false, err = "";
+    try {
+      var opt = { to: APPO_MAIL_TO, subject: m.subject, body: m.body, name: V130.FROM_NAME };
+      if (info.attached) opt.attachments = [F.file.getBlob().setName(F.name)];
+      MailApp.sendEmail(opt); sentOk = true;
+    } catch (e1) { err = String(e1 && e1.message || e1); }
+    if (!sentOk && info.attached) {   // 付けられなかったとき：リンクだけで送り直す
+      info.attached = false; m = apo130MailText_(info);
+      try { MailApp.sendEmail({ to: APPO_MAIL_TO, subject: m.subject, body: m.body, name: V130.FROM_NAME }); sentOk = true; err = ""; } catch (e2) { err = String(e2 && e2.message || e2); }
+    }
+    var now = new Date(), marked = false;
+    // 記録とアポイントの行は、短いロックの中で書く（アポイントの行は、ロックの中で探し直す）
+    v111Lock_(function () {
+      apo130LogSheet_().appendRow([now, asText_(pin), who, asText_(info.apoId), v111Txt_(info.company), asText_(info.phone), v111Txt_(name), size, F.url,
+        sentOk ? (info.attached ? "録音を付けた" : "リンクだけ") : ("送れない：" + err.slice(0, 120)), sentOk ? "送信" : "失敗", auto ? "自動" : "アプリ"]);
+      if (!sentOk || !A) return;
+      try {
+        var A2 = apo130FindApo_(info.apoId || apoId, pin, ctx.phone || info.phone);
+        if (!A2) return;
+        A2.sheet.getRange(A2.row, V130.RS_COL).setValue("送付済");
+        var cc = ensureCols_(A2.sheet, [V130.COL_APO])[V130.COL_APO];
+        A2.sheet.getRange(A2.row, cc).setValue(fmtJst_(now, "yyyy/MM/dd HH:mm") + " " + F.url + (auto ? "（自動）" : ""));
+        marked = true;
+      } catch (eM) {}
+    }, 10000);
+    if (!sentOk) return { ok: false, code: "mail", message: "メールを送れませんでした（" + err.slice(0, 80) + "）" };
+    try { if (info.apoId) apo130PendDel_(info.apoId); } catch (eP) {}
+    return { ok: true, sent: true, attached: info.attached, marked: marked, auto: !!auto, at: fmtJst_(now, "M/d HH:mm") };
+  } finally {
+    try { if (cache) cache.remove(ck); } catch (eRm) {}
+  }
+}
+// ⑵ 送る（アプリの「部長へ送る」）
+function apo130Send_(d) {
+  d = d || {};
+  var pin = rosterNormPin_(d.pin), who = FULL_NAME_MAP[pin] || "";
+  if (!pin || !who) return { ok: false, code: "pin", message: "PIN を確認できません" };
+  if (!APPO_MAIL_TO) return { ok: false, code: "to", message: "部長のメールアドレスが設定されていません。管理者へお知らせください" };
+  var name = String(d.name || "").trim().slice(0, 300), size = Number(d.size) || 0;
+  if (!name || !(size > 0)) return { ok: false, code: "file", message: "録音のファイルがわかりません" };
+  return apo130Deliver_(pin, name, size, Number(d.lm) || 0, { apoId: d.apoId === null || d.apoId === undefined ? "" : String(d.apoId), company: d.company, phone: d.phone, again: d.again === true }, false);
+}
+// ── ⑷ 自動で部長へ ──
+function apo130AutoOn_() { try { return PropertiesService.getScriptProperties().getProperty(V130.AUTO_PROP) !== "off"; } catch (e) { return true; } }
+function apo130PendLoad_() {
+  var L = [];
+  try { L = JSON.parse(PropertiesService.getScriptProperties().getProperty(V130.PEND_PROP) || "[]"); } catch (e) { L = []; }
+  if (!Array.isArray(L)) L = [];
+  var lim = v130Now_() - V130.PEND_TTL;
+  return L.filter(function (p) { return p && p.pin && p.pk && Number(p.at) >= lim; });
+}
+function apo130PendSave_(L) {
+  try { PropertiesService.getScriptProperties().setProperty(V130.PEND_PROP, JSON.stringify((L || []).slice(-V130.PEND_MAX))); } catch (e) {}
+}
+function apo130PendAdd_(p) {
+  v111Lock_(function () { var L = apo130PendLoad_().filter(function (x) { return String(x.apoId) !== String(p.apoId); }); L.push(p); apo130PendSave_(L); }, 5000);
+}
+function apo130PendDel_(apoId) {
+  if (!apoId || !apo130PendLoad_().some(function (x) { return String(x.apoId) === String(apoId); })) return;
+  v111Lock_(function () { apo130PendSave_(apo130PendLoad_().filter(function (x) { return String(x.apoId) !== String(apoId); })); }, 5000);
+}
+// 待っているアポの中から、この録音（この人・同じ電話番号・時刻が窓の中）に合うものを選ぶ（いちばん新しいアポ）
+function apo130PendPick_(L, pin, pk, st) {
+  var hit = null;
+  (L || []).forEach(function (p) {
+    if (p.pin !== pin || p.pk !== pk) return;
+    if (st && (st < Number(p.at) - V130.AUTO_BEFORE || st > Number(p.at) + V130.AUTO_AFTER)) return;
+    if (!hit || Number(p.at) > Number(hit.at)) hit = p;
+  });
+  return hit;
+}
+// 録音取込ログから、このアポの録音（この人・同じ電話番号・録音の始まりが窓の中）を探す。アポの報告にいちばん近い録音
+function apo130FindForApo_(pin, pk, at) {
+  var sh = SpreadsheetApp.openById(SHEET_ID).getSheetByName(REC_INBOX_SHEET);
+  if (!sh || sh.getLastRow() < 2) return null;
+  var from = at - V130.AUTO_BEFORE, to = at + V130.AUTO_AFTER, best = null, end = sh.getLastRow(), read = 0;
+  while (end >= 2 && read < V130.SCAN_MAX) {
+    var n = Math.min(V130.CHUNK, end - 1), start = end - n + 1, older = false;
+    var v = sh.getRange(start, 1, n, 8).getValues(); read += n;
+    for (var i = v.length - 1; i >= 0; i--) {
+      var r = v[i], got = apo130Ms_(r[0]);
+      if (got && got < from) { older = true; continue; }   // 保存した時刻は、録音の始まりより後。窓より前に保存した行は見ない
+      if (rosterNormPin_(r[2]) !== pin) continue;
+      var nm = String(r[4] || ""), sz = Number(r[5]) || 0;
+      if (!nm || !sz || !apo130Ids_(r[6]).length) continue;
+      if (apo130Pk_(recPhoneIn_(nm)) !== pk) continue;
+      var st = 0; try { st = recParseStamp_(nm, got); } catch (eS) { st = got; }
+      if (!st || st < from || st > to) continue;
+      var dist = Math.abs(at - st);
+      if (!best || dist < best.dist) best = { name: nm, size: sz, stamp: st, dist: dist };
+    }
+    if (older) break;
+    end = start - 1;
+  }
+  return best;
+}
+// アポの報告のあと（appoSave_）：すでに保存済みの録音があれば送る。無ければ、録音を待つ
+function apo130OnApo_(d, r) {
+  if (!apo130AutoOn_()) return { auto: "off" };
+  var pin = rosterNormPin_(d && d.pin);
+  if (!pin || !FULL_NAME_MAP[pin]) return { auto: "nopin" };
+  if (String(d.recSent || "") === "送付済") return { auto: "gmail" };   // Gmail などで、もう送った
+  var pk = apo130Pk_(d.phone);
+  if (!pk) return { auto: "nophone" };
+  var apoId = String((r && r.apoId) || d.apoId || "").trim(), idMs = Number(apoId);
+  var at = idMs > 1e12 && idMs < 4e12 ? idMs : v130Now_();   // アポID は、アプリで報告を作った時刻
+  var ctx = { apoId: apoId, company: String(d.company || ""), phone: String(d.phone || "") };
+  var hit = null; try { hit = apo130FindForApo_(pin, pk, at); } catch (eF) { hit = null; }
+  if (hit) {
+    var s = apo130Deliver_(pin, hit.name, hit.size, 0, ctx, true);
+    if (s.ok && (s.sent || s.already)) return { auto: "sent", attached: !!s.attached, at: s.at };
+  }
+  apo130PendAdd_({ pin: pin, apoId: apoId, pk: pk, at: at, company: ctx.company.slice(0, 80), phone: ctx.phone.slice(0, 20) });
+  return { auto: "pending" };
+}
+// 録音の保存が終わったあと（recCompleteUpload・recUploadOne）：この録音を待っているアポがあれば送る
+function apo130OnRec_(d, res) {
+  if (!res || res.ok !== true || res.skipped || res.skip) return null;
+  var L = apo130PendLoad_();
+  if (!L.length || !apo130AutoOn_()) return null;
+  var pin = rosterNormPin_(d && d.pin), name = String((d && d.fileName) || "").trim(), size = Number(d && d.size) || 0;
+  var pk = apo130Pk_(recPhoneIn_(name));
+  if (!pin || !pk || !size) return null;
+  var st = 0; try { st = recParseStamp_(name, Number(d.lastModified) || 0); } catch (e) { st = 0; }
+  var hit = apo130PendPick_(L, pin, pk, st);
+  if (!hit) return null;
+  return apo130Deliver_(pin, name, size, Number(d.lastModified) || 0, { apoId: hit.apoId, company: hit.company, phone: hit.phone }, true);
+}
+// アポ報告のメール（v118・v125）の「録音音声の送付」：自動で届くアポは、そう書く
+function apo130MailRs_(rec) {
+  try { if (apo130AutoOn_() && apo130Pk_(rec && rec.phone)) return "未送付（同じ電話番号の録音が会社のドライブに入ると、自動で部長へ届きます）"; } catch (e) {}
+  return "未送付（要対応）";
+}
+var apo130AppoSave0_ = appoSave_;
+appoSave_ = function (d) {
+  var r = apo130AppoSave0_.apply(this, arguments);
+  try { if (r && r.saved && !r.duplicate && d && d.type === "appointment") r.v130 = apo130OnApo_(d, r); } catch (e) { try { r.v130 = { auto: "error", message: String(e && e.message || e).slice(0, 120) }; } catch (e2) {} }
+  return r;
+};
+var apo130RecComplete0_ = recCompleteUpload;
+recCompleteUpload = function (d) {
+  var r = apo130RecComplete0_.apply(this, arguments);
+  try { apo130OnRec_(d, r); } catch (e) {}
+  return r;
+};
+var apo130RecOne0_ = recUploadOne;
+recUploadOne = function (d) {
+  var r = apo130RecOne0_.apply(this, arguments);
+  try { apo130OnRec_(d, r); } catch (e) {}
+  return r;
+};
+// ── ⑸ 管理者：アポごとに、録音が部長へ届いたか ──
+function apo130AdmStatus_(d) {
+  var days = Math.max(1, Math.min(7, Math.round(Number(d && d.days) || 1))), now = v130Now_(), from = apo130Day0_(now - (days - 1) * 86400000);
+  var S = apo130Sent_(""), items = [], sh = SpreadsheetApp.openById(SHEET_ID).getSheetByName(APO_SHEET), pend = {};
+  apo130PendLoad_().forEach(function (p) { pend[String(p.apoId)] = 1; });
+  if (sh && sh.getLastRow() >= 2) {
+    var last = sh.getLastRow(), w = Math.max(V130.RS_COL, sh.getLastColumn());
+    var hdr = sh.getRange(1, 1, 1, w).getValues()[0].map(function (h) { return String(h === null || h === undefined ? "" : h).trim(); });
+    var ci = hdr.indexOf(APO_X.id), pi = hdr.indexOf(APO_X.pin), ri = hdr.indexOf(APO_X.recv), xi = -1;
+    for (var c = 0; c < hdr.length; c++) if (/取消|キャンセル/.test(hdr[c])) { xi = c; break; }
+    var n = Math.min(last - 1, 3000), v = sh.getRange(last - n + 1, 1, n, w).getValues();
+    for (var i = v.length - 1; i >= 0; i--) {
+      var r = v[i], id = ci >= 0 ? String(r[ci] === null || r[ci] === undefined ? "" : r[ci]).trim() : "";
+      var at = ri >= 0 ? apo130Ms_(r[ri]) : 0;
+      if (!at && Number(id) > 1e12) at = Number(id);
+      if (!at || at < from) continue;
+      if (xi >= 0 && /^取消/.test(String(r[xi] || "").trim())) continue;
+      var L = id ? S.apos[id] : null, rs = String(r[V130.RS_COL - 1] || "").trim();
+      var state = L ? (L.auto ? "auto" : "app") : (rs === "送付済" ? "gmail" : (pend[id] ? "wait" : "none"));
+      items.push({ apoId: id, at: at, who: String(r[1] || ""), pin: pi >= 0 ? rosterNormPin_(r[pi]) : "", company: String(r[5] || ""), state: state,
+        sentAt: L ? fmtJst_(new Date(L.at), "M/d HH:mm") : "", url: L ? L.url : "", attached: L ? L.attached : false });
+    }
+  }
+  var order = { none: 0, wait: 1, gmail: 2, app: 3, auto: 4 };
+  items.sort(function (a, b) { return (order[a.state] - order[b.state]) || (b.at - a.at); });
+  var cnt = { total: items.length, auto: 0, app: 0, gmail: 0, wait: 0, none: 0 };
+  items.forEach(function (x) { cnt[x.state]++; });
+  cnt.sent = cnt.auto + cnt.app + cnt.gmail;
+  return { ok: true, auto: apo130AutoOn_(), days: days, counts: cnt, items: items.slice(0, 60), now: now };
+}
+function apo130AdmAuto_(d) {
+  var on = !(d && d.on === false);
+  PropertiesService.getScriptProperties().setProperty(V130.AUTO_PROP, on ? "on" : "off");
+  try { logAudit("アポの録音（部長へ）", "管理者", "自動で送る", on ? "入" : "切"); } catch (e) {}
+  return { ok: true, auto: on };
+}
+// 要求の入口（doPostRoute_ から最初に呼ぶ。該当しなければ null）。apo_rec_list・apo_rec_send はアポインター、apo_rec_admin は管理者（ADMIN_ONLY_TYPES）
+function v130Handle_(d) {
+  var t = String((d && d.type) || "");
+  if (t !== "apo_rec_list" && t !== "apo_rec_send" && t !== "apo_rec_admin") return null;
+  try {
+    var r;
+    if (t === "apo_rec_list") r = apo130List_(d);
+    else if (t === "apo_rec_send") r = apo130Send_(d);
+    else r = String(d.action || "") === "auto" ? apo130AdmAuto_(d) : apo130AdmStatus_(d);
+    return jsonOut_({ status: "ok", handled: true, type: t, result: r });
+  } catch (e) {
+    return jsonOut_({ status: "error", handled: true, type: t, message: String(e && e.message || e).slice(0, 200) });
+  }
+}
+function v130SelfTest() {
+  var res = [];
+  function ok(name, cond) { res.push({ name: name, ok: !!cond }); }
+  ok("版が v130 以上・機能の一覧に apo_rec_v130・apo_rec_list_v130・apo_rec_auto_v130", Number(String(GAS_VERSION).replace(/\D/g, "")) >= 130 &&
+    ["apo_rec_v130", "apo_rec_list_v130", "apo_rec_auto_v130"].every(function (f) { return GAS_FEATURES.indexOf(f) >= 0; }));
+  var A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123", B = "abcdefghijklmnopqrstuvwxyz_-98";
+  var ids = apo130Ids_("指定フォルダ:https://drive.google.com/file/d/" + A + "/view?usp=drivesdk");
+  var ids2 = apo130Ids_("https://drive.google.com/file/d/" + A + "/view / 保管庫:https://drive.google.com/open?id=" + B);
+  ok("保存先の文字から、ドライブのファイルの番号を取り出す（1つ・2つ・無し）", ids.length === 1 && ids[0] === A && ids2.length === 2 && ids2[1] === B && apo130Ids_("⚠ 指定フォルダへは未保存").length === 0 && apo130Ids_(null).length === 0);
+  var m1 = apo130MailText_({ who: "テスト太郎", company: "テスト株式会社", phone: "03-0000-0000", fileName: "テスト太郎_2027-02-10_103000_0300000000.m4a", size: 1258291, url: "https://example.com/f", attached: true });
+  var m2 = apo130MailText_({ who: "テスト太郎", company: "", fileName: "x.m4a", size: 30 * 1048576, url: "https://example.com/f", attached: false, auto: true });
+  ok("部長へのメール：件名・法人名・大きさ・リンク・添付の説明・自動の説明", m1.subject === "【アポの録音】テスト株式会社 - テスト太郎" && m1.body.indexOf("1.2MB") > 0 && m1.body.indexOf("https://example.com/f") > 0 &&
+    m1.body.indexOf("このメールに付けています") > 0 && m1.body.indexOf("アプリの「部長へ送る」") > 0 && m2.body.indexOf("メールには付けていません") > 0 && m2.subject.indexOf("（法人名なし）") > 0 && m2.body.indexOf("システムが自動で見つけて") > 0);
+  ok("大きさの書き方", apo130Size_(1258291) === "1.2MB" && apo130Size_(500) === "1KB" && apo130Size_(20 * 1048576) === "20MB");
+  ok("アプリの要求 apo_rec_list・apo_rec_send は管理者専用ではない・apo_rec_admin は管理者専用", !ADMIN_ONLY_TYPES["apo_rec_list"] && !ADMIN_ONLY_TYPES["apo_rec_send"] && ADMIN_ONLY_TYPES["apo_rec_admin"] === true);
+  ok("ほかの要求は通す（null）", v130Handle_({ type: "ping" }) === null && v130Handle_({}) === null);
+  ok("送る前の点検：PIN・ファイル", apo130Send_({ pin: "", name: "a.m4a", size: 1 }).code === "pin" && apo130List_({ pin: "" }).code === "pin");
+  ok("設定：上限 20MB・1日40件・きのうときょう・3時間前から10分後", V130.MAX_ATTACH === 20971520 && V130.PER_DAY === 40 && V130.LIST_DAYS === 2 && V130.RS_COL === APO_BASE_HEADER.length &&
+    V130.AUTO_BEFORE === 10800000 && V130.AUTO_AFTER === 600000);
+  var t = Date.parse("2027-02-10T10:00:00+09:00"), P = [{ pin: "101", pk: "311112222", at: t, apoId: "a" }, { pin: "101", pk: "311112222", at: t + 3600000, apoId: "b" }, { pin: "103", pk: "355556666", at: t, apoId: "c" }];
+  ok("自動：待っているアポの選び方（人・電話番号・時刻の窓・新しいアポ）", apo130PendPick_(P, "101", "311112222", t - 600000).apoId === "b" && apo130PendPick_(P, "101", "311112222", t - 3 * 3600000 + 1000).apoId === "a" &&
+    apo130PendPick_(P, "101", "355556666", t) === null && apo130PendPick_(P, "103", "355556666", t + 11 * 60000) === null && apo130PendPick_(P, "103", "355556666", t + 9 * 60000).apoId === "c");
+  ok("アポ報告のメール：自動で届くアポは「自動で部長へ届きます」・電話番号が無いアポは「要対応」", apo130MailRs_({ phone: "03-1111-2222" }).indexOf(apo130AutoOn_() ? "自動で部長へ届きます" : "要対応") > 0 && apo130MailRs_({ phone: "" }) === "未送付（要対応）");
+  ok("自動：電話番号の比べ方（ハイフン・+81・9けた未満）", apo130Pk_("03-1111-2222") === apo130Pk_(recPhoneIn_("通話録音 0311112222_270210_101500.m4a")) && apo130Pk_("+81 3-1111-2222") === "311112222" && apo130Pk_("123-456") === "");
   var failed = res.filter(function (r) { return !r.ok; }).map(function (r) { return r.name; });
   return { total: res.length, pass: res.length - failed.length, failed: failed, results: res };
 }

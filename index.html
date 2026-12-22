@@ -85,6 +85,14 @@ kbd{display:inline-block;padding:1px 6px;border:1px solid #cbd5e1;border-bottom-
 /* ==========================================================================
    川嶋メソッド テレアポ管理 PWA  v32 (15分刻みシフト + 再架電保存バグ修正 + 管理者シフトExcel取得)
    ==========================================================================
+   v131 変更（2026-12-22。詳しくは README.md）:
+   - 👁 ほかの人の数字を見せない：v128 の「いまの1位（架電数）」をやめた。アポインターの画面には、ほかの人の名前・架電数・順位を出さない（サーバーも返さない）。
+     代わりに「🌱 きょうの自分」（いつもの自分とだけくらべる）。目標までの文も、急がせる言い方をやめた
+   - 🤝 ひとりで抱えない：😣 つらい電話の記録・✋ SV に相談・📬 返事・🛡 会社の方針（管理者が公開したとき）
+   - ☕ ひと休み：お断りが続いたとき・長く続けたときに、すすめる（続けるも選べる）。休んでいる間は、オートコールを止める
+   - 💬 SV からの、ひとこと・返事・お知らせが、2分以内に届く
+   - 🎧 お手本の通話：SV が選んだ通話を、アプリの中で聞ける（だれの通話かは出さない）
+   - 管理者：相談への返事・声をかける目安・クロス集計・見せ方と本人の確認の設定。部品は x131
    v130 変更（2026-12-22。詳しくは README.md）:
    - 🎙 アポの録音を部長へ：アポを送ったあとの画面に、きのう・きょうの録音をアプリが並べる（スマホの録音のフォルダ＋会社のドライブへ保存済みの録音。
      スマホから消えた録音も）。電話番号・時刻が合う録音を「この通話の録音」にする。「部長へ送る」を押すと、サーバーが部長へ録音つきのメールを送る（Gmail は不要）
@@ -98,8 +106,7 @@ kbd{display:inline-block;padding:1px 6px;border:1px solid #cbd5e1;border-bottom-
    - ホーム・シフトの画面に「◯/◯ は 15:00 から」「◯/◯ は不在のため登録できません」。祝日は、シフトのカレンダーの日付を赤に（知らせるだけ）
    - 管理者：会社スケジュールで、休業に時刻（最初の日の「この時刻から」・最後の日の「この時刻まで」）、SV不在に「シフト登録 不可」。月次シフト表に休業・不在の印
    v128 変更（2026-12-19。詳しくは README.md）:
-   - 🏆 アポインターの画面には、チーム（テレアポ事業部3課3係 伊東チーム）で、いま架電数がいちばん多い人だけを出す。
-     自分の順位・2位より下・アポの数は出さない。ホームの「本日の目標とペース」に1行（5分ごとに読みなおす）。
+   - 🏆 いまの1位（架電数）を出す（v131 でやめた）。
    - エンジン：通話の文字起こしにキーワード（責任者・消費者センター など）が出たら、SV の画面に知らせる。
    - 名簿に2名を追加（PIN 095・097。前にその PIN だった退職の方とは、名前で区別する）。サーバー（GAS）は v128 が必要。
    v127 変更（2026-12-18。詳しくは README.md・docs/v127/）:
@@ -303,7 +310,6 @@ var CONFIG={
     {id:"s095",nm:"水落友美",pin:"095",sh:"水落"},  /* v128（PIN 095 は退職の方から引き継ぎ） */
     {id:"s097",nm:"廣瀬ゆき",pin:"097",sh:"廣瀬"}  /* v128（PIN 097 は退職の方から引き継ぎ） */
   ],
-  RANK_TEAM:{name:"テレアポ事業部3課3係 伊東チーム",pins:["114","101","093","103"]},   /* v128: いまの1位（架電数）を出すチーム */
   /* v110: 削除したアカウント。端末に残っている名簿の控え・その人のデータ・ログイン状態を消し、この PIN ではログインできなくする */
   DELETED_ACCOUNTS:[{pin:"093",nm:"坂上順子"},{pin:"095",nm:"浜田敏幸"}],
   /* v125: 退職の手続きが済んだアカウント。この PIN ではログインできない（端末に残っている、その人の控え・ログイン状態を消す）。
@@ -325,8 +331,8 @@ var SHIFT_NOTIFY_TO = CONFIG.NOTIFY.SHIFT_TO;
 var DAILY_REPORT_TO = CONFIG.NOTIFY.DAILY_REPORT_TO;  /* v14: 退勤レポート通知先 */
 
 /* v26: 起動時キャッシュクリア - 旧バージョンのキャッシュを強制削除 */
-var APP_VERSION="v130";
-var GAS_REQUIRED="v130";   /* v130: アポの録音を部長へ（保存済みの録音の一覧・部長へ送るメール）は、サーバー（GAS）v130 が必要。サーバーの版の確認は、この版とくらべる */
+var APP_VERSION="v131";
+var GAS_REQUIRED="v131";   /* v131: つらい電話・相談・声をかける目安・クロス集計・本人の確認は、サーバー（GAS）v131 が必要。サーバーの版の確認は、この版とくらべる */
 /* v35: 会社ロゴ(スキマ) 埋め込み - オフラインでも表示 */
 var LOGO="data:image/png;base64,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";
 (function(){
@@ -919,8 +925,6 @@ var listFilter = "all";    /* "all" | "uncalled" | "called" | "skipped" | "appo"
 /* v30: 現況オートリフレッシュ + リーダーボード */
 var liveAuto=false;          /* 管理者: 現況30秒自動更新ON/OFF */
 var liveAutoTimer=null;      /* 自動更新 setInterval ID */
-var showRank=null;           /* アポインター: 今日の順位オーバーレイ {rank,total,me,top} or null */
-var rankLoading=false;       /* 順位取得中 */
 /* v31: コンタクト履歴 + アポカレンダー */
 var pastHistOpen=false;      /* 過去の架電履歴の開閉状態 */
 var apoCalYM="";             /* アポカレンダーの表示月 "YYYY-MM" (空=今月) */
@@ -3035,21 +3039,6 @@ function upcomingAppo(){var n=new Date(),r=[];appos.forEach(function(a){if(!a.da
 /* 直近のコールバック (今〜24時間) */
 function upcomingCB(){var n=Date.now(),r=[];cbs.forEach(function(c){if(c.done)return;var t=new Date(c.at).getTime();if(isNaN(t))return;var diff=(t-n)/3600000;if(diff>=-1&&diff<=24)r.push(c)});return r.sort(function(a,b){return new Date(a.at)-new Date(b.at)})}
 
-/* ---------- リスト取得 ---------- */
-function fetchList(staff,cb){
-  if(!GAS||!navigator.onLine){if(cb)cb(false);return}
-  fetch(GAS+"?pin="+staff.pin+"&t="+Date.now(),{redirect:"follow"})
-  .then(function(r){return r.text()})
-  .then(function(t){
-    try{var d=JSON.parse(t);
-    if(d.rows&&d.rows.length>0){
-      rows=d.rows;cm=d.cm||{co:0,ph:1,pe:2,ad:3};ci=0;skipped={};
-      sv("l-"+staff.id,rows);sv("c-"+staff.id,cm);sv("sk-"+staff.id,{});
-      if(cb)cb(true,rows.length)
-    }else{if(cb)cb(false)}}catch(e){if(cb)cb(false)}
-  }).catch(function(){if(cb)cb(false)})
-}
-
 /* ---------- v20: 確実な送信 (キュー経由ではなく直接送信) ---------- */
 /* 重要な操作 (リストアップロード等) はこちらを使う */
 /* 戻り値: Promise → resolve(response data) / reject(error) */
@@ -3061,6 +3050,7 @@ function directGasPost(payload,timeoutMs){
   /* clientReqId 付与 (idempotency) */
   if(!payload.clientReqId)payload.clientReqId=Date.now()+"_"+Math.random().toString(36).slice(2,12);
   if(admTok&&!payload.adminToken)payload.adminToken=admTok;   /* v109: 管理者のログイン（サーバーで照合） */
+  try{x131Ah(payload)}catch(eAh){}   /* v131: 本人のデータを受け取る要求に、暗証番号の確認を付ける */
   /* v108: サーバーで管理者操作の保護が有効なとき（一度 admin_auth が返ったら）だけ、管理パスコードを付ける */
   try{if((U==="admin"||asAppointer)&&localStorage.getItem("admin-guard")==="1"&&!payload.adminKey){var ak=localStorage.getItem("pl-key")||"";if(ak)payload.adminKey=ak}}catch(eAk){}
   return fetch(GAS,{
@@ -3082,6 +3072,7 @@ function directGasPost(payload,timeoutMs){
     if(d.status==="ok"||d.status==="duplicate")return d;
     var er=new Error(d.message||t);er.code=d.code||"";er.resp=d;   /* v108: 理由コード（pin_conflict / need_pin / admin_auth など）を渡す */
     if(er.code==="admin_auth"){try{admLost(d.message)}catch(eG){}}   /* v109: 時間切れ・端末の削除・未ログイン */
+    if(er.code==="self_auth"){try{x131SelfFail(d.message)}catch(eSf){}}   /* v131 */
     throw er;
   })
   .catch(function(err){
@@ -3439,6 +3430,7 @@ function onHeartbeatReply(j){
   noteServerNow(j.now);
   if(j.gasVersion&&SRV){SRV.ver=String(j.gasVersion);SRV.checkedAt=Date.now()}
   try{x112HbApply(j)}catch(eX12){}   /* v112: SV不在・会社の休業・架電ルール */
+  try{x131Hb(j)}catch(eX31h){}   /* v131: 新しいお知らせ（ひとこと・返事）が来ていたら、取りに行く */
   if(!j.list||!U||U==="admin")return;
   /* v111: 管理者が案件名を直したら、次のハートビートで画面に出る（リストは取り直さない） */
   if(j.list.project!==undefined&&String(j.list.project||"")!==listProject&&String(j.list.lid||"")===String(listLid||"")){
@@ -3506,7 +3498,7 @@ function loadFromGAS(staff,cb,opts){
   fetch(GAS,{
     method:"POST",
     headers:{"Content-Type":"text/plain;charset=utf-8"},
-    body:JSON.stringify({type:"fetch_state",pin:staff.pin,appVersion:APP_VERSION,dev:deviceId(),sentAt:Date.now()}),
+    body:JSON.stringify(x131Ah({type:"fetch_state",pin:staff.pin,appVersion:APP_VERSION,dev:deviceId(),sentAt:Date.now()})),
     redirect:"follow",
     signal:ctrl?ctrl.signal:undefined
   })
@@ -3516,6 +3508,7 @@ function loadFromGAS(staff,cb,opts){
     try{d=JSON.parse(t)}catch(e){throw new Error("サーバーの返事を読めません")}
     syncState.busy=false;
     if(d.code==="account_deleted"){onAccountDeleted(d.message);if(cb)cb(false,d.message||"削除されたアカウントです");return}
+    if(d.code==="self_auth"){x131SelfFail(d.message);if(cb)cb(false,d.message||"もう一度ログインしてください");else render();return}   /* v131: 本人の確認ができない（端末のデータはそのまま） */
     if(d.status!=="ok")throw new Error(d.message||"GAS error");
     syncState.ok=true;syncState.err="";syncState.fails=0;syncState.at=Date.now();
     if(syncState.timer){clearTimeout(syncState.timer);syncState.timer=null}
@@ -3712,6 +3705,7 @@ function applyServerState(staff,d,opts,cb){
     if(d.v122){try{x122Extras(staff,d.v122)}catch(eX22x){}}   /* v122: 稼働前リスト（再アポ取得・契約書回収）・1時間のコール数の注意の設定 */
     if(d.v123){try{x123Extras(staff,d.v123)}catch(eX23x){}}   /* v123: 録音が1件も無いときに知らせる、電話の数 */
     if(d.v124){try{x124Extras(staff,d.v124)}catch(eX24x){}}   /* v124: 通話のAI分析が動いているか・きょうの振り返り */
+    if(d.v131){try{x131Extras(staff,d.v131)}catch(eX31x){}}   /* v131: つらい電話・相談・ひと休み・やさしい表示・会社の方針 */
     /* v28: NGリスト (全アポインター共有 - サーバーが正) */
     if(d.ngList!==undefined){
       ngList=d.ngList||[];
@@ -3759,7 +3753,7 @@ function fetchAppointerStateToLocal(staff,cb){
   fetch(GAS,{
     method:"POST",
     headers:{"Content-Type":"text/plain;charset=utf-8"},
-    body:JSON.stringify({type:"fetch_state",pin:staff.pin}),
+    body:JSON.stringify(x131Ah({type:"fetch_state",pin:staff.pin})),
     redirect:"follow",
     signal:ctrl?ctrl.signal:undefined
   })
@@ -4100,27 +4094,6 @@ function pastCalls(phone){
     if(normPh(c.ph)===np)out.push(c);
   }
   return out; /* hist は新しい順なのでそのまま時系列(新→旧) */
-}
-
-/* v30: アポインター用 - 今日の自分の順位を取得 (リーダーボード) */
-function fetchMyRank(){
-  if(rankLoading)return;
-  if(!GAS||!navigator.onLine){flash("⚠️ オンライン接続が必要です");return}
-  rankLoading=true;render();
-  /* v110: v109 で「全員の現況」が管理者専用になり、この順位表示は常に失敗していた。順位だけを返す要求（fetch_rank）を使う */
-  directGasPost({type:"fetch_rank",pin:U.pin},25000).then(function(res){
-    rankLoading=false;
-    var r=res&&res.result;
-    if(!r){flash("⚠️ 順位を取得できませんでした");render();return}
-    showRank={rank:r.rank||0,total:r.total||0,me:r.me||null,top:r.top||[]};
-    try{x128Set(r)}catch(e128){}   /* v128 */
-    vib(40);
-    render();
-  }).catch(function(err){
-    rankLoading=false;
-    flash("⚠️ 順位を取得できませんでした"+(err&&err.message?"（"+String(err.message).slice(0,30)+"）":""));
-    render();
-  });
 }
 
 /* ---------- ログイン (v12: 保存済みリストを上書きしない) ---------- */
@@ -4731,6 +4704,7 @@ function saveCall(skipCbDialog){
     /* v111: 案件名（リストの案件）・架電の記録ID・リストID を引き継ぐ */
     af=afBlank({project:listProject||"",company:cx.co,person:cx.pe,phone:cx.ph,address:cx.ad||"",callCid:entry.id,lid:cx.lid||""});
     AF_HOLD=false;
+    try{X131.restAfter=0}catch(eX31d){}   /* v131: アポのときは、アポの入力へ（休みは、とりやめる） */
     V="appo";vib([50,40,50,40,80]);render();
     try{afDraftSave()}catch(eAd){}
   }else{
@@ -4741,7 +4715,8 @@ function saveCall(skipCbDialog){
     window._undoTmr=setTimeout(function(){lastSaved=null;render()},UNDO_MS);
     var movedNx=advanceAfterCall();V="home";vib(60);
     try{afterCallSync()}catch(eAs){}   /* v110: 通話中に待たせていた同期を反映 */
-    if(AUTO_MODE&&!movedNx){AUTO_MODE=false;sv("autoMode-"+U.id,false);cancelAutoDial();releaseWake();flash("✅ 保存しました。リストの最後まで架電しました（オートコール終了）");sendHeartbeat(false);render();return}
+    if(AUTO_MODE&&!movedNx){AUTO_MODE=false;sv("autoMode-"+U.id,false);cancelAutoDial();releaseWake();flash("✅ 保存しました。リストの最後まで架電しました（オートコール終了）");sendHeartbeat(false);try{if(x131AfterSave(entry))return}catch(eX31b){}render();return}
+    try{if(x131AfterSave(entry)){flash("✅ 保存しました。ひと休みしましょう");return}}catch(eX31a){}   /* v131: 「この電話のあと、休む」 */
     /* v26: オートコールモードなら次の発信を促す */
     if(AUTO_MODE){
       if(chainEligible(AUTO_MODE,AUTO_DIAL_DELAY,entry.r,dialBridge,pcDialMode)){
@@ -8008,6 +7983,7 @@ function admLoadTop(){
   }).catch(function(e){admTop.err=e.message;render()});
   try{x121AdmRecLoad()}catch(eX21l){}   /* v121: 送れた割合・版・発信のしかた（サーバーが古いときは前の形） */
   try{x130AdmLoad()}catch(eX30l){}   /* v130: アポの録音（部長へ）：アポごとに届いたか・自動で送るの入切 */
+  try{x131AdmLoad()}catch(eX31l){}   /* v131: 相談・つらい電話（返事を待っている件数） */
   try{x110Load()}catch(eX){}   /* v110: 削除したアカウントの状態 */
   try{x111Load()}catch(eX1){}  /* v111: アポイント台帳・架電報告書 */
   try{x112Load()}catch(eX2){}  /* v112: 会社スケジュール・SV不在・架電ルール・設定シートの整理 */
@@ -8021,6 +7997,7 @@ function admTopCards(){
   h+=verBanner(true);
   try{h+=x123RecAdm()}catch(eX23r){}   /* v123: 録音が保存されていない人 */
   try{h+=x123ArcAdmTop()}catch(eX23s){}   /* v123: このパソコンの HDD保管に、直すところがあるとき */
+  try{h+=x131AdminTop()}catch(eX31b){}   /* v131: 相談・つらい電話・声かけ */
   try{h+=x122PaceAdm()}catch(eX22p){}   /* v122: 1時間のコール数が目安を下回っている人 */
   /* シフト申請（すべての月の承認待ち）＋今月・来月の提出状況 */
   if(s&&s.count){
@@ -8054,6 +8031,7 @@ function admTopCards(){
   try{h+=x121UpdBanner()}catch(eX21u){}
   try{h+=x121AdmRec()}catch(eX21r){h+='<div style="font-size:11px;color:#b91c1c;margin-bottom:10px">v121 の録音の点検を表示できませんでした：'+htmlEsc(String(eX21r&&eX21r.message||eX21r))+'</div>'}
   try{h+=x130AdmCard()}catch(eX30a){}   /* v130: アポの録音（部長へ） */
+  try{h+=x131AdminCards()}catch(eX31c){}   /* v131: クロス集計・見せ方と本人の確認の設定 */
   try{h+=x123AdminCards()}catch(eX23a){}   /* v123: 録音のHDD保管 */
   try{h+=x124AdminCard()}catch(eX24a){h+='<div style="font-size:11px;color:#b91c1c;margin-bottom:10px">v124（通話のAI分析）のカードを表示できませんでした：'+htmlEsc(String(eX24a&&eX24a.message||eX24a))+'</div>'}   /* v124: 通話のAI分析・きょうの振り返り */
   try{h+=x121AdmOps()}catch(eX21o){}   /* v121: 架電の流れ（コールセンター式の指標） */
@@ -10441,7 +10419,7 @@ function x117HomeTop(){
 }
 /* お知らせ（管理者がキャンセル・日時の変更をしたとき） */
 function x117NoticeCard(){
-  var L=X117.notices||[];if(!L.length)return "";
+  var L=(X117.notices||[]).filter(function(n){return n&&n.kind!=="ひとこと"&&n.kind!=="相談の返事"});if(!L.length)return "";   /* v131: SV からのひとこと・返事は、別のカードに出す */
   var h='<div class="x117Notice" style="'+X117S.card+'#f87171;background:#fff7f7">';
   h+='<div style="font-size:13.5px;font-weight:900;color:#b91c1c;margin-bottom:2px">🔔 管理者からのお知らせ（'+L.length+'件）</div>';
   L.forEach(function(n){
@@ -17665,6 +17643,7 @@ if(!isA){try{h+=x120OiOverlay()}catch(eX20o){}}   /* v120: 契約書回収のお
 if(!isA){try{h+=x122FuOverlay()}catch(eX22o){}}   /* v122: 稼働前リストの一覧・結果の登録 */
 if(!isA){try{h+=x123Overlay()}catch(eX23o){}}   /* v123: 録音が見つからないときの直し方 */
 if(!isA){try{h+=x124Overlay()}catch(eX24o){}}   /* v124: きょうの振り返り（くわしい画面） */
+if(!isA){try{h+=x131Overlay()}catch(eX31o){}}   /* v131: つらい電話・相談・返事・会社の方針・ひと休み */
 if(!isA&&V!=="home"&&V!=="call"){try{h+=x127IncHtml()}catch(eX27o){}}   /* v127: 折り返しの着信（ホーム・通話の画面では、上の帯の中に出す） */
 
 /* 確認ダイアログ */
@@ -17677,8 +17656,6 @@ if(showConfirm){
 }
 
 /* コールバックダイアログ */
-/* v30→v128: 今日の順位の画面 → いまの1位（架電数）だけ。自分の順位・アポの数は出さない */
-if(showRank){h+=x128RankHtml();}
 /* v28: 再架電リマインダー アラート */
 if(showCbAlert){
   var cba=showCbAlert;
@@ -19584,7 +19561,7 @@ if(V==="admin"){
       });
       h+='</tr></thead><tbody>';
       adminLive.forEach(function(lv){
-        var stColors={"勤務中":"#10b981","オートコール中":"#f59e0b","通話中":"#3b82f6","休憩中":"#94a3b8","退勤済":"#cbd5e1","未出勤":"#e2e8f0","記録あり":"#6366f1"};
+        var stColors={"勤務中":"#10b981","オートコール中":"#f59e0b","通話中":"#3b82f6","休憩中":"#94a3b8","ひと休み":"#0f766e","退勤済":"#cbd5e1","未出勤":"#e2e8f0","記録あり":"#6366f1"};
         var stC=stColors[lv.status]||"#94a3b8";
         /* v108: 更新時刻は日本時間で表示（以前は世界標準時のまま表示していた）。端末の送信が10分以上止まっていたら⚠ */
         var updTm=lv.tsJst||(lv.ts?(function(){try{return new Date(lv.ts).toLocaleTimeString("ja-JP",{timeZone:"Asia/Tokyo",hour:"2-digit",minute:"2-digit"})}catch(e){return""}})():"");
@@ -19656,7 +19633,7 @@ if(V==="admin"){
     var lv0=liveBy[s.pin];
     if(srvOk){
       totC+=lv0?(lv0.resultCount||0):0;totA+=lv0?(lv0.apoCount||0):0;
-      if(lv0&&["勤務中","通話中","オートコール中","休憩中"].indexOf(lv0.status)>=0)totW++;
+      if(lv0&&["勤務中","通話中","オートコール中","休憩中","ひと休み"].indexOf(lv0.status)>=0)totW++;
       return;
     }
     var cl2=ld("h-"+s.id)||[];var c2=cl2.filter(function(c){return c.d===todStr});
@@ -19779,6 +19756,7 @@ else if(V==="home"&&!isA){
   var skC=Object.keys(skipped).filter(function(k){return skipped[k]}).length;
   var pendingCBcount=cbs.filter(function(c){return!c.done}).length;
   h+=verBanner(false);   /* v109 */
+  try{h+=x131HomeTop()}catch(eX31t){}   /* v131: ログインし直し・SV からのひとことと返事・ひと休みのすすめ */
   try{h+=x112HomeBanner()}catch(eX12){}   /* v112: SV不在（LINE の返事はすぐに来ません）・会社の休業・行事 */
   try{h+=x123HomeTop()}catch(eX23t){}   /* v123: 通話の録音が見つからないとき（きょうの電話があるのに、録音が 0件） */
   try{h+=x121HomeTop()}catch(eX21t){}   /* v121: 録音の自動保存が止まっているとき・新しい版・いま稼いでいる報酬 */
@@ -19991,21 +19969,21 @@ else if(V==="home"&&!isA){
     h+='<div style="background:#fff;border-radius:14px;padding:12px;border:1px solid #e2e8f0;margin-bottom:10px">';
     h+='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">';
     h+='<div style="font-size:12px;font-weight:800;color:#1a237e">🎯 本日の目標とペース</div>';
-    h+='<div style="display:flex;gap:5px"><button id="myRankBtn" style="padding:4px 10px;border:1px solid #f59e0b;border-radius:6px;background:#fffbeb;color:#d97706;font-size:10px;font-weight:700">'+(rankLoading?"⏳...":"🏆 いまの1位")+'</button>';
+    h+='<div style="display:flex;gap:5px">';
     h+='<button id="setTarget" style="padding:4px 10px;border:1px solid #cbd5e1;border-radius:6px;background:#f8fafc;color:#475569;font-size:10px;font-weight:700">'+(dailyTarget>0?"目標変更":"目標を設定")+'</button></div>';
     h+='</div>';
-    try{h+=x128HomeLine()}catch(eX128){}   /* v128: いまの1位（架電数） */
+    try{h+=x131SelfCard()}catch(eX31s){}   /* v131: きょうの自分（いつもの自分とだけ、くらべる。ほかの人の数は出さない） */
     if(dailyTarget>0){
       h+='<div style="display:flex;justify-content:space-between;font-size:11px;color:#475569;margin-bottom:4px"><span>達成 <b style="color:#1a237e">'+ps.calls+'</b> / 目標 '+dailyTarget+'件</span><span style="font-weight:800;color:'+(tgtPct>=100?"#10b981":"#1a237e")+'">'+tgtPct+'%</span></div>';
       h+='<div style="background:#f1f5f9;border-radius:5px;height:10px;margin-bottom:8px"><div style="background:'+(tgtPct>=100?"#10b981":"#3b82f6")+';height:100%;width:'+tgtPct+'%;border-radius:5px;transition:width .3s"></div></div>';
     }
     h+='<div style="display:flex;gap:6px;font-size:10px">';
     h+='<div style="flex:1;text-align:center;padding:6px;background:#eff6ff;border-radius:8px"><div style="font-size:15px;font-weight:800;color:#1d4ed8">'+ps.cph+'</div><div style="color:#64748b">件/時 (CPH)</div></div>';
-    h+='<div style="flex:1;text-align:center;padding:6px;background:'+(onTrack?"#ecfdf5":"#fff7ed")+';border-radius:8px"><div style="font-size:15px;font-weight:800;color:'+(onTrack?"#059669":"#ea580c")+'">'+ps.proj+'</div><div style="color:#64748b">18時着地予測</div></div>';
+    h+='<div style="flex:1;text-align:center;padding:6px;background:'+(onTrack?"#ecfdf5":"#f8fafc")+';border-radius:8px"><div style="font-size:15px;font-weight:800;color:'+(onTrack?"#059669":"#475569")+'">'+ps.proj+'</div><div style="color:#64748b">18時着地予測</div></div>';
     h+='<div style="flex:1;text-align:center;padding:6px;background:#f8fafc;border-radius:8px"><div style="font-size:15px;font-weight:800;color:#475569">'+Math.floor(ps.elapsedMin/60)+':'+pad(ps.elapsedMin%60)+'</div><div style="color:#64748b">実働</div></div>';
     h+='</div>';
     if(dailyTarget>0&&!at.co){
-      h+='<div style="margin-top:6px;font-size:10px;text-align:center;color:'+(onTrack?"#059669":"#ea580c")+';font-weight:700">'+(onTrack?"✅ このペースなら目標達成できます":"⚠️ ペースアップが必要です (あと"+Math.max(0,dailyTarget-ps.calls)+"件)")+'</div>';
+      h+='<div id="x131Goal" style="margin-top:6px;font-size:10.5px;text-align:center;color:'+(onTrack?"#059669":"#475569")+';font-weight:700">'+(onTrack?"✅ このペースなら目標達成できます":x131GoalTxt(dailyTarget,ps))+'</div>';   /* v131: 急がせる言い方をやめた */
     }
     h+='</div>';
   }
@@ -20138,6 +20116,7 @@ else if(V==="home"&&!isA){
     h+='<div style="background:#fff;border-radius:14px;padding:30px 20px;border:1px solid #e2e8f0;margin-bottom:10px;text-align:center;color:#94a3b8"><div style="font-size:42px;margin-bottom:10px">📋</div><div style="font-size:14px;color:#475569;font-weight:700;margin-bottom:12px">架電リストが未設定です</div><div style="font-size:11px;color:#94a3b8;margin-bottom:10px">管理者がリストを設定するまでお待ちください</div><div style="display:flex;gap:6px;justify-content:center;flex-wrap:wrap"><button id="rf" style="padding:10px 18px;border:1.5px solid #3b82f6;border-radius:10px;background:#eff6ff;color:#3b82f6;font-size:13px;font-weight:700">🔄 サーバーから取得</button></div></div>';
   }
 
+  try{h+=x131HomeStrip()}catch(eX31p){}   /* v131: ひとりで抱えない（つらい電話・SV に相談・返事） */
   /* メニュー (v11: 集計・シフト追加, v21: アポインターには「リスト読込」非表示) */
   h+='<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:6px">';
   var unc=rows.filter(function(_,i){return show(i)&&!called(i)}).length;   /* v110: まだ架電していない行の数 */
@@ -20186,6 +20165,7 @@ else if(V==="call"){
   try{h+=x124CallTop()}catch(eX24c){}   /* v124: きょうの重点（前の日の振り返りから） */
   try{h+=x127CallTop()}catch(eX27c){}   /* v127: SIM発信の通話の状態（本当の会話の秒数）・終話・SMS・折り返しの着信 */
   try{h+=x122CallTop()}catch(eX22c){}   /* v122: 1時間のコール数の注意・稼働前リストが残っているとき */
+  try{h+=x131CallHint()}catch(eX31c){}   /* v131: ひと休みのすすめ（この電話のあとで休む） */
   /* v110: いまのリストに無い先（再架電のお知らせからの発信）は、固定した架電先を表示する（リストの行は表示しない） */
   var offCx=(callCtx&&callCtx.off&&ctxIndex(callCtx)<0)?callCtx:null;
   var phone=offCx?(offCx.ph||""):(cur?gf(cur,"ph"):"");var fmtP=fmtPhone(phone);
@@ -20326,6 +20306,7 @@ else if(V==="call"){
   try{h+=x125MemoChips()}catch(eC125m){}
   /* v28: NGリスト登録ボタン (コール拒否・クレーム時) */
   h+='<button id="addNgBtn" style="width:100%;margin-top:8px;padding:10px;border:1.5px dashed #dc2626;border-radius:10px;background:#fff;color:#dc2626;font-size:12px;font-weight:700">🚫 この番号をNGリストに登録（今後架電しない）</button>';
+  try{h+=x131CallCare()}catch(eX31k){}   /* v131: つらい電話だった・電話を切ってよいとき */
   h+='<button id="sv" style="display:block;width:100%;padding:16px;border:none;border-radius:12px;color:#fff;font-size:16px;font-weight:800;margin:12px 0 24px;opacity:'+(selRes?1:.4)+';background:'+(selRes==="appo"?"#1a237e":selRes==="cb"?"#f59e0b":"linear-gradient(135deg,#10b981,#059669)")+'">'+(selRes==="appo"?"🎯 アポ詳細を入力":selRes==="cb"?"📞 再架電予定を登録":"✅ 保存して次の架電へ")+'</button>';
   h+='</div>';
 }
@@ -21309,8 +21290,6 @@ B("liveAutoTgl",function(){
 });
 B("expLive",exportLiveCSV);
 B("expMyMonth",exportMyMonthCSV);
-B("myRankBtn",function(){fetchMyRank()});
-B("rankClose",function(){showRank=null;render()});
 /* v31: コンタクト履歴・カレンダー・バックアップ */
 B("pastHistTgl",function(){pastHistOpen=!pastHistOpen;vib(20);render()});
 B("calPrev",function(){
@@ -23749,66 +23728,6 @@ document.addEventListener("click",function(e){
   if(el.getAttribute("data-x127c")==="ack"){e.preventDefault();x127cAck()}
 });
 
-/* ═══════════ v128: いまの1位（架電数）だけを出す。アポの数は出さない ═══════════
-   アポインターの画面には、チーム（CONFIG.RANK_TEAM）の中で、いま架電数がいちばん多い人だけを出す。
-   自分の順位・2位より下・アポの数は出さない（比べすぎて、気持ちが下がらないように）。
-   数はサーバー（fetch_rank・日本時間のきょう）から。ホームでは5分ごとに読みなおす。 */
-var X128={top:null,me:null,at:0,loading:false};
-function x128Team(){var t=CONFIG.RANK_TEAM||{};return {name:String(t.name||""),pins:(t.pins||[]).map(String)}}
-function x128Key(s){return String(s||"").replace(/[\s\u3000]/g,"")}
-function x128TeamNames(){var t=x128Team(),m={};(CONFIG.STAFF_DEFAULT||[]).forEach(function(s){if(t.pins.indexOf(String(s.pin))>=0)m[x128Key(s.nm)]=1});return m}
-/* fetch_rank の答え（数の多い順）→ チームの中のいちばん上と、自分の数 */
-function x128Pick(r){
-  r=r||{};
-  var names=x128TeamNames(),pins=x128Team().pins,myKey=x128Key(U&&U.nm),myPin=String(U&&U.pin||""),top=null;
-  (r.top||[]).forEach(function(t){
-    if(top||!t)return;
-    var k=x128Key(t.name);
-    if(names[k]||(t.pin&&pins.indexOf(String(t.pin))>=0))top={name:String(t.name||""),count:+t.resultCount||0,me:k===myKey||(!!t.pin&&String(t.pin)===myPin)};
-  });
-  if(top&&top.count<=0)top=null;
-  return {top:top,me:r.me?{count:+r.me.resultCount||0}:null};
-}
-function x128Set(r){var p=x128Pick(r);X128.top=p.top;X128.me=p.me;X128.at=Date.now()}
-function x128Fetch(force){
-  if(X128.loading||!U||U==="admin"||!GAS||!navigator.onLine)return;
-  if(!force&&X128.at&&Date.now()-X128.at<5*60000)return;
-  X128.loading=true;
-  directGasPost({type:"fetch_rank",pin:U.pin},25000).then(function(res){
-    X128.loading=false;
-    if(res&&res.result)x128Set(res.result);else X128.at=Date.now();
-    render();
-  }).catch(function(){X128.loading=false;X128.at=Date.now()});   /* 失敗は静かに。5分後にまた読む */
-}
-/* ホーム（本日の目標とペース）の1行 */
-function x128HomeLine(){
-  if(!U||U==="admin")return "";
-  x128Fetch(false);
-  var t=X128.top,team=x128Team();
-  var h='<div id="x128Top" style="display:flex;align-items:center;gap:8px;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:7px 10px;margin-bottom:8px">';
-  h+='<span style="font-size:18px">🏆</span><div style="flex:1;min-width:0"><div style="font-size:9.5px;color:#92400e;font-weight:700">いまの1位（'+htmlEsc(team.name||"チーム")+'・架電数）</div>';
-  if(t)h+='<div style="font-size:13px;font-weight:900;color:#1a237e">'+(t.me?'あなた':htmlEsc(t.name)+' さん')+'　<span style="color:#d97706">'+t.count+'件</span></div>';
-  else h+='<div style="font-size:12px;color:#94a3b8">'+(X128.at?'まだきょうの記録がありません':'読みこみ中…')+'</div>';
-  h+='</div>';
-  if(X128.me&&!(t&&t.me))h+='<div style="text-align:right;font-size:9.5px;color:#64748b;line-height:1.3">あなた<br><b style="font-size:13px;color:#1a237e">'+X128.me.count+'件</b></div>';
-  return h+'</div>';
-}
-/* 「🏆 いまの1位」を押したとき */
-function x128RankHtml(){
-  var t=X128.top,team=x128Team();
-  var h='<div id="x128Rank" style="position:fixed;inset:0;background:rgba(15,23,42,.85);z-index:305;display:flex;align-items:center;justify-content:center;padding:24px"><div style="background:#fff;border-radius:24px;padding:28px 22px;max-width:340px;width:100%;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.5);border-top:6px solid #f59e0b">';
-  h+='<div style="font-size:40px">🏆</div>';
-  h+='<div style="font-size:14px;font-weight:800;color:#92400e;margin:4px 0">いまの1位（架電数）</div>';
-  h+='<div style="font-size:10.5px;color:#94a3b8;margin-bottom:6px">'+htmlEsc(team.name)+'</div>';
-  if(t){
-    h+='<div style="font-size:22px;font-weight:900;color:#1a237e;margin:8px 0 2px">'+(t.me?'あなたです！':htmlEsc(t.name)+' さん')+'</div>';
-    h+='<div style="font-size:44px;font-weight:800;color:#f59e0b;line-height:1.1;margin-bottom:10px">'+t.count+'<span style="font-size:16px;color:#94a3b8">件</span></div>';
-  }else h+='<div style="font-size:13px;color:#94a3b8;margin:14px 0">まだきょうの記録がありません</div>';
-  if(X128.me&&!(t&&t.me))h+='<div style="font-size:12px;color:#475569;margin-bottom:14px">あなたは いま <b style="color:#1a237e">'+X128.me.count+'件</b></div>';
-  h+='<button id="rankClose" style="width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:12px;background:#f8fafc;color:#475569;font-size:13px;font-weight:700">閉じる</button>';
-  return h+'</div></div>';
-}
-
 /* v54: 前回のセッションが生きていれば、入り直さずに続きから再開する */
 (function(){
   try{
@@ -24328,9 +24247,9 @@ function x130TodoBanner(){
 /* ── 管理者：アポの録音（部長へ） ── */
 function x130AdmLoad(){
   if(!admTok||U!=="admin"||X130A.busy)return;
-  X130A.busy=true;
-  directGasPost({type:"apo_rec_admin",action:"status",days:X130A.days},30000).then(function(r){
-    X130A.busy=false;
+  var dq131=X130A.days;X130A.busy=true;
+  directGasPost({type:"apo_rec_admin",action:"status",days:dq131},30000).then(function(r){
+    X130A.busy=false;if(dq131!==X130A.days){x130AdmLoad();return}
     if(r&&r.result&&r.result.ok){X130A.st=r.result;X130A.err=""}
     else if(r&&r.status==="error"){X130A.err=r.message||"読めませんでした"}
     else{X130A.st=null;X130A.err="old"}
@@ -24358,7 +24277,7 @@ function x130AdmCard(){
     h+='<div style="display:flex;align-items:center;gap:6px;padding:6px 0;border-top:1px solid #f1f5f9;font-size:11.5px">';
     h+='<span style="flex:none;padding:2px 7px;border-radius:7px;background:'+st[2]+';color:'+st[1]+';font-weight:800;font-size:10.5px">'+st[0]+'</span>';
     h+='<span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><b>'+htmlEsc(x.company||"（法人名なし）")+'</b> <span style="color:#64748b">'+htmlEsc(x.who||"")+'・'+(S.days===1?"":(d.getMonth()+1)+"/"+d.getDate()+" ")+x130Hm(x.at)+(x.sentAt?'→'+htmlEsc(x.sentAt):'')+'</span></span>';
-    if(x.url&&/^https:\/\/drive\.google\.com\//.test(x.url))h+='<a href="'+htmlEsc(x.url)+'" target="_blank" rel="noopener" style="flex:none;padding:5px 9px;border-radius:8px;background:#059669;color:#fff;font-weight:800;font-size:11px;text-decoration:none">▶ 聞く</a>';
+    if(x.url&&/^https:\/\/drive\.google\.com\//.test(x.url))h+='<a href="'+htmlEsc(x.url)+'" target="_blank" rel="noopener" style="flex:none;padding:5px 9px;border-radius:8px;background:#059669;color:#fff;font-weight:800;font-size:11px;text-decoration:none">▶ 聞く</a><button data-x131="mdFrom" data-v="'+htmlEsc(x.url+"|"+String(x.who||"").replace(/\|/g,"")+"|"+(x.company||""))+'" title="お手本の通話に足す" style="flex:none;padding:5px 9px;border-radius:8px;border:1px solid #c7d2fe;background:#eef2ff;color:#3730a3;font-weight:800;font-size:11px;font-family:inherit;cursor:pointer">🎧 お手本にする</button>';
     h+='</div>';
   });
   if((S.items||[]).length>8)h+='<div style="font-size:10.5px;color:#64748b;margin-top:2px">ほか '+(S.items.length-8)+'件（「アポの録音（部長へ）」シートと「アポイント」シートにも残っています）</div>';
@@ -24415,6 +24334,820 @@ document.addEventListener("visibilitychange",function(){
   if(document.visibilityState!=="visible"||V!=="apoRec"||!apoRecTarget||!x130On())return;
   setTimeout(function(){if(V==="apoRec"&&!X130.busy){X130.at=0;x130Scan()}},3500);
 });
+
+/* ══════════ v131：ほかの人の数字を見せない・ひとりで抱えない ══════════
+   なぜ：ほかの人の数が見えると、焦りにつながるため。数字は、本人が「いつもの自分」とくらべるために使う
+   ⑴ v128 の「いまの1位（架電数）」をやめた。アポインターの画面には、ほかの人の名前・架電数・順位を出さない（サーバー v131 も返さない）
+      代わりに「🌱 きょうの自分」：いつもの自分（この5回の稼働の、同じ長さのとき）とだけ、くらべる。遅い・足りない、とは書かない
+   ⑵ 🤝 ひとりで抱えない：😣 つらい電話の記録（種類・メモ・もうかけない）／✋ SV に相談（返事の希望）／📬 これまで（返事を読む）／🛡 会社の方針（管理者が公開したとき）
+   ⑶ ☕ ひと休み：お断りが続いたとき・休みなしで長く続けたとき・つらい電話のあとに、すすめる（続けるも選べる）。休んでいる間は、オートコールを止める
+   ⑷ 💬 SV からの、ひとこと・返事は、アプリを開いていれば2分以内に届く
+   ⑸ 管理者：相談・つらい電話への返事／声をかける目安（本人のふだんとの差）／クロス集計／見せ方・本人の確認・ひと休み・会社の方針の設定
+   ⑹ 本人のデータを受け取る要求に、暗証番号の確認を付ける（サーバーが「必須」のとき、確認できないと、もう一度ログイン）
+   ⑺ 🎧 お手本の通話：管理者が選んだ通話を、アプリの中で聞ける（だれの通話かは出さない） */
+var X131={uid:"",cfg:null,policy:null,view:"",F:null,items:[],itemsAt:0,busy:false,err:"",sent:null,rest:null,restTmr:null,restAfter:0,relog:"",ntBusy:false,held:false,model:null,
+  M:{list:null,at:0,busy:false,err:"",id:"",pct:0,load:false,rate:1,buf:{},au:null,url:"",perr:""},
+  A:{list:null,busy:false,err:"",reply:{},sending:"",msg:"",rec:{},closed:false,board:null,bBusy:false,bErr:"",say:{},sayTo:"",
+    X:{row:"hour",col:"result",m:"n",who:"",project:"",from:"",to:"",r:null,busy:false,err:""},self:null,sBusy:false,E:null,cfgMsg:"",cfgBusy:false,
+    M:{list:null,busy:false,err:"",msg:"",form:null,ed:{},sending:false}}};
+X117.v131=X131;
+var X131_HARD=[["voice","😡","どなり声・ひどい言葉"],["threat","⚠️","おどし"],["insult","💢","人格を傷つける言葉・差別"],["sexual","🚫","性的なことば"],["persist","⏳","しつこい・長く引きとめられた"],["other","💬","そのほか"]];
+var X131_ASK=[["talk","🗣","トークのこと"],["feel","🌿","気持ち・体調のこと"],["shift","📅","シフト・休みのこと"],["list","📋","リスト・案件のこと"],["other","💬","そのほか"]];
+var X131_WANT=[["app","アプリに返事がほしい"],["call","電話で話したい"],["none","聞いてほしいだけ（返事はいらない）"]];
+var X131_CARE={"ひとこと":1,"相談の返事":1};
+var X131S={g:"#0f766e",bg:"#f0fdfa",bd:"#99f6e4"};
+function x131Me(){return (U&&U!=="admin")?U:null}
+function x131Real(){return !!(x131Me()&&!asAppointer)}   /* 管理者の「として操作」では、送らない */
+function x131Now(){try{return x117Now()}catch(e){return Date.now()}}
+function x131Boot(){
+  var me=x131Me();if(!me||X131.uid===me.id)return;
+  X131.uid=me.id;X131.view="";X131.F=null;X131.items=[];X131.itemsAt=0;X131.err="";X131.sent=null;X131.restAfter=0;X131.relog="";
+  if(X131.rest)x131RestStop();
+  X131.held=false;X131.fz=null;try{x131AuStop(true)}catch(e){}X131.M.list=null;X131.M.at=0;X131.M.buf={};
+  var c=ld("cfg131-"+me.id)||{};X131.cfg=c.cfg||null;X131.policy=c.policy||null;X131.model=c.model||null;
+}
+/* 同期（fetch_state）から：設定・会社の方針 */
+function x131Extras(staff,v){
+  if(!v||!x131Me()||U.id!==staff.id)return;
+  x131Boot();
+  if(v.cfg){X131.cfg=v.cfg;X131.policy=v.policy||null;X131.model=v.model||null;sv("cfg131-"+U.id,{cfg:X131.cfg,policy:X131.policy,model:X131.model})}
+  X131.relog="";
+}
+function x131Care(){return !!(X131.cfg&&X131.cfg.care!==false)}
+
+/* ── ⑹ 本人の確認：本人のデータを受け取る要求に、暗証番号の確認（ハッシュ）を付ける ── */
+function x131Ah(p){
+  var T={fetch_state:1,kpi_summary:1,fetch_rank:1,prev_get:1,recall_get:1,rec_self:1,rec_pending:1,rec_upload_status:1,shift_status:1,list_meta:1,apo_rec_list:1};
+  if(!p||!p.pin||!T[p.type])return p;
+  try{if(!p.ah){var h=ld("authHash-"+p.pin);if(h)p.ah=h}if(!p.appVersion)p.appVersion=APP_VERSION;if(admTok&&!p.adminToken)p.adminToken=admTok}catch(e){}
+  return p;
+}
+/* サーバーが「確認できない」と答えたとき：端末のデータはそのまま、もう一度ログインしてもらう */
+function x131SelfFail(msg){
+  if(!x131Me())return;
+  X131.relog=String(msg||"暗証番号の確認ができませんでした。もう一度ログインしてください");
+}
+function x131Relogin(){
+  X131.relog="";try{clearSession()}catch(e){}try{releaseWake()}catch(e2){}
+  U=null;V="login";pin="";authStage="pin";asAppointer=null;try{clearInterval(tref);unlockScreen()}catch(e3){}
+  flash("🔑 従業員番号と暗証番号を入れてください");render();
+}
+
+/* ── ⑴ きょうの自分（いつもの自分とだけ、くらべる） ── */
+function x131Sec(c){return (typeof c.s==="number"&&c.s>=0)?c.s:parseDur(c.dur)}
+function x131Hit(c){return c.r!=="absent"&&c.r!=="wrong"&&!(c.manual&&c.r==="other"&&!x131Sec(c))}   /* 手入力の発信（結果がまだ無い分）は、数えない */
+/* list：1日分の架電・start：はじめた時刻（分）・span：はじめてから何分までを数えるか */
+function x131Cut(list,start,span){
+  var o={n:0,hit:0,appo:0};
+  (list||[]).forEach(function(c){var m=x122Min(c.tm);if(m===null||m-start>span)return;o.n++;if(x131Hit(c))o.hit++;if(c.r==="appo")o.appo++});
+  return o;
+}
+function x131Self(){
+  var t0=todayAtt(),key=[U&&U.id,td(),x122NowMin(),(hist||[]).length,hist&&hist[0]?(hist[0].id||hist[0].cid||"")+"|"+hist[0].r:"",t0.ci,t0.co,t0.bs,t0.be].join("|");
+  if(X131.sk===key)return X131.sv;   /* 画面を描き直すたびに、履歴を数え直さない */
+  X131.sk=key;return (X131.sv=x131SelfCalc());
+}
+function x131SelfCalc(){
+  var today=td(),nowMin=x122NowMin(),by={},tc=[];
+  (hist||[]).forEach(function(c){if(!c||!c.d)return;if(c.d===today)tc.push(c);else if(c.d<today)(by[c.d]=by[c.d]||[]).push(c)});
+  var a=att[today]||{},st=x122Min(a.ci);
+  tc.forEach(function(c){var m=x122Min(c.tm);if(m!==null&&(st===null||m<st))st=m});
+  if(st===null||nowMin===null)return null;
+  var bs=x122Min(a.bs),be=x122Min(a.be),end=x122Min(a.co);if(end===null)end=nowMin;
+  var span=Math.max(0,end-st-(bs!==null?Math.max(0,(be!==null?be:end)-bs):0));
+  var T=x131Cut(tc,st,1e9),days=Object.keys(by).filter(function(d){return by[d].length>=5}).sort().reverse().slice(0,5),sum={n:0,hit:0},k=0;
+  days.forEach(function(d){
+    var b=att[d]||{},s=x122Min(b.ci);
+    by[d].forEach(function(c){var m=x122Min(c.tm);if(m!==null&&(s===null||m<s))s=m});
+    if(s===null)return;
+    var x=x131Cut(by[d],s,span);sum.n+=x.n;sum.hit+=x.hit;k++;
+  });
+  var U0=k>=3?{days:k,n:Math.round(sum.n/k*10)/10,hit:Math.round(sum.hit/k*10)/10}:null,good=[];
+  var long=0,talk30=0,step=0,cb=0;
+  tc.forEach(function(c){var s=x131Sec(c);if(x131Hit(c)){if(s>long)long=s;if(s>=30)talk30++}if(c.r==="appo"||/[45]/.test(String(c.endStep||"")))step++;if(c.r==="cb")cb++});
+  if(T.appo)good.push("🎯 アポ "+T.appo+"件");
+  if(step&&step>T.appo)good.push("🪜 ステップ4・5まで進めた電話 "+step+"件");
+  if(talk30)good.push("🗣 30秒以上お話しできた電話 "+talk30+"件");
+  if(cb)good.push("📞 また電話する約束 "+cb+"件");
+  if(long>=60)good.push("⏱ いちばん長いお話 "+Math.floor(long/60)+"分"+(long%60)+"秒");
+  var msg="",tone="same";
+  if(U0&&span>=30&&U0.n>=3){
+    var r=T.n/U0.n;
+    if(r>=1.15){msg="いつもの自分より、よいペースです";tone="up"}
+    else if(r>=0.85)msg="いつもの自分と、同じくらいのペースです";
+    else{msg="1件ずつ、ていねいに進めれば大丈夫です";tone="slow"}   /* いつもより少ないときは、くらべた言葉も数も出さない（焦らせないため） */
+  }
+  return {T:T,usual:U0,span:span,msg:msg,tone:tone,good:good.slice(0,3)};
+}
+function x131SelfCard(){
+  if(!x131Me())return "";
+  var S=x131Self();if(!S)return "";
+  var h='<div id="x131Self" data-tone="'+S.tone+'" style="background:'+X131S.bg+';border:1px solid '+X131S.bd+';border-radius:10px;padding:8px 10px;margin-bottom:8px;color:#134e4a">';
+  h+='<div style="display:flex;align-items:baseline;gap:6px;flex-wrap:wrap"><b style="font-size:12px;color:'+X131S.g+'">🌱 きょうの自分</b><span style="font-size:12.5px">架電 <b>'+S.T.n+'</b>件・お話しできた <b>'+S.T.hit+'</b>件'+(S.T.appo?'・アポ <b>'+S.T.appo+'</b>件':'')+'</span></div>';
+  if(S.msg)h+='<div class="x131Msg" style="font-size:11.5px;line-height:1.6;margin-top:2px">'+htmlEsc(S.msg)+(S.tone!=="slow"&&S.usual?'<span style="color:#5b8a84;font-size:10.5px">（いつもの自分：この時間で 架電 約'+Math.round(S.usual.n)+'件・お話し 約'+Math.round(S.usual.hit)+'件）</span>':'')+'</div>';
+  if(S.good.length)h+='<div class="x131Good" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px">'+S.good.map(function(g){return '<span style="background:#fff;border:1px solid '+X131S.bd+';border-radius:8px;padding:2px 7px;font-size:10.5px;font-weight:700">'+htmlEsc(g)+'</span>'}).join("")+'</div>';
+  return h+'</div>';
+}
+/* 目標までの文（v28 の「⚠️ ペースアップが必要です」をやめて、このあと1時間に何件で届くかを書く） */
+function x131GoalTxt(target,ps){
+  var left=Math.max(0,target-ps.calls);if(!left)return "✅ 目標に届きました。おつかれさまです";
+  var end=18*60;try{var p=todayShiftPlan();if(p&&p.end){var e=x122Min(p.end);if(e!==null)end=e}}catch(e1){}
+  var hr=(end-(x122NowMin()||0))/60;
+  return "🎯 目標まで あと "+left+"件"+(hr>=0.5?"（このあと、1時間に "+(Math.round(left/hr*10)/10)+"件で届きます）":"");
+}
+/* 1時間のコール数の注意（v122）：管理者が「やさしい表示」にした人には、言い方を変えて出す。
+   ひと休みをすすめているあいだ・休んだあと30分は、全員に、やさしいほうを出す（「休みましょう」と「間をあけないで」を、いっしょに出さない） */
+function x131CalmNow(){if(X131.cfg&&X131.cfg.calm)return true;try{var o=x131RestLog();if(o.last&&x131Now()-o.last<30*60000)return true;return !!x131Hint()}catch(e){return false}}
+var x131Pace0=x122PaceBanner;
+x122PaceBanner=function(where){
+  var h=x131Pace0(where);
+  if(!h||!x131CalmNow())return h;
+  var P=null;try{P=x122PaceMine()}catch(e){}
+  return '<div class="x131Calm" style="background:'+X131S.bg+';border:1px solid '+X131S.bd+';border-radius:12px;padding:8px 11px;margin:0 0 '+(where==="call"?"8":"10")+'px;font-size:12px;color:#134e4a;line-height:1.6">🌿 いまは、ゆっくりのペースです'+(P?'（この60分 '+P.c60+'コール）':'')+'。1件ずつで大丈夫です。'+(where==="call"?'':'<br><span style="font-size:11px">結果の入力を短くすると、次の電話に早く進めます。困っているときは「✋ SV に相談」を使ってください。</span>')+'</div>';
+};
+
+/* ── ⑶ ひと休み ── */
+function x131RestKey(){return "rest131-"+((U&&U.id)||"x")}
+function x131RestLog(){var o=ld(x131RestKey())||{};return o.d===td()?o:{d:td(),n:0,min:0,last:0,off:0,offN:0}}
+function x131RestSave(o){sv(x131RestKey(),o)}
+/* すすめるとき：お断りが続いた（不在・不通は数えない）／10分以上あけずに、長く続けている。休んだあと・「続ける」を選んだあとは、数え直す */
+function x131Hint(){
+  var c=X131.cfg;if(!x131Me()||!c||!c.restOn||X131.rest)return null;
+  var a=todayAtt();if(!a.ci||a.co||(a.bs&&!a.be))return null;
+  var log=x131RestLog(),nowMin=x122NowMin(),tc=tdc().filter(function(x){return x122Min(x.tm)!==null}),since=log.last||0;
+  if(nowMin===null||!tc.length)return null;
+  function ms(x){var i=Number(x.id);return (typeof x.at==="number"&&x.at>1e12)?x.at:(i>1e12&&i<1e13?i:Date.parse(x.d+"T"+("0"+x.tm).slice(-5)+":00+09:00")||0)}
+  var n=0,i,x;
+  for(i=0;i<tc.length;i++){x=tc[i];if(since&&ms(x)&&ms(x)<=since)break;if(!x131Hit(x))continue;if(x.r==="refused")n++;else break}
+  if(log.offN&&n<log.offN){log.offN=0;x131RestSave(log)}   /* 続いていたお断りが、いったん切れた：次は、はじめから数える */
+  var m0=x122Min(tc[0].tm);if(nowMin-m0>30)return null;   /* 30分かけていなければ、もう休めている */
+  if(n>=c.restRefuse&&n>=(log.offN||0)+(log.offN?c.restRefuse:0))return {k:"refused",n:n};
+  if(nowMin-m0>15)return null;
+  var from=m0,be=x122Min(a.be);
+  for(i=0;i<tc.length;i++){
+    x=tc[i];var m=x122Min(x.tm),st=m-Math.ceil(x131Sec(x)/60);
+    if(since&&ms(x)&&ms(x)<=since)break;
+    if(be!==null&&m<=be)break;
+    if(from-m>=10&&i>0)break;
+    from=Math.min(from,Math.max(0,st));
+  }
+  var min=nowMin-from;
+  if(min>=c.restMin&&x131Now()>=(log.off||0))return {k:"long",n:min};
+  return null;
+}
+function x131HintText(H){return H.k==="refused"?"お断りが "+H.n+"件 続きました":"休みなしで "+(H.n>=60?Math.floor(H.n/60)+"時間"+(H.n%60?(H.n%60)+"分":""):H.n+"分")+" 続けています"}
+function x131HintCard(){
+  var H=x131Hint();if(!H)return "";
+  var h='<div id="x131Hint" data-k="'+H.k+'" style="background:'+X131S.bg+';border:1.5px solid '+X131S.bd+';border-radius:14px;padding:11px 12px;margin-bottom:10px;color:#134e4a">';
+  h+='<div style="font-size:13.5px;font-weight:900;color:'+X131S.g+'">☕ '+htmlEsc(x131HintText(H))+'。ひと息いれませんか？</div>';
+  h+='<div style="font-size:11.5px;line-height:1.6;margin-top:2px">'+(H.k==="refused"?"お断りは、あなたの評価ではありません。":"")+'短い休みは、疲れをやわらげることが分かっています。</div>';
+  h+='<div style="display:flex;gap:6px;margin-top:7px;flex-wrap:wrap">'+x131B("rest","☕ 3分休む","flex:1;background:"+X131S.g+";color:#fff;border-color:"+X131S.g,"3")+x131B("rest","5分休む","flex:1","5")+x131B("hintOff","このまま続ける","flex:1")+'</div></div>';
+  return h;
+}
+/* 架電の画面の1行（オートコールでは、保存と同時に次の発信へ進むため、「この電話のあとで休む」を選べる） */
+function x131CallHint(){
+  if(X131.restAfter)return '<div id="x131After" style="background:'+X131S.bg+';border:1px solid '+X131S.bd+';border-radius:10px;padding:7px 10px;margin-bottom:8px;font-size:12px;color:#134e4a;display:flex;align-items:center;gap:6px"><span style="flex:1">☕ この電話を保存したら、'+X131.restAfter+'分休みます</span>'+x131B("afterOff","取りやめ","")+'</div>';
+  var H=x131Hint();if(!H)return "";
+  return '<div id="x131CallHint" style="background:'+X131S.bg+';border:1px solid '+X131S.bd+';border-radius:10px;padding:7px 10px;margin-bottom:8px;font-size:12px;color:#134e4a;display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span style="flex:1;min-width:150px">☕ '+htmlEsc(x131HintText(H))+'</span>'+x131B("after","この電話のあと、3分休む","","3")+x131B("hintOff","続ける","")+'</div>';
+}
+function x131HintOff(){var H=x131Hint(),o=x131RestLog();if(!H)return;if(H.k==="refused")o.offN=H.n;o.off=x131Now()+45*60000;x131RestSave(o);render()}
+/* 保存のあと（オートコールの次の発信の前）：休むことにしていたら、休みをはじめる。true を返すと、次の発信をしない */
+function x131AfterSave(entry){
+  if(!X131.restAfter||!x131Me())return false;
+  var m=X131.restAfter;X131.restAfter=0;
+  if(entry&&entry.r==="appo")return false;
+  x131Rest(m,"after");return true;
+}
+function x131Rest(min,why){
+  if(!x131Me())return;
+  min=Math.max(1,Math.min(15,Number(min)||3));
+  var now=Date.now();
+  X131.rest={s:now,until:now+min*60000,min:min,why:why||"",auto:!!AUTO_MODE,done:false};X131.view="";X131.held=false;x131Fz(true);
+  try{cancelAutoDial()}catch(e){}
+  try{vib(40)}catch(e2){}
+  clearInterval(X131.restTmr);X131.restTmr=setInterval(x131RestTick,500);
+  try{x127Presence("break")}catch(e3){}
+  try{sendHeartbeat(true)}catch(e4){}
+  render();
+}
+function x131RestLeft(){var r=X131.rest;return r?Math.max(0,Math.ceil((r.until-Date.now())/1000)):0}
+function x131RestTick(){
+  var r=X131.rest;if(!r){clearInterval(X131.restTmr);X131.restTmr=null;return}
+  var l=x131RestLeft(),el=document.getElementById("x131Left");
+  if(el)el.textContent=l?timerStr(l):"おつかれさま";
+  if(!l&&!r.done){r.done=true;try{vib([60,80,60])}catch(e){}render()}
+}
+function x131RestStop(){clearInterval(X131.restTmr);X131.restTmr=null;X131.rest=null}
+function x131RestEnd(){
+  var r=X131.rest;if(!r)return;
+  var o=x131RestLog();o.n++;o.min+=Math.max(1,Math.round((Date.now()-r.s)/60000));o.last=x131Now();o.offN=0;o.off=0;x131RestSave(o);
+  x131RestStop();x131Fz(false);
+  try{var ta=todayAtt();if(ta.ci&&!ta.co&&!(ta.bs&&!ta.be))x127Presence("available")}catch(e){}   /* 勤怠の「休憩」中・退勤のあとは、そのまま */
+  try{sendHeartbeat(true)}catch(e2){}
+  if(r.auto&&AUTO_MODE&&V==="home"&&!CALL_PENDING){try{startAutoDialCountdown();return}catch(e3){}}
+  render();
+}
+function x131RestHtml(){
+  var r=X131.rest;if(!r)return "";
+  var l=x131RestLeft(),el=((Date.now()-r.s)/1000)%10;
+  var h='<div id="x131Rest" role="dialog" aria-label="ひと休み" style="position:fixed;inset:0;z-index:345;background:linear-gradient(160deg,#ecfdf5,#e0f2fe);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center;color:#134e4a">';
+  h+='<style>@keyframes x131Br{0%{transform:scale(.7)}40%{transform:scale(1)}100%{transform:scale(.7)}}@media (prefers-reduced-motion:reduce){.x131Ball{animation:none!important}}</style>';
+  h+='<div style="font-size:15px;font-weight:800;margin-bottom:18px">☕ ひと休み</div>';
+  h+='<div class="x131Ball" style="width:190px;height:190px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#99f6e4 60%,#5eead4);display:flex;align-items:center;justify-content:center;animation:x131Br 10s ease-in-out infinite;animation-delay:-'+el.toFixed(1)+'s"></div>';
+  h+='<div id="x131Left" style="font-size:'+(l?"40px":"24px")+';font-weight:900;margin-top:18px;font-variant-numeric:tabular-nums">'+(l?timerStr(l):"おつかれさま")+'</div>';
+  h+='<div style="font-size:13px;line-height:1.8;margin-top:6px;max-width:300px">'+(l?"円が大きくなるときに吸って、小さくなるときに、ゆっくり吐きます。":"準備ができたら、はじめましょう。もう少し休んでも大丈夫です。")+'</div>';
+  h+='<button data-x131="restEnd" style="margin-top:20px;width:100%;max-width:300px;padding:15px;border:none;border-radius:13px;background:'+(l?"#fff":X131S.g)+';color:'+(l?X131S.g:"#fff")+';font-size:15px;font-weight:800;font-family:inherit;box-shadow:0 4px 14px rgba(15,118,110,.18)">'+(r.auto?"▶ オートコールを再開する":"▶ 架電に戻る")+'</button>';
+  h+='<div style="font-size:11px;color:#5b8a84;margin-top:12px;line-height:1.6">休んでいる間は、発信しません。<br>勤怠の「休憩」には入りません（休憩をとるときは、ホームの「休憩」を押してください）。</div>';
+  return h+'</div>';
+}
+/* オートコールの次の発信：休んでいる間は、しない。「この電話のあと、休む」を選んでいたら、休みをはじめる（応答なしで、自動で次へ進むときも） */
+var x131Sa0=startAutoDialCountdown;
+startAutoDialCountdown=function(){
+  if(X131.rest)return;
+  if(X131.restAfter&&x131Me()&&!callBusy()){var m=X131.restAfter;X131.restAfter=0;x131Rest(m,"after");return}
+  return x131Sa0.apply(this,arguments);
+};
+var x131Cn0=chainDialNext;
+chainDialNext=function(){if(X131.rest)return;return x131Cn0.apply(this,arguments)};
+/* 管理者の画面の状態：「ひと休み」（1時間のコール数の注意・発信が止まっている人には、数えない） */
+var x131Cs0=currentStatus;
+currentStatus=function(){if(X131.rest){var a=att[td()]||{};if(a.ci&&!a.co)return "ひと休み"}return x131Cs0()};
+
+/* ── ⑵ ひとりで抱えない ── */
+function x131B(act,label,extra,v){return '<button data-x131="'+act+'"'+(v!==undefined?' data-v="'+htmlEsc(v)+'"':'')+' style="'+X117S.btn+';padding:9px 10px;'+(extra||"")+'">'+label+'</button>'}
+function x131Unread(){return (X117.notices||[]).filter(function(n){return n&&X131_CARE[n.kind]})}
+function x131HomeStrip(){
+  if(!x131Me())return "";
+  x131Boot();
+  if(!x131Care()&&!(X131.model&&X131.model.n))return "";
+  var h='<div id="x131Strip" style="background:#fff;border:1.5px solid '+X131S.bd+';border-radius:14px;padding:11px 12px;margin-bottom:10px">';
+  if(x131Care())h+='<div style="font-size:12.5px;font-weight:800;color:'+X131S.g+'">🤝 ひとりで抱えない</div><div style="font-size:10.5px;color:#64748b;line-height:1.6;margin:1px 0 7px">書いた内容は、管理者（SV）だけが見ます。ほかのアポインターには見えません。</div>';
+  if(x131Care())h+='<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">'+x131B("open","😣 つらい電話だった","font-size:12.5px;padding:12px 6px;font-weight:800","hard")+x131B("open","✋ SV に相談","font-size:12.5px;padding:12px 6px;font-weight:800","ask")+'</div>';
+  if(x131Care())h+='<div style="display:flex;gap:12px;margin-top:7px;flex-wrap:wrap">'+x131Link("open","📬 これまで・返事","list")+(X131.policy?x131Link("open","🛡 会社の方針（電話を切ってよいとき）","policy"):"")+x131Link("rest","☕ 3分休む","3")+'</div>';
+  if(X131.model&&X131.model.n){var nw=X131.model.at>(ld("model131-"+U.id)||0);h+='<button id="x131ModelBtn" data-x131="open" data-v="model" style="display:flex;align-items:center;gap:7px;width:100%;margin-top:8px;padding:10px;border:1.5px solid #c7d2fe;border-radius:10px;background:#eef2ff;color:#3730a3;font-size:12.5px;font-weight:800;font-family:inherit;text-align:left;cursor:pointer"><span style="flex:1">🎧 お手本の通話を聞く（'+X131.model.n+'件）</span>'+(nw?'<span style="background:#4f46e5;color:#fff;border-radius:8px;padding:1px 7px;font-size:10px">新しい</span>':'')+'<span>›</span></button>'}
+  return h+'</div>';
+}
+function x131Link(act,label,v){return '<button data-x131="'+act+'" data-v="'+htmlEsc(v||"")+'" style="border:none;background:none;color:'+X131S.g+';font-size:11.5px;text-decoration:underline;font-family:inherit;padding:3px 0;cursor:pointer">'+label+'</button>'}
+/* ホームのいちばん上：ログインし直し・ひとこと・返事・ひと休みのすすめ */
+function x131HomeTop(){
+  if(!x131Me())return "";
+  x131Boot();
+  var h="";
+  if(X131.relog)h+='<div id="x131Relog" role="alert" style="background:#fffbeb;border:2px solid #f59e0b;border-radius:14px;padding:12px;margin-bottom:10px;color:#92400e"><div style="font-size:13.5px;font-weight:900">🔑 '+htmlEsc(X131.relog)+'</div><div style="font-size:11.5px;line-height:1.7;margin-top:2px">端末に入っている架電の記録・リストは消えません。</div><button data-x131="relog" style="margin-top:7px;width:100%;padding:12px;border:none;border-radius:10px;background:#f59e0b;color:#fff;font-size:13.5px;font-weight:800;font-family:inherit">もう一度ログインする</button></div>';
+  x131Unread().forEach(function(n){
+    var say=n.kind==="ひとこと";
+    h+='<div class="x131Note" data-kind="'+htmlEsc(n.kind)+'" style="background:#fff;border:1.5px solid '+X131S.bd+';border-left:5px solid '+X131S.g+';border-radius:14px;padding:11px 12px;margin-bottom:10px"><div style="font-size:12.5px;font-weight:800;color:'+X131S.g+'">'+(say?"💬 SV から、ひとこと":"📬 "+htmlEsc(n.title))+'<span style="font-size:10px;color:#94a3b8;font-weight:400;margin-left:6px">'+htmlEsc(n.at||"")+'</span></div>';
+    if(say)h+='<div style="font-size:13.5px;color:#1e293b;line-height:1.7;margin-top:3px;white-space:pre-line">'+htmlEsc(n.body)+'</div>';
+    h+='<div style="text-align:right;margin-top:5px"><button data-x131="'+(say?"read":"readList")+'" data-v="'+htmlEsc(n.id)+'" style="'+X117S.btn+';background:'+X131S.bg+';border-color:'+X131S.bd+';color:'+X131S.g+';padding:8px 12px">'+(say?"🙏 読みました":"返事を読む")+'</button></div></div>';
+  });
+  try{h+=x131HintCard()}catch(e){}
+  return h;
+}
+/* つらい電話かもしれない：文字起こし・メモ・アウトに、どなり声・おどしの言葉があったとき（端末の中だけで見る。送らない） */
+var X131_WORDS=/ふざけ(る|ん)な|ばかやろう|馬鹿(野郎|にし|か)|バカ(野郎|にし|か)|アホか|うるせ[えぇー]|いい加減にし|死ね(?![るばな])|殺す|ぶっとば|土下座|訴えて(やる|やろう)|訴えるぞ|警察(を|に)(呼|言|通報)|(家|会社|そっち)(まで|に)行くぞ|ただで(は)?(済|す)(まさ|ま)|クビにし/;
+function x131Rough(){try{return X131_WORDS.test([trText,CT125.memo,CT125.out].map(function(s){return String(s||"")}).join("\n"))}catch(e){return false}}
+/* 架電の画面：つらい電話だった・電話を切ってよいとき */
+function x131CallCare(){
+  if(!x131Me()||!x131Care())return "";
+  var rough=x131Rough();
+  var h='<button data-x131="open" data-v="hard"'+(rough?' id="x131Rough"':'')+' style="width:100%;margin-top:8px;padding:'+(rough?"13px 10px":"10px")+';border:'+(rough?"2px":"1.5px")+' solid '+(rough?X131S.g:X131S.bd)+';border-radius:10px;background:'+X131S.bg+';color:'+X131S.g+';font-size:'+(rough?"13px":"12px")+';font-weight:'+(rough?900:700)+';font-family:inherit">'+(rough?'😣 つらい電話でしたか？　残して、少し休めます':'😣 つらい電話だった（残して、少し休む）')+'</button>';
+  if(X131.policy)h+='<div style="text-align:center;margin-top:3px">'+x131Link("open","🛡 電話を切ってよいとき・切り方","policy")+'</div>';
+  return h;
+}
+/* きょうの電話（新しい順）。「だれの電話か」を選ぶため */
+function x131Calls(){
+  var o=[],cx=null;
+  if(V==="call"){try{cx=curCtx()}catch(e){}if(cx&&(cx.co||cx.ph))o.push({co:cx.co||"",ph:cx.ph||"",cid:"",t:"いまの電話"})}
+  tdc().slice(0,8).forEach(function(c){if(!x131Hit(c))return;if(o.length&&!o[0].cid&&normPh(o[0].ph)===normPh(c.ph))return;o.push({co:c.co||"",ph:c.ph||"",cid:String(c.id||c.cid||""),t:String(c.tm||"").slice(0,5)})});
+  return o.slice(0,7);
+}
+/* 書いている・聞いている間は、オートコールの秒読みを止める（閉じたら、続きから） */
+function x131Hold(on){
+  try{
+    if(on){if(AUTO_MODE&&autoDialEndAt&&!(autoDialPausedRemain>0)){autoDialPausedRemain=Math.max(3000,autoDialEndAt-Date.now());X131.held=true}}
+    else if(X131.held){X131.held=false;if(AUTO_MODE&&autoDialPausedRemain>0){autoDialEndAt=Date.now()+autoDialPausedRemain;autoDialPausedRemain=0}}
+  }catch(e){}
+}
+/* 架電の画面で、書いている・休んでいる時間を、通話の時間と記録の時間に入れない（結果の入力中も、通話の秒は進むため） */
+function x131Fz(on){
+  try{
+    if(on){if(V==="call"&&!X131.fz&&!(typeof pcCalling!=="undefined"&&pcCalling))X131.fz={t:tsec,at:Date.now()}}
+    else if(X131.fz){var z=X131.fz;X131.fz=null;if(V==="call"){tsec=z.t;if(typeof X125!=="undefined"&&X125.acwFrom)X125.acwFrom+=Date.now()-z.at}}
+  }catch(e){}
+}
+function x131Open(v){
+  if(!x131Me())return;
+  X131.err="";X131.sent=null;x131Hold(true);x131Fz(true);
+  if(v==="hard"){var L=x131Calls();X131.F={kind:"hard",cls:"",text:"",call:L.length?"0":"-1",calls:L,ng:false,ngTouched:false,want:"none",from:V}}
+  else if(v==="ask")X131.F={kind:"ask",cls:"",text:"",want:"app",from:V};
+  X131.view=v;x117Blur();
+  if(v==="list")x131Mine(true);
+  if(v==="model")x131Models(true);
+  render();
+}
+function x131Close(){X131.view="";X131.err="";X131.sent=null;X131.F=null;x117Blur();try{x131AuStop(false)}catch(e){}x131Hold(false);x131Fz(false);render()}
+function x131Send(){
+  var F=X131.F;if(!F||X131.busy)return;
+  if(!F.cls){X131.err=F.kind==="hard"?"どんな電話だったかを、1つ選んでください":"相談したいことを、1つ選んでください";x117Blur();render();return}
+  if(!x131Real()){flash("管理者の確認の画面では、送れません");return}
+  if(!GAS||!navigator.onLine){X131.err="いまは電波がありません。つながったら、もう一度押してください（書いた内容は残っています）";x117Blur();render();return}
+  var c=F.kind==="hard"?(F.calls||[])[Number(F.call)]||null:null,ng=!!(F.kind==="hard"&&F.ng&&c&&c.ph);
+  X131.busy=true;X131.err="";x117Blur();render();
+  directGasPost({type:"care_add",pin:U.pin,ah:x117Ah(),kind:F.kind,cls:F.cls,text:String(F.text||"").trim(),want:F.want,num:ng?"ng":"keep",company:c?c.co:"",phone:c?c.ph:"",cid:c?c.cid:"",app:APP_VERSION},60000).then(function(r){
+    X131.busy=false;var res=r&&r.result;
+    if(!(res&&res.ok)){X131.err=(res&&res.message)||x117Msg(r,"送れませんでした。もう一度お試しください");if(!r||!r.handled)X131.err="サーバーが前の版のため、送れませんでした。SV へ直接ご連絡ください";render();return}
+    if(ng&&!isNG(c.ph)){try{addNG(c.ph,c.co,"もうかけない番号")}catch(e){}}
+    if(F.kind==="hard"&&V==="call"&&c&&c.t==="いまの電話"){   /* 架電の画面から、いまの電話を残したとき：結果を選んでいなければ「断り」に、メモに印を残す */
+      if(!selRes)selRes="refused";
+      if(String(CT125.memo||"").indexOf("つらい電話の記録あり")<0)CT125.memo=(CT125.memo?CT125.memo+" ":"")+"つらい電話の記録あり";
+    }
+    X131.sent={kind:F.kind,want:F.want,ng:ng};X131.F=null;X131.itemsAt=0;
+    try{vib([40,30,40])}catch(e1){}
+    render();
+  }).catch(function(e){X131.busy=false;X131.err="送れませんでした（"+(/オフライン|Failed|network/i.test(String(e&&e.message))?"電波":"サーバー")+"）。もう一度お試しください。書いた内容は残っています";render()});
+}
+function x131Mine(force){
+  if(!x131Real()||X131.busy||!GAS||!navigator.onLine)return;
+  if(!force&&Date.now()-X131.itemsAt<60000)return;
+  X131.busy=true;
+  directGasPost({type:"care_mine",pin:U.pin,ah:x117Ah()},60000).then(function(r){
+    X131.busy=false;var res=r&&r.result;
+    if(res&&res.ok){X131.items=res.items||[];X131.itemsAt=Date.now();X131.err=""}else X131.err=(res&&res.message)||"読み込めませんでした";
+    if(X131.view==="list")render();
+  }).catch(function(){X131.busy=false;X131.err="読み込めませんでした（通信）";if(X131.view==="list")render()});
+}
+function x131Pick(list,cur,act){return list.map(function(x){var on=cur===x[0];return '<button data-x131="'+act+'" data-v="'+x[0]+'" aria-pressed="'+on+'" style="display:flex;align-items:center;gap:7px;width:100%;box-sizing:border-box;padding:11px 10px;border:2px solid '+(on?X131S.g:"#e2e8f0")+';border-radius:11px;background:'+(on?X131S.bg:"#fff")+';font-family:inherit;font-size:13px;font-weight:'+(on?800:600)+';color:#0f172a;text-align:left;cursor:pointer"><span style="font-size:17px">'+x[1]+'</span><span style="flex:1">'+x[2]+'</span>'+(on?'<span style="color:'+X131S.g+'">✓</span>':'')+'</button>'}).join("")}
+function x131Head(t){return '<div style="display:flex;align-items:center;gap:6px"><b style="flex:1;font-size:16px;color:'+X131S.g+'">'+t+'</b><button data-x131="close" style="'+X117S.btn+'">✕ 閉じる</button></div>'}
+function x131Outside(){return '<div style="margin-top:12px;border-top:1px solid #e2e8f0;padding-top:9px;font-size:11px;color:#475569;line-height:1.75">会社の外でも相談できます：働く人の「こころの耳」（厚生労働省）<br><a href="tel:0120565455" style="color:'+X131S.g+';font-weight:700">0120-565-455</a>（平日 17〜22時・土日 10〜16時。祝日と年末年始は休み）・<a href="https://kokoro.mhlw.go.jp/" target="_blank" rel="noopener" style="color:'+X131S.g+'">メール・SNS の相談</a><br>いますぐ危ないときは、110番・119番へ。</div>'}
+function x131FormHtml(){
+  var F=X131.F,hard=F.kind==="hard",h=x131Head(hard?"😣 つらい電話だった":"✋ SV に相談");
+  h+='<div style="font-size:12.5px;color:#334155;line-height:1.7;margin:5px 0 9px">'+(hard?'おつかれさまでした。<b>あなたのせいではありません。</b>残しておくと、SV が見て、次の対応をします。':'どんなことでも大丈夫です。<b>選ぶだけでも送れます。</b>')+'</div>';
+  if(hard){
+    h+='<div style="'+X117S.lab+'">どの電話ですか</div><select data-x117f="v131.F.call" data-x117r="1" style="'+X117S.inp+'">';
+    (F.calls||[]).forEach(function(c,i){h+='<option value="'+i+'"'+(String(F.call)===String(i)?" selected":"")+'>'+htmlEsc(c.t+"　"+(c.co||"（会社名なし）"))+'</option>'});
+    h+='<option value="-1"'+(String(F.call)==="-1"?" selected":"")+'>この中には無い</option></select>';
+  }
+  h+='<div style="'+X117S.lab+'">'+(hard?"どんな電話でしたか":"どんなことですか")+'（1つ選ぶ）</div><div id="x131Cls" style="display:grid;gap:5px">'+x131Pick(hard?X131_HARD:X131_ASK,F.cls,"cls")+'</div>';
+  h+='<div style="'+X117S.lab+'">'+(hard?"言われたこと・気になったこと":"内容")+'（書かなくても送れます）</div>'+x117Ta("v131.F.text",hard?"例：10分くらい、どなられ続けた":"例：お断りが続くと、あせってしまいます",3);
+  if(hard&&(F.calls||[])[Number(F.call)]&&F.calls[Number(F.call)].ph)h+='<label style="display:flex;align-items:center;gap:8px;margin-top:9px;font-size:12.5px;color:#0f172a;line-height:1.5"><input type="checkbox" data-x131c="ng"'+(F.ng?" checked":"")+' style="width:20px;height:20px">この番号には、もうかけない（NG リストに入れる。ほかのアポインターもかけなくなります）</label>';
+  h+='<div style="'+X117S.lab+'">SV からの返事</div><div style="display:grid;gap:5px">';
+  (hard?[["none","残すだけ（返事はいらない）"],X131_WANT[0],X131_WANT[1]]:X131_WANT).forEach(function(w){var on=F.want===w[0];h+='<label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border:1.5px solid '+(on?X131S.g:"#e2e8f0")+';border-radius:9px;font-size:12.5px;background:'+(on?X131S.bg:"#fff")+'"><input type="radio" name="x131w" data-x131w="'+w[0]+'"'+(on?" checked":"")+'>'+w[1]+'</label>'});
+  h+='</div>';
+  if(X131.err)h+='<div role="alert" style="font-size:12px;color:#b91c1c;margin-top:8px;line-height:1.6">⚠️ '+htmlEsc(X131.err)+'</div>';
+  h+='<button data-x131="send" style="'+X119_BIG+';background:'+X131S.g+';color:#fff;font-size:15px'+(X131.busy?";opacity:.6":"")+'">'+(X131.busy?"送っています…":(hard?"残して、SV に伝える":"SV に送る"))+'</button>';
+  h+='<div style="font-size:11px;color:#64748b;line-height:1.7;margin-top:7px">書いた内容は、管理者（SV）だけが見ます。ほかのアポインターには見えません。'+(hard&&X131.policy?'<br>'+x131Link("open","🛡 会社の方針（電話を切ってよいとき）","policy"):"")+'</div>';
+  if(!hard&&F.cls==="feel")h+=x131Outside();
+  return h;
+}
+function x131SentHtml(){
+  var S=X131.sent,h=x131Head(S.kind==="hard"?"残しました":"送りました");
+  h+='<div style="text-align:center;padding:12px 0 2px"><div style="font-size:34px">🤝</div><div style="font-size:15px;font-weight:900;color:'+X131S.g+';margin-top:4px">SV に伝えました</div><div style="font-size:12.5px;color:#334155;line-height:1.8;margin-top:6px">'+(S.want==="app"?"返事は、このアプリのホームに届きます。":(S.want==="call"?"SV から電話します。":"話してくれて、ありがとうございます。"))+(S.ng?"<br>この番号は、NG リストに入れました。もうかけなくて大丈夫です。":"")+'</div></div>';
+  if(S.kind==="hard")h+='<div style="font-size:12.5px;color:#334155;text-align:center;line-height:1.7;margin-top:8px">すぐに次の電話をかけなくて大丈夫です。</div><button data-x131="rest" data-v="5" style="'+X119_BIG+';background:'+X131S.g+';color:#fff;font-size:15px">☕ 5分休む</button><button data-x131="rest" data-v="3" style="'+X119_BIG+';background:'+X131S.bg+';color:'+X131S.g+'">3分休む</button>';
+  h+='<button data-x131="close" style="'+X119_BIG+';background:#f1f5f9;color:#475569">'+(S.kind==="hard"&&V==="call"?"結果の入力に戻る":"閉じる")+'</button>';
+  if(S.kind==="hard"||S.want!=="none")h+=x131Outside();
+  return h;
+}
+function x131When(ms){if(!ms)return "";var t0=x117Today(),k=x112Key(ms);return (k===t0?"きょう":x117Md(k))+" "+x112Hm(ms)}
+function x131ListHtml(){
+  var h=x131Head("📬 これまで・返事");
+  if(X131.busy)h+='<div style="font-size:12px;color:#64748b;margin-top:8px">読み込んでいます…</div>';
+  if(X131.err)h+='<div role="alert" style="font-size:12px;color:#b91c1c;margin-top:8px">⚠️ '+htmlEsc(X131.err)+'</div>';
+  if(!X131.items.length&&!X131.busy&&!X131.err)h+='<div style="font-size:12.5px;color:#64748b;margin-top:10px;line-height:1.7">まだありません。つらい電話や、困ったことがあったら、いつでも残してください。</div>';
+  X131.items.forEach(function(x){
+    h+='<div class="x131It" style="border:1.5px solid #e2e8f0;border-radius:11px;padding:9px 10px;margin-top:8px"><div style="display:flex;gap:6px;align-items:baseline;flex-wrap:wrap"><b style="font-size:12.5px;color:#0f172a">'+(x.kind==="hard"?"😣 ":"✋ ")+htmlEsc(x.clsName)+'</b><span style="flex:1"></span><span style="font-size:10.5px;color:#64748b">'+htmlEsc(x131When(x.at))+'・'+(x.state==="対応済"?"対応済":(x.state==="対応中"?"SV が見ています":"送りました"))+'</span></div>';
+    if(x.company)h+='<div style="font-size:11px;color:#64748b;margin-top:1px">'+htmlEsc(x.company)+'</div>';
+    if(x.text)h+='<div style="font-size:12px;color:#334155;margin-top:3px;white-space:pre-line;line-height:1.6">'+htmlEsc(x.text)+'</div>';
+    if(x.reply)h+='<div class="x131Rep" style="background:'+X131S.bg+';border-radius:9px;padding:7px 9px;margin-top:6px;font-size:12.5px;color:#134e4a;white-space:pre-line;line-height:1.7">↩ '+htmlEsc(x.reply)+'</div>';
+    h+='</div>';
+  });
+  h+='<button data-x131="open" data-v="ask" style="'+X119_BIG+';background:'+X131S.bg+';color:'+X131S.g+'">✋ 新しく相談する</button>';
+  return h+x131Outside();
+}
+function x131Overlay(){
+  if(!x131Me())return "";
+  if(X131.rest)return x131RestHtml();
+  var v=X131.view,h="";
+  if(X131.sent&&(v==="hard"||v==="ask"))h=x131SentHtml();
+  else if((v==="hard"||v==="ask")&&X131.F)h=x131FormHtml();
+  else if(v==="list")h=x131ListHtml();
+  else if(v==="model")h=x131ModelHtml();
+  else if(v==="policy"&&X131.policy)h=x131Head("🛡 会社の方針")+'<div id="x131Pol" style="font-size:13px;color:#1e293b;line-height:1.85;white-space:pre-line;margin-top:8px">'+htmlEsc(X131.policy.text)+'</div>'+x131Outside();
+  return h?x119Wrap("x131View",h,332):"";
+}
+
+/* ── ⑺ お手本の通話 ──
+   音はサーバーから少しずつ受け取り、端末の中だけで鳴らす（保存しない）。画面を描き直しても止まらないように、<audio> は1つだけ、画面の外に置く */
+function x131Models(force){
+  var M=X131.M;if(!x131Real()||M.busy||!GAS||!navigator.onLine)return;
+  if(!force&&Date.now()-M.at<60000)return;
+  M.busy=true;M.err="";
+  directGasPost({type:"model_list",pin:U.pin,ah:x117Ah()},60000).then(function(r){
+    M.busy=false;var res=r&&r.result;
+    if(res&&res.ok){M.list=res.items||[];M.at=Date.now();var t=0;M.list.forEach(function(x){t=Math.max(t,x.at||0)});if(t)sv("model131-"+U.id,t)}
+    else M.err=(res&&res.message)||"読み込めませんでした";
+    if(X131.view==="model")render();
+  }).catch(function(){M.busy=false;M.err="読み込めませんでした（通信）";if(X131.view==="model")render()});
+}
+function x131Au(){
+  var M=X131.M;if(M.au)return M.au;
+  var a=document.createElement("audio");a.preload="auto";a.style.display="none";a.id="x131Au";document.body.appendChild(a);
+  ["play","pause","ended"].forEach(function(e){a.addEventListener(e,x131AuUi)});
+  a.addEventListener("timeupdate",x131AuUi);a.addEventListener("loadedmetadata",x131AuUi);
+  a.addEventListener("error",function(){if(M.url){M.perr="この端末では、この録音を鳴らせませんでした";if(X131.view==="model"||U==="admin")render()}});
+  return (M.au=a);
+}
+function x131AuStop(all){var M=X131.M;if(M.au){try{M.au.pause()}catch(e){}if(all){M.au.removeAttribute("src");if(M.url)try{URL.revokeObjectURL(M.url)}catch(e2){}M.url="";M.id=""}}}
+/* 鳴っているあいだの表示（画面全体は描き直さない） */
+function x131AuUi(){
+  var M=X131.M,a=M.au;if(!a)return;
+  var b=document.getElementById("x131Pp"),s=document.getElementById("x131Seek"),t=document.getElementById("x131Tm"),d=isFinite(a.duration)?a.duration:0;
+  if(b)b.textContent=a.paused?"▶ 聞く":"⏸ 止める";
+  if(s&&document.activeElement!==s){s.max=String(Math.max(1,Math.floor(d)));s.value=String(Math.floor(a.currentTime))}
+  if(t)t.textContent=timerStr(Math.floor(a.currentTime))+" / "+(d?timerStr(Math.floor(d)):"--:--");
+}
+function x131Bytes(b64){var s=atob(b64),n=s.length,u=new Uint8Array(n);for(var i=0;i<n;i++)u[i]=s.charCodeAt(i);return u}
+/* id の通話を受け取って鳴らす。adm：管理者（公開の前でも聞ける） */
+function x131Play(id,adm){
+  var M=X131.M;if(M.load)return;
+  if(M.id===id&&M.url){var a0=x131Au();if(a0.paused)a0.play().catch(function(){});else a0.pause();return}
+  x131AuStop(true);M.id=id;M.perr="";M.pct=0;
+  function go(blob){M.url=URL.createObjectURL(blob);var a=x131Au();a.src=M.url;a.playbackRate=M.rate;a.play().catch(function(){});render();x131AuUi()}
+  if(M.buf[id]){go(M.buf[id]);return}
+  M.load=true;render();
+  var parts=[],off=0,mime="audio/mp4",who=adm?"admin":(U&&U.id);
+  function next(){
+    return directGasPost(adm?{type:"model_get",id:id,offset:off}:{type:"model_get",pin:U.pin,ah:x117Ah(),id:id,offset:off},120000).then(function(r){
+      var res=r&&r.result;if(!(res&&res.ok))throw new Error((res&&res.message)||"録音を受け取れませんでした");
+      parts.push(x131Bytes(res.b64));off=res.offset+res.n;mime=res.mime||mime;M.pct=res.size?Math.round(off*100/res.size):100;
+      var el=document.getElementById("x131Pct");if(el)el.textContent=M.pct+"%";
+      if(!res.eof&&res.n>0)return next();
+    });
+  }
+  next().then(function(){
+    M.load=false;var b=new Blob(parts,{type:mime}),ks=Object.keys(M.buf);if(ks.length>=3)delete M.buf[ks[0]];M.buf[id]=b;
+    if(M.id!==id||(adm?U!=="admin":(!U||U.id!==who||X131.view!=="model")))return;   /* もう閉じた・別の人 */
+    (M.list||[]).forEach(function(x){if(x.id===id)x.heard=true});go(b);
+  }).catch(function(e){M.load=false;M.id=id;M.perr=String(e&&e.message||e).slice(0,120);render()});
+}
+function x131Player(id){
+  var M=X131.M;if(M.id!==id)return "";
+  if(M.load)return '<div style="font-size:12px;color:#3730a3;margin-top:6px">⏳ 録音を受け取っています… <b id="x131Pct">'+M.pct+'%</b></div>';
+  if(M.perr)return '<div role="alert" style="font-size:12px;color:#b91c1c;margin-top:6px">⚠️ '+htmlEsc(M.perr)+'</div>';
+  if(!M.url)return "";
+  var a=x131Au(),d=isFinite(a.duration)?a.duration:0;
+  return '<div class="x131Pl" style="margin-top:7px;background:#eef2ff;border-radius:10px;padding:8px 9px"><input id="x131Seek" type="range" min="0" max="'+Math.max(1,Math.floor(d))+'" value="'+Math.floor(a.currentTime)+'" step="1" aria-label="聞く位置" style="width:100%;accent-color:#4f46e5"><div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin-top:3px"><button data-x131="back10" style="'+X117S.btn+'">⏪ 10秒</button><button id="x131Pp" data-x131="pp" style="'+X117S.btn+';background:#4f46e5;color:#fff;border-color:#4f46e5;min-width:82px">'+(a.paused?"▶ 聞く":"⏸ 止める")+'</button><button data-x131="fwd10" style="'+X117S.btn+'">10秒 ⏩</button><button data-x131="rate" style="'+X117S.btn+'">'+M.rate+'倍</button><span id="x131Tm" style="font-size:11.5px;color:#3730a3;font-variant-numeric:tabular-nums;margin-left:auto">'+timerStr(Math.floor(a.currentTime))+' / '+(d?timerStr(Math.floor(d)):"--:--")+'</span></div></div>';
+}
+function x131ModelHtml(){
+  var M=X131.M,h=x131Head("🎧 お手本の通話");
+  h+='<div style="font-size:11.5px;color:#475569;line-height:1.7;margin-top:4px">SV が選んだ通話です。まねしたい言い方を、1つだけ見つけてみてください。<br>相手の方の情報が入っています。録音・撮影や、社外の人に聞かせることは、しないでください（イヤホンがおすすめです）。</div>';
+  if(!x131Real())h+='<div style="font-size:12px;color:#64748b;margin-top:8px">管理者の確認の画面では出ません。管理画面の「🎧 お手本の通話」で聞けます。</div>';
+  if(M.busy&&!M.list)h+='<div style="font-size:12px;color:#64748b;margin-top:8px">読み込んでいます…</div>';
+  if(M.err)h+='<div role="alert" style="font-size:12px;color:#b91c1c;margin-top:8px">⚠️ '+htmlEsc(M.err)+'</div>';
+  if(M.list&&!M.list.length)h+='<div style="font-size:12.5px;color:#64748b;margin-top:10px">いまは、ありません。</div>';
+  (M.list||[]).forEach(function(x){
+    var on=M.id===x.id&&(M.url||M.load||M.perr);
+    h+='<div class="x131Md" data-id="'+htmlEsc(x.id)+'" style="border:1.5px solid '+(on?"#a5b4fc":"#e2e8f0")+';border-radius:11px;padding:9px 10px;margin-top:8px"><div style="display:flex;gap:6px;align-items:baseline;flex-wrap:wrap"><span style="font-size:10px;font-weight:800;color:#3730a3;background:#eef2ff;border-radius:7px;padding:2px 7px">'+htmlEsc(x.scene)+'</span>'+(x.mine?'<span style="font-size:10px;font-weight:800;color:#166534;background:#dcfce7;border-radius:7px;padding:2px 7px">👏 あなたの通話です</span>':'')+(x.heard?'<span style="font-size:10px;color:#94a3b8">聞きました</span>':'')+'</div><div style="font-size:13.5px;font-weight:800;color:#0f172a;margin-top:4px;line-height:1.5">'+htmlEsc(x.title)+'</div>';
+    if(x.point)h+='<div style="font-size:12px;color:#334155;line-height:1.7;margin-top:2px;white-space:pre-line">👂 '+htmlEsc(x.point)+'</div>';
+    h+=on?x131Player(x.id):"";
+    if(!(M.id===x.id&&M.url)&&!(M.id===x.id&&M.load))h+='<button data-x131="mplay" data-v="'+htmlEsc(x.id)+'" style="'+X117S.btn+';margin-top:7px;padding:10px 14px;background:#eef2ff;border-color:#c7d2fe;color:#3730a3">▶ 聞く（'+(Math.max(0.1,Math.round(x.size/104857.6)/10))+'MB）</button>';
+    h+='</div>';
+  });
+  return h;
+}
+/* 管理者：お手本の通話の登録・公開 */
+function x131MdLoad(){
+  var A=X131.A.M;if(A.busy)return;A.busy=true;A.err="";
+  x131AdmPost({type:"model_admin",action:"list"},60000).then(function(r){A.busy=false;var res=r&&r.result;if(res&&res.ok)A.list=res;else A.err=r&&r.handled?x117Msg(r,"読み込めませんでした"):"サーバーが v131 になっていません";render()}).catch(function(e){A.busy=false;A.err=String(e&&e.message||e).slice(0,100);render()});
+}
+function x131MdForm(o){X131.A.M.form={src:(o&&o.src)||"",who:(o&&o.who)||"",title:"",point:"",scene:"all",agreed:false,label:(o&&o.label)||""};X131.A.M.msg="";X117.adm.open.m131=true;x117Blur()}
+function x131MdAct(body,ok){
+  var A=X131.A.M;if(A.sending)return;A.sending=true;A.msg="";x117Blur();render();
+  x131AdmPost(Object.assign({type:"model_admin"},body),120000).then(function(r){
+    A.sending=false;var res=r&&r.result;
+    if(res&&res.ok){A.msg="✓ "+ok;if(body.action==="add")A.form=null;if(body.id)delete A.ed[body.id];A.list=null;x131MdLoad()}else A.msg="⚠️ "+x117Msg(r,"できませんでした");
+    render();
+  }).catch(function(e){A.sending=false;A.msg="⚠️ "+String(e&&e.message||e).slice(0,100);render()});
+}
+function x131MdScene(path,cur){var S=(X131.A.M.list&&X131.A.M.list.scenes)||{all:"通話の全体"};return '<select data-x117f="'+path+'" data-x117r="1" style="'+X117S.inp+';padding:7px;font-size:12px">'+Object.keys(S).map(function(k){return '<option value="'+k+'"'+(cur===k?" selected":"")+'>'+htmlEsc(S[k])+'</option>'}).join("")+'</select>'}
+function x131ModelCard(){
+  var A=X131.A.M,open=!!X117.adm.open.m131,L=A.list?A.list.items:[],on=L.filter(function(x){return x.on}).length;
+  var h='<div id="x131ModelCard" style="'+X117S.card+'#c7d2fe">'+x117Head("m131","🎧 お手本の通話（v131）","#3730a3",open?"":"よい通話を選んで、アポインター全員がアプリで聞けるようにする（だれの通話かは出ません）",null);
+  if(!open)return h+'</div>';
+  if(!A.list){if(!A.busy&&!A.err)x131MdLoad();return h+'<div style="font-size:11.5px;color:'+(A.err?"#b91c1c":"#64748b")+';margin-top:6px">'+(A.err?"⚠️ "+htmlEsc(A.err)+' <button data-x131="mdLoad" style="'+X117S.btn+'">🔄</button>':"読み込んでいます…")+'</div></div>'}
+  h+='<div style="font-size:10.5px;color:#64748b;line-height:1.7;margin-top:4px">アプリの中だけで聞けます（ドライブのリンクは出ません）。録音の写しを作るので、もとの録音が HDD へ保管されても聞けます。公開 '+on+'件（'+A.list.max+'件まで）。<br>相手の方の情報が入った録音です。会社のプライバシーポリシーの利用目的（応対の品質の向上・研修など）に合うか、確かめてから使ってください。</div>';
+  var F=A.form;
+  if(!F)h+='<div style="margin-top:7px"><button data-x131="mdNew" style="'+X117S.btn+';background:#4f46e5;color:#fff;border-color:#4f46e5">＋ お手本を足す</button> <span style="font-size:10.5px;color:#64748b">「🎙 アポの録音（部長へ）」の「🎧 お手本にする」からも足せます</span></div>';
+  else{
+    h+='<div id="x131MdForm" style="background:#f8fafc;border-radius:11px;padding:10px;margin-top:7px">'+(F.label?'<div style="font-size:12px;font-weight:800;color:#0f172a">'+htmlEsc(F.label)+'</div>':'')+
+      '<label style="'+X117S.lab+'">録音のリンク（ドライブの録音を開いて、アドレスをコピー）</label>'+x117In("v131.A.M.form.src","https://drive.google.com/file/d/…")+
+      '<label style="'+X117S.lab+'">題（アポインターに出ます）</label>'+x117In("v131.A.M.form.title","例：断られたあと、もう一度質問に戻れた通話")+
+      '<label style="'+X117S.lab+'">聞きどころ（アポインターに出ます）</label>'+x117Ta("v131.A.M.form.point","例：1分20秒から。相手の話を受けてから、質問しています",2)+
+      '<div style="display:flex;gap:8px;flex-wrap:wrap"><div style="flex:1;min-width:140px"><label style="'+X117S.lab+'">場面</label>'+x131MdScene("v131.A.M.form.scene",F.scene)+'</div><div style="flex:1;min-width:140px"><label style="'+X117S.lab+'">だれの通話（管理者だけに出ます）</label><select data-x117f="v131.A.M.form.who" data-x117r="1" style="'+X117S.inp+';padding:7px;font-size:12px"><option value="">選ばない</option>'+(STAFF||[]).map(function(s){return '<option value="'+htmlEsc(s.pin)+'"'+(F.who===s.pin?" selected":"")+'>'+htmlEsc(s.nm)+'</option>'}).join("")+'</select></div></div>'+
+      '<label style="display:flex;gap:7px;align-items:center;font-size:12px;margin-top:9px"><input type="checkbox" data-x117f="v131.A.M.form.agreed"'+(F.agreed?" checked":"")+' style="width:18px;height:18px">話している本人の了解をもらいました（名前は出ませんが、声で分かることがあります）</label>'+
+      '<div style="display:flex;gap:6px;margin-top:9px;flex-wrap:wrap"><button data-x131="mdAdd" style="'+X117S.btn+';background:#4f46e5;color:#fff;border-color:#4f46e5">'+(A.sending?"登録しています…":"✓ 登録して公開")+'</button><button data-x131="mdAddOff" style="'+X117S.btn+'">公開しないで登録</button><button data-x131="mdCancel" style="'+X117S.btn+'">やめる</button></div></div>';
+  }
+  if(A.msg)h+='<div style="font-size:11.5px;margin-top:6px">'+htmlEsc(A.msg)+'</div>';
+  L.forEach(function(x){
+    var E=A.ed[x.id];
+    h+='<div class="x131MdA" data-id="'+htmlEsc(x.id)+'" style="border-top:1px dashed #e2e8f0;padding:8px 0;margin-top:6px"><div style="display:flex;gap:6px;align-items:baseline;flex-wrap:wrap"><span style="font-size:10px;font-weight:800;border-radius:7px;padding:2px 7px;background:'+(x.on?"#dcfce7;color:#166534":"#f1f5f9;color:#64748b")+'">'+(x.on?"公開":"非公開")+'</span><b style="font-size:13px;color:#0f172a">'+htmlEsc(x.title)+'</b><span style="font-size:11px;color:#64748b">'+htmlEsc(x.sceneName)+(x.who?"・"+htmlEsc(x.who):"")+'・'+htmlEsc(x131When(x.at))+'</span></div>';
+    if(x.point)h+='<div style="font-size:12px;color:#334155;white-space:pre-line;margin-top:2px">👂 '+htmlEsc(x.point)+'</div>';
+    h+='<div style="font-size:11px;color:#64748b;margin-top:2px">聞いた人：'+(x.heard.length?x.heard.map(function(p){return htmlEsc(p.name)+(p.n>1?" "+p.n+"回":"")}).join("・"):"まだいません")+'</div>'+x131Player(x.id);
+    if(E)h+='<div style="background:#f8fafc;border-radius:10px;padding:8px;margin-top:6px">'+x117In("v131.A.M.ed."+x.id+".title","題")+'<div style="height:5px"></div>'+x117Ta("v131.A.M.ed."+x.id+".point","聞きどころ",2)+'<div style="height:5px"></div>'+x131MdScene("v131.A.M.ed."+x.id+".scene",E.scene)+'<div style="margin-top:6px"><button data-x131="mdSave" data-v="'+htmlEsc(x.id)+'" style="'+X117S.btn+';background:#4f46e5;color:#fff;border-color:#4f46e5">✓ 保存</button> <button data-x131="mdEd" data-v="'+htmlEsc(x.id)+'" style="'+X117S.btn+'">やめる</button></div></div>';
+    h+='<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px"><button data-x131="mplay" data-v="'+htmlEsc(x.id)+'" style="'+X117S.btn+'">▶ 聞く</button><button data-x131="mdOn" data-v="'+htmlEsc(x.id)+'|'+(x.on?0:1)+'" style="'+X117S.btn+'">'+(x.on?"非公開にする":"公開する")+'</button>'+(E?"":'<button data-x131="mdEd" data-v="'+htmlEsc(x.id)+'" style="'+X117S.btn+'">✏️ 直す</button>')+'<button data-x131="mdDel" data-v="'+htmlEsc(x.id)+'" style="'+X117S.btn+';color:#b91c1c">🗑 削除</button></div></div>';
+  });
+  if(!L.length&&!F)h+='<div style="font-size:11.5px;color:#64748b;margin-top:8px">まだありません。</div>';
+  return h+'</div>';
+}
+
+/* ── ⑷ お知らせが2分以内に届く（ハートビートの返事 nt） ── */
+function x131Hb(j){
+  if(!j||!j.nt||!x131Real()||X131.ntBusy)return;
+  var k="nt131-"+U.id;if(ld(k)===j.nt)return;
+  X131.ntBusy=true;var me=U.id,had={};(X117.notices||[]).forEach(function(n){had[n.id]=1});
+  directGasPost({type:"notice_get",pin:U.pin,ah:x117Ah()},40000).then(function(r){
+    X131.ntBusy=false;var res=r&&r.result;
+    if(!(res&&res.ok)||!U||U.id!==me)return;
+    sv(k,j.nt);
+    var rm=x117ReadMap(),L=(res.notices||[]).filter(function(n){return n&&!rm[n.id]}),fresh=L.filter(function(n){return !had[n.id]});
+    X117.notices=L;sv("nt117-"+U.id,L);
+    if(fresh.length){
+      var c=fresh.filter(function(n){return X131_CARE[n.kind]})[0];
+      if(!callBusy()&&!CALL_PENDING)flash(c?(c.kind==="ひとこと"?"💬 SV から、ひとことが届きました":"📬 SV から、返事が届きました"):"🔔 お知らせが届きました");
+      x112Redraw();
+    }
+  }).catch(function(){X131.ntBusy=false});
+}
+
+/* ── 押したとき ── */
+document.addEventListener("click",function(e){
+  var b=e.target&&e.target.closest?e.target.closest("[data-x131]"):null;if(!b)return;
+  var a=b.getAttribute("data-x131"),v=b.getAttribute("data-v")||"";
+  e.preventDefault();
+  if(x131Real()||U==="admin"){
+    if(a==="mplay"){x131Play(v,U==="admin");return}
+    var au=X131.M.au;
+    if(a==="pp"){if(au){if(au.paused)au.play().catch(function(){});else au.pause()}return}
+    if(a==="back10"||a==="fwd10"){if(au){try{au.currentTime=Math.max(0,au.currentTime+(a==="back10"?-10:10))}catch(eT){}x131AuUi()}return}
+    if(a==="rate"){X131.M.rate=X131.M.rate===1?1.25:(X131.M.rate===1.25?1.5:(X131.M.rate===1.5?0.75:1));if(au)au.playbackRate=X131.M.rate;b.textContent=X131.M.rate+"倍";return}
+  }
+  if(U==="admin"){try{x131AdmClick(a,v)}catch(e0){flash("⚠️ "+String(e0&&e0.message||e0).slice(0,80))}return}
+  if(!x131Me())return;
+  if(a==="open"){x131Open(v);return}
+  if(a==="close"){x131Close();return}
+  if(a==="cls"){var F=X131.F;if(!F)return;F.cls=v;X131.err="";if(F.kind==="hard"&&!F.ngTouched)F.ng=v!=="persist"&&v!=="other";x117Blur();render();return}
+  if(a==="send"){x131Send();return}
+  if(a==="rest"){x131Rest(v,X131.sent?"hard":"hint");X131.sent=null;return}
+  if(a==="restEnd"){x131RestEnd();return}
+  if(a==="hintOff"){x131HintOff();return}
+  if(a==="after"){X131.restAfter=Number(v)||3;vib(30);render();return}
+  if(a==="afterOff"){X131.restAfter=0;render();return}
+  if(a==="relog"){x131Relogin();return}
+  if(a==="read"){x117NoticeRead(v);return}
+  if(a==="readList"){x117NoticeRead(v);x131Open("list");return}
+});
+document.addEventListener("input",function(e){if(e.target&&e.target.id==="x131Seek"&&X131.M.au){try{X131.M.au.currentTime=Number(e.target.value)||0}catch(er){}}});
+document.addEventListener("change",function(e){
+  if(e.target&&e.target.id==="x131Seek"){try{e.target.blur()}catch(eb){}return}
+  var t=e.target;if(!t||!t.getAttribute||!X131.F)return;
+  if(t.getAttribute("data-x131c")==="ng"){X131.F.ng=!!t.checked;X131.F.ngTouched=true;return}
+  var w=t.getAttribute("data-x131w");if(w!==null&&w!==undefined&&w!==""){X131.F.want=w;x117Blur();render()}
+});
+/* 新しい版の自動更新：書いているあいだ・休んでいるあいだは、読み込み直さない */
+var x131Upd0=x121UpdSafe;
+x121UpdSafe=function(){try{if(X131.view||X131.rest||X131.busy||X131.restAfter)return false}catch(e){}return x131Upd0()};
+
+/* ══════════ v131 管理者 ══════════ */
+var X131_TPL={hard:["教えてくれて、ありがとうございます。つらい電話でしたね。この会社には、もうかけなくて大丈夫です。","少し休んでから再開してください。きょうは、無理をしなくて大丈夫です。","このあと電話します。出られる時間を教えてください。"],
+  ask:["相談してくれて、ありがとうございます。きょうの夕方に電話しますね。","次の面談で、いっしょに考えましょう。それまでに、気になることがあれば、また送ってください。"],
+  say:["おつかれさまです。お断りが続いていましたね。少し休んでから再開で大丈夫です。","きょうのアポ、おめでとうございます。ていねいな進め方が、よかったです。","いつも丁寧に架電してくれて、ありがとうございます。","10分ほど、電話で話せますか？ 都合のよい時間を教えてください。"]};
+var X131_DIM=[["hour","時間帯"],["dow","曜日"],["result","結果"],["project","案件"],["list","リスト"],["person","担当"],["area","地域"],["nth","何回目の電話か"],["len","通話の長さ"],["step","終話したステップ"],["date","日"],["week","週"],["month","月"]];
+var X131_MET=[["n","架電数"],["hit","つながった割合"],["appo","アポ数"],["rate","アポ率（つながった電話のうち）"],["avg","平均の通話時間"]];
+var X131_PRE=[["つながりやすい時間","dow","hour","hit"],["断りの多い時間","hour","result","n"],["案件ごとの結果","project","result","n"],["何回目でつながるか","nth","result","n"],["地域ごとのアポ率","area","result","rate"],["通話の長さと結果","len","result","n"],["日ごとの推移","date","result","n"]];
+function x131AdmPost(body,ms){return directGasPost(body,ms||90000)}
+/* 管理者の画面を開いたとき：届いている件数だけ、先に読む */
+function x131AdmLoad(force){
+  var A=X131.A;if(A.busy)return;if(A.list&&!force&&Date.now()-A.at<240000)return;
+  A.busy=true;A.err="";
+  x131AdmPost({type:"care_admin",action:"list"},60000).then(function(r){
+    A.busy=false;var res=r&&r.result;
+    if(res&&res.ok){
+      var n0=A.list?A.list.open.length:0;A.list=res;A.at=Date.now();
+      if(!A.E||!A.dirty)x131EdSet(res.cfg);
+      if(res.open.length>n0&&X117.adm.open.c131===undefined)X117.adm.open.c131=true;
+    }else A.err=r&&r.handled?x117Msg(r,"読み込めませんでした"):"サーバーが v131 になっていません（GAS を新しい版にしてください）";
+    render();
+  }).catch(function(e){A.busy=false;A.err=String(e&&e.message||e).slice(0,100);render()});
+}
+function x131EdSet(c){var A=X131.A,m={};(c.calm||[]).forEach(function(p){m[p]=true});A.E={care:c.care!==false,mail:c.mail!==false,restOn:c.restOn!==false,restRefuse:String(c.restRefuse),restMin:String(c.restMin),calm:m,policy:c.policy||"",policyOn:!!c.policyOn};A.dirty=false}
+function x131Board(fresh){
+  var A=X131.A;if(A.bBusy)return;A.bBusy=true;A.bErr="";
+  x131AdmPost({type:"care_admin",action:"board",fresh:!!fresh},120000).then(function(r){
+    A.bBusy=false;var res=r&&r.result;if(res&&res.ok)A.board=res;else A.bErr=x117Msg(r,"読み込めませんでした");render();
+  }).catch(function(e){A.bBusy=false;A.bErr=String(e&&e.message||e).slice(0,100);render()});
+}
+function x131SelfLoad(mode){
+  var A=X131.A;if(A.sBusy)return;A.sBusy=true;
+  x131AdmPost(mode?{type:"self_admin",action:"set",mode:mode}:{type:"self_admin"},60000).then(function(r){A.sBusy=false;var res=r&&r.result;if(res&&res.ok){A.self=res;if(mode)flash(mode==="strict"?"🔐 本人の確認を「必須」にしました":"本人の確認を「見守り」にしました")}render()}).catch(function(e){A.sBusy=false;flash("⚠️ "+String(e&&e.message||e).slice(0,80));render()});
+}
+function x131Cross(){
+  var X=X131.A.X;if(X.busy)return;
+  if(X.row===X.col){X.err="たてと横には、ちがう項目を選んでください";render();return}
+  X.busy=true;X.err="";x117Blur();render();
+  x131AdmPost({type:"cross_tab",row:X.row,col:X.col,who:X.who,project:X.project,from:X.from,to:X.to},180000).then(function(r){
+    X.busy=false;var res=r&&r.result;if(res&&res.ok){X.r=res;X.from=res.from;X.to=res.to}else X.err=x117Msg(r,"集計できませんでした");render();
+  }).catch(function(e){X.busy=false;X.err=String(e&&e.message||e).slice(0,100);render()});
+}
+/* 1マスの値：[架電, つながった, アポ, 通話秒] → 表示する値と、色の濃さに使う数・もとの件数 */
+function x131Val(m,c){
+  if(!c)return {t:"",v:null,n:0};
+  if(m==="n")return {t:String(c[0]),v:c[0],n:c[0]};
+  if(m==="appo")return {t:String(c[2]),v:c[2],n:c[0]};
+  if(m==="hit")return {t:c[0]?Math.round(c[1]*100/c[0])+"%":"",v:c[0]?c[1]/c[0]:null,n:c[0]};
+  if(m==="rate")return {t:c[1]?(Math.round(c[2]*1000/c[1])/10)+"%":"",v:c[1]?c[2]/c[1]:null,n:c[1]};
+  return {t:c[1]?timerStr(Math.round(c[3]/c[1])):"",v:c[1]?c[3]/c[1]:null,n:c[1]};
+}
+function x131CrossHtml(){
+  var X=X131.A.X,R=X.r,sel=function(path,cur,opts,lab){return '<label style="font-size:10.5px;color:#475569;font-weight:700;flex:1;min-width:104px">'+lab+'<select data-x117f="'+path+'" data-x117r="1" style="'+X117S.inp+';padding:7px;font-size:12px;margin-top:2px">'+opts.map(function(o){return '<option value="'+htmlEsc(o[0])+'"'+(String(cur)===String(o[0])?" selected":"")+'>'+htmlEsc(o[1])+'</option>'}).join("")+'</select></label>'};
+  var h='<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px">'+X131_PRE.map(function(p,i){return '<button data-x131="pre" data-v="'+i+'" style="'+X117S.btn+';font-size:10.5px;padding:6px 8px">'+p[0]+'</button>'}).join("")+'</div>';
+  h+='<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px">'+sel("v131.A.X.row",X.row,X131_DIM,"たて")+sel("v131.A.X.col",X.col,X131_DIM,"横")+sel("v131.A.X.who",X.who,[["","全員"]].concat((X131.A.list?X131.A.list.roster:(STAFF||[]).map(function(s){return {pin:s.pin,name:s.nm}})).map(function(p){return [p.pin,p.name]})),"担当")+sel("v131.A.X.project",X.project,[["","すべて"]].concat(((R&&R.projects)||[]).map(function(p){return [p,p]})),"案件")+'</div>';
+  h+='<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end;margin-top:6px"><label style="font-size:10.5px;color:#475569;font-weight:700;flex:1;min-width:120px">から'+x117In("v131.A.X.from","","date",";padding:7px;font-size:12px;margin-top:2px")+'</label><label style="font-size:10.5px;color:#475569;font-weight:700;flex:1;min-width:120px">まで'+x117In("v131.A.X.to","","date",";padding:7px;font-size:12px;margin-top:2px")+'</label><button data-x131="cross" style="'+X117S.btn+';background:#1a237e;color:#fff;border-color:#1a237e;padding:10px 16px">'+(X.busy?"集計しています…":"📊 集計する")+'</button></div>';
+  if(X.err)h+='<div role="alert" style="font-size:11.5px;color:#b91c1c;margin-top:6px">⚠️ '+htmlEsc(X.err)+'</div>';
+  if(!R)return h+'<div style="font-size:11px;color:#64748b;margin-top:7px;line-height:1.6">上のボタンを押すか、たてと横を選んで「集計する」を押してください。日付を空にすると、きょうまでの30日です。</div>';
+  h+='<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:9px">'+X131_MET.map(function(m){var on=X.m===m[0];return '<button data-x131="met" data-v="'+m[0]+'" aria-pressed="'+on+'" style="'+X117S.btn+';font-size:10.5px;padding:6px 8px'+(on?";background:#1a237e;color:#fff;border-color:#1a237e":"")+'">'+m[1]+'</button>'}).join("")+'</div>';
+  var few=X.m==="hit"||X.m==="rate"||X.m==="avg",mx=0;
+  R.cells.forEach(function(r){r.forEach(function(c){var v=x131Val(X.m,c);if(v.v!==null&&(!few||v.n>=10)&&v.v>mx)mx=v.v})});
+  h+='<div style="font-size:10.5px;color:#64748b;margin-top:7px">'+htmlEsc(x117Md(R.from))+'〜'+htmlEsc(x117Md(R.to))+'・架電 '+R.total[0]+'件・つながった '+(R.total[0]?Math.round(R.total[1]*100/R.total[0]):0)+'%・アポ '+R.total[2]+'件'+(R.capped?'・⚠ 件数が多いため、新しい '+R.total[0]+'件までの集計です':'')+(few?'・うすい字は、もとの件数が10件より少ないマス（たまたまの可能性）':'')+'</div>';
+  h+='<div style="overflow-x:auto;margin-top:5px;max-height:460px;overflow-y:auto;border:1px solid #e2e8f0;border-radius:10px"><table id="x131Tab" style="border-collapse:collapse;font-size:11px;min-width:100%"><thead><tr><th style="position:sticky;top:0;left:0;z-index:2;background:#f1f5f9;padding:6px 8px;text-align:left;font-size:10px;color:#475569">'+htmlEsc(R.dims[R.row])+' ＼ '+htmlEsc(R.dims[R.col])+'</th>';
+  R.cols.forEach(function(c){h+='<th style="position:sticky;top:0;background:#f1f5f9;padding:6px 7px;font-size:10px;color:#475569;white-space:nowrap">'+htmlEsc(c.k)+'</th>'});
+  h+='<th style="position:sticky;top:0;background:#e2e8f0;padding:6px 7px;font-size:10px;color:#334155">計</th></tr></thead><tbody>';
+  R.rows.forEach(function(r,i){
+    h+='<tr><th style="position:sticky;left:0;background:#fff;padding:5px 8px;text-align:left;font-weight:700;color:#1e293b;border-top:1px solid #f1f5f9;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="'+htmlEsc(r.k)+'">'+htmlEsc(r.k)+'</th>';
+    R.cells[i].forEach(function(c){var v=x131Val(X.m,c),thin=few&&v.n<10,p=v.v!==null&&mx>0&&!thin?Math.min(1,v.v/mx):0;h+='<td title="'+(c?'架電 '+c[0]+'・つながった '+c[1]+'・アポ '+c[2]:'0件')+'" style="padding:5px 7px;text-align:right;border-top:1px solid #f1f5f9;background:'+(p>0?'rgba(37,99,235,'+(0.06+p*0.5).toFixed(2)+')':'#fff')+';color:'+(thin?"#94a3b8":"#0f172a")+'">'+(v.t||'<span style="color:#cbd5e1">·</span>')+'</td>'});
+    var t=x131Val(X.m,r.t);h+='<td style="padding:5px 7px;text-align:right;border-top:1px solid #f1f5f9;background:#f8fafc;font-weight:800">'+t.t+'</td></tr>';
+  });
+  h+='<tr><th style="position:sticky;left:0;background:#f8fafc;padding:5px 8px;text-align:left;border-top:2px solid #e2e8f0">計</th>';
+  R.cols.forEach(function(c){h+='<td style="padding:5px 7px;text-align:right;border-top:2px solid #e2e8f0;background:#f8fafc;font-weight:800">'+x131Val(X.m,c.t).t+'</td>'});
+  h+='<td style="padding:5px 7px;text-align:right;border-top:2px solid #e2e8f0;background:#e2e8f0;font-weight:900">'+x131Val(X.m,R.total).t+'</td></tr></tbody></table></div>';
+  h+='<div style="display:flex;gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap"><button data-x131="csv" style="'+X117S.btn+'">📥 CSV（この表）</button><span style="font-size:10px;color:#94a3b8;flex:1;min-width:180px;line-height:1.6">つながった＝不在・不通 以外。「何回目の電話か」は、選んだ期間の中で数えます。地域は、電話番号のはじめの2けたで分けています。</span></div>';
+  return h;
+}
+function x131Csv(){
+  var X=X131.A.X,R=X.r;if(!R)return;
+  var q=function(s){s=String(s==null?"":s);if(/^[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'},L=[],mn="";X131_MET.forEach(function(m){if(m[0]===X.m)mn=m[1]});
+  L.push([q(R.dims[R.row]+"＼"+R.dims[R.col]+"（"+mn+"）")].concat(R.cols.map(function(c){return q(c.k)}),[q("計")]).join(","));
+  R.rows.forEach(function(r,i){L.push([q(r.k)].concat(R.cells[i].map(function(c){return q(x131Val(X.m,c).t)}),[q(x131Val(X.m,r.t).t)]).join(","))});
+  L.push([q("計")].concat(R.cols.map(function(c){return q(x131Val(X.m,c.t).t)}),[q(x131Val(X.m,R.total).t)]).join(","));
+  var b=new Blob(["\ufeff"+L.join("\r\n")],{type:"text/csv;charset=utf-8"}),u=URL.createObjectURL(b),a=document.createElement("a");
+  a.href=u;a.download="クロス集計_"+R.dims[R.row]+"_"+R.dims[R.col]+"_"+R.from+"_"+R.to+".csv";document.body.appendChild(a);a.click();setTimeout(function(){try{document.body.removeChild(a);URL.revokeObjectURL(u)}catch(e){}},1500);
+}
+function x131AdmItem(x){
+  var A=X131.A,hard=x.kind==="hard",busy=A.sending===x.id,rc=A.rec[x.id],late=x.state==="未対応"&&A.list.now-x.at>24*3600000;
+  var h='<div class="x131Op" data-id="'+htmlEsc(x.id)+'" style="border:1.5px solid '+(x.state==="対応中"?"#93c5fd":(hard?"#fca5a5":X131S.bd))+';border-radius:11px;padding:9px 10px;margin-top:7px;background:'+(x.state==="対応中"?"#f8fafc":"#fff")+'">';
+  h+='<div style="display:flex;gap:6px;align-items:baseline;flex-wrap:wrap"><b style="font-size:13.5px;color:#0f172a">'+htmlEsc(x.name)+'</b><span style="font-size:12px;font-weight:800;color:'+(hard?"#b91c1c":X131S.g)+'">'+(hard?"😣 ":"✋ ")+htmlEsc(x.clsName)+'</span><span style="flex:1"></span><span style="font-size:11px;color:'+(late?"#b91c1c":"#64748b")+'">'+htmlEsc(x131When(x.at))+'・'+htmlEsc(x.state)+(late?"（1日たちました）":"")+'</span></div>';
+  h+='<div style="font-size:11px;color:#475569;margin-top:2px">返事の希望：<b>'+htmlEsc(x.want==="none"&&hard?"いらない（残すだけ）":(x.wantName||"—"))+'</b>'+(hard?'　／　'+htmlEsc(x.company||"会社名なし")+(x.phone?"　"+htmlEsc(fmtPhone(x.phone)):"")+(/NG/.test(x.num)?"　🚫 NG リストに登録":""):"")+'</div>';
+  if(x.text)h+='<div style="font-size:12.5px;color:#0f172a;background:#f8fafc;border-radius:8px;padding:7px 9px;margin-top:5px;white-space:pre-wrap;word-break:break-word;line-height:1.7">'+htmlEsc(x.text)+'</div>';
+  if(x.reply)h+='<div style="font-size:11.5px;color:#1e3a8a;background:#eff6ff;border-radius:8px;padding:6px 8px;margin-top:5px;white-space:pre-wrap">↩ '+htmlEsc(x.reply)+'</div>';
+  if(hard)h+='<div style="margin-top:5px;font-size:11.5px">'+(rc?(rc.busy?"さがしています…":(rc.found&&/^https:\/\/drive\.google\.com\//.test(rc.url)?'<a href="'+htmlEsc(rc.url)+'" target="_blank" rel="noopener" style="color:#1d4ed8;font-weight:800">▶ 録音を聞く</a>　<span style="color:#64748b">'+htmlEsc(rc.name)+'</span>':'<span style="color:#64748b">'+htmlEsc(rc.message||"録音を開けませんでした")+'</span>')):'<button data-x131="rec" data-v="'+htmlEsc(x.id)+'" style="'+X117S.btn+'">▶ 録音をさがす</button>')+'</div>';
+  h+='<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:6px">'+X131_TPL[hard?"hard":"ask"].map(function(t,i){return '<button data-x131="tpl" data-v="'+htmlEsc(x.id)+'|'+(hard?"hard":"ask")+'|'+i+'" style="'+X117S.btn+';font-size:10.5px;padding:4px 7px">＋'+htmlEsc(t.slice(0,14))+'…</button>'}).join("")+'</div>';
+  h+='<div style="margin-top:4px">'+x117Ta("v131.A.reply."+x.id,"返事（本人のアプリに、2分以内に届きます）",2)+'</div><div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:5px"><button data-x131="reply" data-v="'+htmlEsc(x.id)+'" style="'+X117S.btn+';background:'+X131S.g+';color:#fff;border-color:'+X131S.g+'"'+(busy?" disabled":"")+'>'+(busy?"送っています…":"↩ 返事を送る")+'</button><button data-x131="replyDone" data-v="'+htmlEsc(x.id)+'" style="'+X117S.btn+'"'+(busy?" disabled":"")+'>↩ 送って、対応済にする</button><button data-x131="done" data-v="'+htmlEsc(x.id)+'" style="'+X117S.btn+'"'+(busy?" disabled":"")+'>✓ 対応済にする</button></div></div>';
+  return h;
+}
+function x131CareCard(){
+  var A=X131.A,D=A.list,n=D?D.open.length:0,nh=D?D.open.filter(function(x){return x.kind==="hard"}).length:0,open=!!X117.adm.open.c131;
+  var h='<div id="x131CareCard" style="'+X117S.card+(n?"#f87171":X131S.bd)+'">'+x117Head("c131","🤝 相談・つらい電話・声かけ（v131）"+(n?' <span style="background:#dc2626;color:#fff;border-radius:9px;padding:1px 7px;font-size:11px">'+n+'</span>':''),X131S.g,open?"":(n?"対応がまだのものがあります（つらい電話 "+nh+"・相談 "+(n-nh)+"）":"アポインターからの相談・つらい電話の記録に返事をする／声をかける目安／ひとことを送る"),null);
+  if(!open)return h+'</div>';
+  h+='<div style="display:flex;align-items:center;gap:6px;margin-top:6px"><span style="flex:1;font-size:11px;color:#64748b">'+(A.busy?"読み込んでいます…":(A.err?"⚠️ "+htmlEsc(A.err):(D?x131When(D.now)+" 時点":"")))+'</span><button data-x131="reload" style="'+X117S.btn+'">🔄 読み直す</button></div>';
+  if(!D){if(!A.busy&&!A.err)x131AdmLoad();return h+'</div>'}
+  var SEC=function(t){return '<div style="font-size:12.5px;font-weight:900;color:#0f172a;margin-top:12px;padding-top:8px;border-top:1px solid #e2e8f0">'+t+'</div>'};
+  h+=SEC("📣 対応がまだのもの（"+n+"件）");
+  if(!n)h+='<div style="font-size:11.5px;color:#64748b;margin-top:4px">ありません。</div>';
+  D.open.forEach(function(x){h+=x131AdmItem(x)});
+  if(A.msg)h+='<div style="font-size:11.5px;margin-top:6px;color:#0f172a">'+htmlEsc(A.msg)+'</div>';
+  /* 声をかける目安 */
+  h+=SEC("💬 声をかける目安")+'<div style="font-size:10.5px;color:#64748b;line-height:1.6;margin-top:2px">その人の、いつもとの差で見ています。人どうしをくらべる表ではありません。</div>';
+  var B=A.board;
+  if(!B)h+='<div style="margin-top:6px">'+(A.bBusy?'<span style="font-size:11.5px;color:#64748b">集計しています…</span>':'<button data-x131="board" style="'+X117S.btn+';background:'+X131S.bg+';border-color:'+X131S.bd+';color:'+X131S.g+'">💬 目安を出す</button>'+(A.bErr?' <span style="font-size:11px;color:#b91c1c">⚠️ '+htmlEsc(A.bErr)+'</span>':''))+'</div>';
+  else{
+    h+='<div style="text-align:right;margin-top:4px"><button data-x131="board" data-v="1" style="'+X117S.btn+'">'+(A.bBusy?"⏳":"🔄")+' 目安を新しくする</button></div>';
+    var quiet=[];
+    B.people.forEach(function(p){
+      if(!p.sig.length&&!p.good.length){quiet.push(p);return}
+      var on=A.sayTo===p.pin;
+      h+='<div class="x131Bd" data-pin="'+htmlEsc(p.pin)+'" style="border-top:1px dashed #e2e8f0;padding:8px 0"><div style="display:flex;gap:6px;align-items:baseline;flex-wrap:wrap"><b style="font-size:13px;color:#0f172a">'+htmlEsc(p.name)+'</b><span style="font-size:11px;color:#64748b">'+(p.today?"きょう "+htmlEsc(p.today.first)+"〜"+htmlEsc(p.today.last)+"・架電 "+p.today.n+"件":"きょうは、まだ架電がありません"+(p.lastDay?"（前回 "+htmlEsc(x117Md(p.lastDay))+"）":""))+'</span><span style="flex:1"></span><button data-x131="sayTo" data-v="'+htmlEsc(p.pin)+'" style="'+X117S.btn+'">💬 ひとこと</button></div>';
+      p.sig.forEach(function(s){h+='<div style="font-size:12px;color:#7c2d12;margin-top:2px">・'+htmlEsc(s.t)+'</div>'});
+      p.good.forEach(function(g){h+='<div style="font-size:12px;color:#166534;margin-top:2px">👏 '+htmlEsc(g)+'</div>'});
+      if(p.said)h+='<div style="font-size:10.5px;color:#94a3b8;margin-top:2px">前のひとこと：'+htmlEsc(x131When(p.said.at))+'（'+(p.said.read?"読みました":"まだ読んでいません")+'）</div>';
+      if(on)h+=x131SayHtml(p.pin);
+      h+='</div>';
+    });
+    if(quiet.length)h+='<div style="border-top:1px dashed #e2e8f0;padding:8px 0;font-size:11.5px;color:#64748b;line-height:1.9">いまは、とくにない人：'+quiet.map(function(p){return '<button data-x131="sayTo" data-v="'+htmlEsc(p.pin)+'" style="border:none;background:none;color:#475569;text-decoration:underline;font-family:inherit;font-size:11.5px;padding:2px 4px;cursor:pointer">'+htmlEsc(p.name)+'</button>'}).join("・")+(quiet.some(function(p){return p.pin===A.sayTo})?x131SayHtml(A.sayTo):"")+'</div>';
+  }
+  /* 数・対応済 */
+  var ms=Object.keys(D.months||{}).sort().reverse().slice(0,3);
+  if(ms.length)h+=SEC("📈 月ごとの数")+'<div style="font-size:11.5px;color:#334155;line-height:1.8;margin-top:3px">'+ms.map(function(m){var o=D.months[m],c=Object.keys(o.cls||{}).map(function(k){return htmlEsc(k)+" "+o.cls[k]}).join("・");return "<b>"+(+m.split("-")[1])+"月</b>：つらい電話 "+o.hard+"件"+(c?"（"+c+"）":"")+"・相談 "+o.ask+"件"}).join("<br>")+'</div>';
+  if(D.closed.length){
+    h+='<div style="margin-top:12px;padding-top:8px;border-top:1px solid #e2e8f0"><button data-x131="closed" style="border:none;background:none;color:#475569;font-size:11.5px;font-weight:700;font-family:inherit;padding:0;cursor:pointer">'+(A.closed?"▲":"▼")+' 対応済（新しい '+D.closed.length+'件）</button></div>';
+    if(A.closed)D.closed.forEach(function(x){h+='<div style="font-size:11.5px;color:#475569;padding:5px 0;border-top:1px dashed #e2e8f0;white-space:pre-wrap;word-break:break-word"><b style="color:#0f172a">'+htmlEsc(x.name)+'</b>　'+(x.kind==="hard"?"😣 ":"✋ ")+htmlEsc(x.clsName)+'　'+htmlEsc(x131When(x.at))+(x.text?"\n"+htmlEsc(x.text):"")+(x.reply?"\n↩ "+htmlEsc(x.reply):"")+' <button data-x131="undone" data-v="'+htmlEsc(x.id)+'" style="border:none;background:none;color:#64748b;text-decoration:underline;font-size:10.5px;font-family:inherit;cursor:pointer">未対応に戻す</button></div>'});
+  }
+  return h+'</div>';
+}
+function x131SayHtml(pin){
+  var A=X131.A;
+  return '<div class="x131Say" style="background:'+X131S.bg+';border-radius:10px;padding:8px;margin-top:6px"><div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:5px">'+X131_TPL.say.map(function(t,i){return '<button data-x131="sayTpl" data-v="'+htmlEsc(pin)+'|'+i+'" style="'+X117S.btn+';font-size:10.5px;padding:4px 7px">＋'+htmlEsc(t.slice(0,13))+'…</button>'}).join("")+'</div>'+x117Ta("v131.A.say."+pin,"ひとこと（本人のアプリのホームに、「SV から、ひとこと」と出ます）",2)+'<div style="margin-top:5px"><button data-x131="say" data-v="'+htmlEsc(pin)+'" style="'+X117S.btn+';background:'+X131S.g+';color:#fff;border-color:'+X131S.g+'">'+(A.sending==="say"?"送っています…":"💬 送る")+'</button> <button data-x131="sayTo" data-v="" style="'+X117S.btn+'">やめる</button></div></div>';
+}
+function x131SetCard(){
+  var A=X131.A,open=!!X117.adm.open.s131,S=A.self,E=A.E,h='<div id="x131SetCard" style="'+X117S.card+'#cbd5e1">'+x117Head("s131","🔒 見せ方・本人の確認・ひと休み（v131）","#334155",open?"":"アポインターの画面に出すもの／データの受け取りの確認／ひと休みのすすめ／会社の方針（つらい電話への対応）",null);
+  if(!open)return h+'</div>';
+  var SEC=function(t){return '<div style="font-size:12.5px;font-weight:900;color:#0f172a;margin-top:12px;padding-top:8px;border-top:1px solid #e2e8f0">'+t+'</div>'};
+  h+=SEC("👁 アポインターの画面に出すもの")+'<div style="font-size:11.5px;color:#334155;line-height:1.8;margin-top:3px">✅ 自分の架電数・アポ・ペース・報酬（いつもの自分との差）<br>❌ ほかの人の名前・架電数・アポ数・順位（v131 からは、サーバーも渡しません）<br><span style="color:#64748b">全員の数・順位は、この管理者の画面だけに出ます。</span></div>';
+  h+=SEC("🔐 本人の確認（データの受け取り）");
+  if(!S){h+='<div style="font-size:11.5px;color:#64748b;margin-top:4px">'+(A.sBusy?"読み込んでいます…":"")+'</div>';if(!A.sBusy)x131SelfLoad()}
+  else{
+    var st=S.mode==="strict";
+    h+='<div style="font-size:11.5px;color:#334155;line-height:1.8;margin-top:3px">いま：<b style="color:'+(st?"#166534":"#b45309")+'">'+(st?"必須"+(S.auto?"（自動で切りかわりました）":""):"見守り")+'</b><br>'+(st?"本人が暗証番号でログインしたアプリにだけ、その人のデータ（架電の履歴・リストなど）を渡します。":"いまは、確かめる期間です（まだ必須ではありません。前の版のアプリが止まらないように）。<b>全員のアプリが新しくなったら「必須」にしてください。</b>"+(S.manual?"":"<br>72時間、全員の確認がそろうと、自動で「必須」になります。"))+'</div>';
+    h+='<div style="margin-top:5px;font-size:11.5px">'+S.people.map(function(p){var w=72*3600000,no=p.no&&S.now-p.no<w,ng=p.ng&&S.now-p.ng<w,k=p.ok&&S.now-p.ok<w;return '<div style="display:flex;gap:6px;padding:3px 0;border-top:1px dashed #f1f5f9"><span style="min-width:92px;font-weight:700">'+htmlEsc(p.name)+'</span><span style="flex:1;color:'+(ng||no?"#b45309":(k?"#166534":"#94a3b8"))+'">'+(ng?"⚠ 合わない（ログインし直しが必要）":(no?(Number(String(p.app||"").replace(/[^\d]/g,""))>=131?"⚠ ログインし直しが必要":"⏳ 前の版のアプリ"+(p.app?"（"+htmlEsc(p.app)+"）":"")):(k?"✅ 確認できています":(p.unset?"暗証番号をまだ登録していません":"この3日は、同期がありません"))))+'</span></div>'}).join("")+'</div>';
+    h+='<div style="margin-top:7px"><button data-x131="self" data-v="'+(st?"watch":"strict")+'" style="'+X117S.btn+(st?"":";background:#166534;color:#fff;border-color:#166534")+'">'+(st?"「見守り」に戻す":"🔐 「必須」にする")+'</button>'+(!st&&S.bad.length?' <span style="font-size:11px;color:#b45309">まだの人：'+htmlEsc(S.bad.join("・"))+'</span>':"")+'</div>';
+  }
+  if(!E){if(!A.busy&&!A.list)x131AdmLoad();return h+'</div>'}
+  var ck=function(p,on,t){return '<label style="display:flex;gap:7px;align-items:center;font-size:12px;margin-top:6px"><input type="checkbox" data-x117f="v131.A.E.'+p+'"'+(on?" checked":"")+' style="width:18px;height:18px">'+t+'</label>'};
+  h+=SEC("☕ ひと休みのすすめ")+ck("restOn",E.restOn,"アポインターの画面に、ひと休みをすすめる（続けるも選べます）");
+  h+='<div style="font-size:12px;line-height:2.2;margin-top:2px">お断りが '+x117In("v131.A.E.restRefuse","6","number",";width:64px;display:inline-block;padding:5px")+' 件 続いたとき・休みなしで '+x117In("v131.A.E.restMin","90","number",";width:70px;display:inline-block;padding:5px")+' 分 続けたとき</div>';
+  h+=SEC("🌿 やさしい表示にする人")+'<div style="font-size:10.5px;color:#64748b;line-height:1.6;margin-top:2px">「1時間のコール数が、目安を下回っています」の赤い注意を、やわらかい言い方に変えます（管理者の画面の注意は、これまでどおり）。</div><div style="display:flex;gap:4px 14px;flex-wrap:wrap">'+((A.list&&A.list.roster)||[]).map(function(p){return ck("calm."+p.pin,!!E.calm[p.pin],htmlEsc(p.name))}).join("")+'</div>';
+  h+=SEC("🤝 相談・つらい電話")+ck("care",E.care,"アポインターの画面に「ひとりで抱えない」を出す")+ck("mail",E.mail,"届いたら、メールで知らせる（書いた内容は載せません）");
+  h+=SEC("🛡 会社の方針（つらい電話への対応・相談窓口）")+'<div style="font-size:11px;color:#475569;line-height:1.7;margin-top:2px">'+(E.policyOn?'<b style="color:#166534">公開しています。</b>アポインターの画面の「🛡 会社の方針」に出ています。':'<b style="color:#b45309">まだ公開していません。</b>下の文を読んで、会社に合わせて直してから、公開してください。')+'<br>2026年10月から、カスタマーハラスメントへの対策（方針と相談窓口を決めて、働く人に知らせること など）は、すべての会社の義務です。</div>';
+  if(!E.policy&&A.list&&A.list.draft)h+='<div style="margin-top:5px"><button data-x131="draft" style="'+X117S.btn+'">📝 下書きを入れる</button></div>';
+  h+='<div style="margin-top:5px">'+x117Ta("v131.A.E.policy","会社の方針・電話を切ってよいとき・相談の窓口・約束",E.policy?14:4)+'</div>';
+  h+='<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center"><button data-x131="save" style="'+X117S.btn+';background:#4f46e5;color:#fff;border-color:#4f46e5">'+(A.cfgBusy?"保存しています…":"✓ 設定を保存")+'</button><button data-x131="pub" data-v="'+(E.policyOn?"0":"1")+'" style="'+X117S.btn+(E.policyOn?"":";background:#166534;color:#fff;border-color:#166534")+'">'+(E.policyOn?"方針を非公開にする":"🛡 方針を公開する")+'</button>'+(A.cfgMsg?'<span style="font-size:11px">'+htmlEsc(A.cfgMsg)+'</span>':'')+'</div>';
+  return h+'</div>';
+}
+function x131AdminTop(){
+  if(U!=="admin")return "";
+  try{return x131CareCard()}catch(e){return x117Err("v131 相談・つらい電話",e)}
+}
+function x131AdminCards(){
+  if(U!=="admin")return "";
+  var h="";
+  try{var o=!!X117.adm.open.x131;h+='<div id="x131CrossCard" style="'+X117S.card+'#a5b4fc">'+x117Head("x131","📊 クロス集計（v131）","#3730a3",o?"":"時間帯×曜日・案件×結果・地域×アポ率・何回目でつながるか など、2つの項目をかけ合わせて見る",null)+(o?x131CrossHtml():"")+'</div>'}catch(e2){h+=x117Err("v131 クロス集計",e2)}
+  try{h+=x131ModelCard()}catch(e4){h+=x117Err("v131 お手本の通話",e4)}
+  try{h+=x131SetCard()}catch(e3){h+=x117Err("v131 設定",e3)}
+  return h;
+}
+function x131CfgSave(extra,ok){
+  var A=X131.A,E=A.E;if(!E||A.cfgBusy)return;
+  x117Blur();A.cfgBusy=true;A.cfgMsg="";render();
+  var v={care:!!E.care,mail:!!E.mail,restOn:!!E.restOn,restRefuse:E.restRefuse,restMin:E.restMin,calm:Object.keys(E.calm).filter(function(p){return E.calm[p]}),policy:E.policy};
+  Object.keys(extra||{}).forEach(function(k){v[k]=extra[k]});
+  x131AdmPost({type:"v131_cfg",action:"set",values:v},60000).then(function(r){
+    A.cfgBusy=false;var res=r&&r.result;
+    if(res&&res.ok){x131EdSet(res.cfg);if(A.list)A.list.cfg=res.cfg;A.cfgMsg="✓ "+ok+"（アポインターの画面には、次の同期で出ます）"}else A.cfgMsg="⚠️ "+x117Msg(r,"保存できませんでした");
+    render();
+  }).catch(function(e){A.cfgBusy=false;A.cfgMsg="⚠️ "+String(e&&e.message||e).slice(0,100);render()});
+}
+function x131AdmAct(body,ok){
+  var A=X131.A;if(A.sending)return;
+  A.sending=body.id||"say";A.msg="";x117Blur();render();
+  x131AdmPost(Object.assign({type:"care_admin"},body),60000).then(function(r){
+    A.sending="";var res=r&&r.result;
+    if(res&&res.ok){A.msg="✓ "+ok;if(body.action==="reply")delete A.reply[body.id];if(body.action==="say"){delete A.say[body.pin];A.sayTo="";A.board=null;flash("💬 送りました");x131Board(true)}else x131AdmLoad(true)}
+    else A.msg="⚠️ "+x117Msg(r,"できませんでした");
+    render();
+  }).catch(function(e){A.sending="";A.msg="⚠️ "+String(e&&e.message||e).slice(0,100);render()});
+}
+function x131AdmClick(a,v){
+  var A=X131.A,X=A.X,p;
+  if(a==="reload"){A.msg="";x117Blur();x131AdmLoad(true);render();return}
+  if(a==="closed"){A.closed=!A.closed;render();return}
+  if(a==="tpl"){p=v.split("|");var t=X131_TPL[p[1]][Number(p[2])],cur=String(A.reply[p[0]]||"");A.reply[p[0]]=cur?cur+"\n"+t:t;x117Blur();render();return}
+  if(a==="reply"||a==="replyDone"){var tx=String(A.reply[v]||"").trim();if(!tx){flash("⚠️ 返事の内容を入れてください");return}x131AdmAct({action:"reply",id:v,text:tx,done:a==="replyDone"},a==="replyDone"?"返事を送って、対応済にしました":"返事を送りました");return}
+  if(a==="done"||a==="undone"){x131AdmAct({action:"state",id:v,state:a==="done"?"対応済":"未対応"},a==="done"?"対応済にしました":"未対応に戻しました");return}
+  if(a==="rec"){A.rec[v]={busy:true};render();x131AdmPost({type:"care_admin",action:"rec",id:v},90000).then(function(r){A.rec[v]=(r&&r.result)||{found:false,message:"さがせませんでした"};render()}).catch(function(e){A.rec[v]={found:false,message:"さがせませんでした："+String(e&&e.message||e).slice(0,60)};render()});return}
+  if(a==="board"){x131Board(v==="1");render();return}
+  if(a==="sayTo"){A.sayTo=A.sayTo===v?"":v;x117Blur();render();return}
+  if(a==="sayTpl"){p=v.split("|");A.say[p[0]]=X131_TPL.say[Number(p[1])];x117Blur();render();return}
+  if(a==="say"){var s=String(A.say[v]||"").trim();if(!s){flash("⚠️ ひとことを入れてください");return}x131AdmAct({action:"say",pin:v,text:s},"ひとことを送りました");return}
+  if(a==="self"){if(v==="strict"&&A.self&&A.self.bad.length&&!confirm("まだ確認できていない人がいます（"+A.self.bad.join("・")+"）。\n「必須」にすると、その人は、アプリを開き直してログインするまで同期できません。\n\n「必須」にしますか？"))return;x131SelfLoad(v);render();return}
+  if(a==="pre"){var q=X131_PRE[Number(v)];X.row=q[1];X.col=q[2];X.m=q[3];x131Cross();return}
+  if(a==="cross"){x131Cross();return}
+  if(a==="met"){X.m=v;render();return}
+  if(a==="csv"){x131Csv();return}
+  var M=A.M;
+  if(a==="mdLoad"){M.err="";x131MdLoad();render();return}
+  if(a==="mdNew"){x131MdForm();render();return}
+  if(a==="mdFrom"){p=v.split("|");var wp="";(STAFF||[]).forEach(function(s){if(s.nm===p[1])wp=s.pin});x131MdForm({src:p[0],who:wp,label:p.slice(1).join("・")});render();setTimeout(function(){var el=document.getElementById("x131ModelCard");if(el)el.scrollIntoView({block:"start"})},60);return}
+  if(a==="mdCancel"){M.form=null;x117Blur();render();return}
+  if(a==="mdAdd"||a==="mdAddOff"){x117Blur();var F=M.form||{};x131MdAct({action:"add",src:F.src,who:F.who,title:F.title,point:F.point,scene:F.scene,agreed:F.agreed===true,on:a==="mdAdd"},a==="mdAdd"?"登録して、公開しました（アポインターのホームには、次の同期で出ます）":"登録しました（公開は、まだです）");return}
+  if(a==="mdOn"){p=v.split("|");x131MdAct({action:"set",id:p[0],on:p[1]==="1"},p[1]==="1"?"公開しました":"非公開にしました");return}
+  if(a==="mdEd"){if(M.ed[v])delete M.ed[v];else (M.list?M.list.items:[]).forEach(function(x){if(x.id===v)M.ed[v]={title:x.title,point:x.point,scene:x.scene}});x117Blur();render();return}
+  if(a==="mdSave"){x117Blur();var E2=M.ed[v];if(E2)x131MdAct({action:"set",id:v,title:E2.title,point:E2.point,scene:E2.scene},"直しました");return}
+  if(a==="mdDel"){if(confirm("このお手本を削除しますか？（アプリ用の写しだけを消します。もとの録音は、そのままです）"))x131MdAct({action:"del",id:v},"削除しました");return}
+  if(a==="draft"){if(A.E&&A.list){A.E.policy=A.list.draft;A.dirty=true;x117Blur();render()}return}
+  if(a==="save"){x131CfgSave({},"保存しました");return}
+  if(a==="pub"){
+    if(v==="1"){if(!String((A.E&&A.E.policy)||"").trim()){flash("⚠️ 方針の文を入れてください");return}if(!confirm("この文を、会社の方針として、アポインター全員の画面に出します。\n内容を読んで、会社に合っていることを確かめましたか？"))return}
+    x131CfgSave({policyOn:v==="1"},v==="1"?"方針を公開しました":"方針を非公開にしました");return;
+  }
+}
+document.addEventListener("input",function(e){var t=e.target;if(t&&t.getAttribute&&/^v131\.A\.E\./.test(t.getAttribute("data-x117f")||""))X131.A.dirty=true},true);
 
 /* 初期描画 */
 render();

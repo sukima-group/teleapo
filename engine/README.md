@@ -13,6 +13,7 @@ npm test                           # 自動テスト（38件）
 npm i --no-save playwright-core@1 && node test-e2e/pwa-x127.e2e.mjs .. /usr/bin/google-chrome   # アプリとの通しのテスト（21件）
 node test-e2e/pwa-x129.e2e.mjs .. /usr/bin/google-chrome   # アプリの休業日・不在の日・一部だけの日（20件）
 node test-e2e/pwa-x130.e2e.mjs .. /usr/bin/google-chrome   # アプリのアポの録音を部長へ（22件）
+node test-e2e/pwa-x131.e2e.mjs .. /usr/bin/google-chrome   # アプリの、ほかの人の数字を見せない・相談・ひと休み・お手本・集計（24件）
 node test/sim/device-sim.js --engine http://localhost:8787 --code ABCD2345   # 発信アプリのまね（実機が無いとき）
 ```
 

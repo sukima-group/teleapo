@@ -38,5 +38,7 @@ jobs:
         run: node test-e2e/pwa-x129.e2e.mjs .. "$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"
       - name: アプリ（index.html v130）のアポの録音を部長へ（録音を並べる・この通話の録音・部長へ送る・並ばないときの直し方）を、Chrome で確かめる
         run: node test-e2e/pwa-x130.e2e.mjs .. "$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"
+      - name: アプリ（index.html v131）の、ほかの人の数字を見せない・つらい電話と相談・ひと休み・お手本の通話・クロス集計を、Chrome で確かめる
+        run: node test-e2e/pwa-x131.e2e.mjs .. "$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"
       - name: 管理画面の「👂 聞く・💬 ささやく」を、Chrome で確かめる
         run: node test-e2e/console-coach.e2e.mjs "$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"

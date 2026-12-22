@@ -1,5 +1,8 @@
 // ==========================================
 // 川嶋メソッド テレアポ管理 — GAS完全版 v120
+// v131（2026-12-22）：⑴ アポインターへの要求には、ほかの人の架電数・アポ数・順位を返さない（v128 の「いまの1位」はやめた。fetch_rank は自分の数だけ・kpi_summary は本人の分だけ）
+//       ⑵ つらい電話の記録・SV に相談（care_add・care_mine。管理者は care_admin で返事・対応済・録音をさがす）。内容は管理者用のスプレッドシートだけに置く
+//       ⑶ 声をかける目安（本人のふだんとの差）・ひとこと ⑷ クロス集計（cross_tab）⑸ 本人の確認（self_admin）⑹ 設定（v131_cfg）⑺ お知らせが2分以内に届く（notice_get）⑻ お手本の通話（model_list・model_get・model_admin）
 // v130（2026-12-22）：アポの録音を、部長へ。⑴ apo_rec_list：きのう・きょう会社のドライブへ保存した録音の一覧（スマホから消えた録音も選べる）
 //       ⑵ apo_rec_send：選んだ録音をドライブで探し、部長（アポ報告の送り先）へメールで送る（20MB まで録音を付ける・リンクも書く）。
 //       アポイントの行の「録音送付」を「送付済」に。同じ録音は2回送らない ⑶ 送った記録は「アポの録音（部長へ）」シート
@@ -226,8 +229,7 @@ var CONFIG = {
     { pin: "097", name: "阿部竜彦", sh: "阿部" }
   ],
   // 過去に在籍した方（PINの再利用の確認、旧シートの退避、旧方式の録音転送に使う）
-  // v128: アポインターの画面の「いまの1位（架電数）」を数えるチーム（この PIN の中で、いちばん多い人だけを返す）
-  RANK_TEAM: { name: "テレアポ事業部3課3係 伊東チーム", pins: ["114", "101", "093", "103"] },
+  // v131: v128 の「いまの1位（架電数）」のチームの設定（RANK_TEAM）は、やめた（アポインターには、ほかの人の数を返さない）
   FORMER_MEMBERS: [
     { pin: "093", name: "坂上順子", sh: "坂上", email: "" },
     { pin: "095", name: "石河巧", sh: "石河", email: "" },     // v128（v125 で退職。PIN は 水落友美 さんへ）
@@ -316,7 +318,7 @@ var CONFIG = {
 var SHEET_ID = CONFIG.SHEET_ID;
 var ADMIN_SHEET_ID = CONFIG.ADMIN_SHEET_ID;
 // v95: この GAS がどの版で、どの機能に対応しているか
-var GAS_VERSION = "v130";
+var GAS_VERSION = "v131";
 var GAS_FEATURES = ["ping","ext_bulk_configure","ext_config_audit","ext_spread_setup",
   "ext_run_everyone","rec_upload_session","rec_collect","kanri_wb_install","nightly_run",
   "ext_prepare","pl_dashboard","pl_ledger","pl_projects","pl_bank","pl_quality","pl_bank_drive","jp_holidays",   // v105-107: 収支・損益・銀行明細
@@ -342,7 +344,8 @@ var GAS_FEATURES = ["ping","ext_bulk_configure","ext_config_audit","ext_spread_s
   "leave_v126",   // v126（当日・前日の休みの申請は、休む理由が必要）
   "rank_v128", "roster_v128",   // v128（いまの1位＝チームの架電数だけ・名簿に2名）
   "cal_v129", "cal_lock_v129", "biz_v129",   // v129（休業の時刻・不在の日のシフト登録不可・エンジンへ休業の時間・営業日の計算に休業日）
-  "apo_rec_v130", "apo_rec_list_v130", "apo_rec_auto_v130"];   // v130（アポの録音を、アプリの1タップで部長へ・保存済みの録音の一覧・電話番号が同じ録音を自動で部長へ）
+  "apo_rec_v130", "apo_rec_list_v130", "apo_rec_auto_v130",   // v130（アポの録音を、アプリの1タップで部長へ・保存済みの録音の一覧・電話番号が同じ録音を自動で部長へ）
+  "private_v131", "care_v131", "board_v131", "cross_v131", "self_v131", "model_v131"];   // v131（ほかの人の数字を返さない・つらい電話と相談・声をかける目安・クロス集計・本人の確認・お手本の通話）
 // 名簿（稼働中）→ PIN・氏名・姓・メール。起動時に「アポインター名簿」シートの内容で置き換わる（rosterApply_）
 var PIN_MAP = {}, FULL_NAME_MAP = {}, STAFF_EMAILS = {};
 (function () {
@@ -426,64 +429,9 @@ function doGet(e) {
         timestamp: new Date().toISOString()
       })).setMimeType(ContentService.MimeType.JSON);
     }
-    var pin = e.parameter.pin;
-    var sheetName = PIN_MAP[pin];
-
-    if (!sheetName) {
-      return ContentService.createTextOutput(
-        JSON.stringify({error: "不明なPIN: " + pin})
-      ).setMimeType(ContentService.MimeType.JSON);
-    }
-
-    var ss = SpreadsheetApp.openById(SHEET_ID);
-    var sheet = ss.getSheetByName(sheetName);
-
-    if (!sheet) {
-      // v46: 新メンバーの初回ログイン - シートを自動作成し「リスト未登録」として正常応答 (エラーにしない)
-      try { if (sheetName) { sheet = ss.insertSheet(sheetName); writeListHeader_(sheet); } } catch (mkErr) {}
-      return ContentService.createTextOutput(
-        JSON.stringify({error: "データが空です", created: true, rows: [], cm: {}})
-      ).setMimeType(ContentService.MimeType.JSON);
-    }
-
-    var data = sheet.getDataRange().getValues();
-    if (data.length < 2) {
-      return ContentService.createTextOutput(
-        JSON.stringify({error: "データが空です", rows: [], cm: {}})
-      ).setMimeType(ContentService.MimeType.JSON);
-    }
-
-    var hdr = data[0];
-    var rows = [];
-    for (var i = 1; i < data.length; i++) {
-      var hasContent = false;
-      for (var j = 0; j < data[i].length; j++) {
-        if (data[i][j] !== "") { hasContent = true; break; }
-      }
-      if (hasContent) rows.push(data[i]);
-    }
-
-    var lh = hdr.map(function(h) { return String(h).toLowerCase(); });
-    function findCol(patterns) {
-      for (var i = 0; i < lh.length; i++) {
-        for (var j = 0; j < patterns.length; j++) {
-          if (lh[i].indexOf(patterns[j]) >= 0) return i;
-        }
-      }
-      return -1;
-    }
-
-    var cm = {
-      co: findCol(["施設", "会社", "法人", "名称", "名前"]),
-      ph: findCol(["電話", "tel", "番号"]),
-      pe: findCol(["担当", "氏名", "施設長"]),
-      ad: findCol(["住所", "所在地"]),
-      src: findCol(["元行"]),   // v49: 元スプレッドシートの行番号（あれば確実に突合できる）
-      lid: findCol(["リストid"])   // v108: リストID（どのリストからかけた電話かを架電結果に残す）
-    };
-
+    // v131: 古い版のアプリ（v17 まで）のための「?pin=」の受け取りは、やめた（リストは、アプリの同期だけで渡す）
     return ContentService.createTextOutput(
-      JSON.stringify({rows: rows, cm: cm})
+      JSON.stringify({error: "このアドレスでは、リストを返しません。アプリからお使いください", rows: [], cm: {}})
     ).setMimeType(ContentService.MimeType.JSON);
 
   } catch (err) {
@@ -569,7 +517,8 @@ function doPost(e) {
       "prev_get",   // v114
       "hours_get", "zoom_status",   // v115
       "cal_lock",   // v129
-      "apo_rec_list"];   // v130
+      "apo_rec_list",   // v130
+      "care_mine", "notice_get", "cross_tab", "model_list", "model_get"];   // v131
     var idemOn = !!(d.clientReqId && READ_ONLY_TYPES.indexOf(d.type) < 0);
     if (idemOn) {
       var idempSeen = idemSeen_(d.clientReqId);
@@ -629,6 +578,9 @@ function doPostRoute_(d) {
     // v122: 稼働前リスト（再アポ取得・契約書回収）・報酬の初期値（v122 のご依頼）
     // v123: 録音のHDD保管・スマホの報告（見ているフォルダ）・点検（録音が見つからない）
     // v124: 通話の録音の AI 分析・きょうの振り返り
+    // v131: つらい電話・相談・声をかける目安・クロス集計・設定／本人のデータを読む要求の、本人の確認
+    var v131Res = v131Handle_(d);
+    if (v131Res) return v131Res;
     // v130: アポの録音を部長へ（apo_rec_list・apo_rec_send）
     var v130Res = v130Handle_(d);
     if (v130Res) return v130Res;
@@ -817,6 +769,8 @@ function doPostRoute_(d) {
       try { result.v123 = v123FetchExtras_(d.pin); } catch (e123) { result.v123 = { v: 123, error: String(e123) }; }
       // v124: 通話のAI分析が動いているか（アプリが、録音を送ったあと・退勤のあとに ai_tick を呼ぶ）
       try { result.v124 = v124FetchExtras_(d.pin); } catch (e124) { result.v124 = { v: 124, error: String(e124) }; }
+      // v131: つらい電話・相談・ひと休みのすすめ・やさしい表示・会社の方針（公開したとき）
+      try { result.v131 = v131FetchExtras_(d.pin); } catch (e131) { result.v131 = { v: 131, error: String(e131) }; }
 
       // v28: NGリスト (全アポインター共有) - 最新2000件
       try {
@@ -1339,17 +1293,23 @@ function doPostRoute_(d) {
         }
         var auHash = auRow ? String(auRows[auRow - 1][2] || "") : "";
         if (d.type === "auth_status") return jsonOut_({ status: "ok", set: !!auHash });
-        if (d.type === "auth_check") return jsonOut_({ status: "ok", ok: !!auHash && auHash === String(d.hash || "") });
+        if (d.type === "auth_check") {
+          var auOk131 = !!auHash && auHash === String(d.hash || "");
+          if (auHash && !auOk131) { try { self131Miss_(auPin); } catch (e131m) {} }   // v131: 間違いが続いたら、返事をゆっくりにして管理者へ知らせる
+          return jsonOut_({ status: "ok", ok: auOk131 });
+        }
         if (d.type === "auth_set") {
           if (auHash) return jsonOut_({ status: "error", code: "already", message: "設定済みです" });
           var auName = FULL_NAME_MAP[auPin] || d.name || "";
           if (auRow) auSh.getRange(auRow, 1, 1, 4).setValues([[asText_(auPin), auName, d.hash || "", new Date()]]);
           else auSh.appendRow([asText_(auPin), auName, d.hash || "", new Date()]);
+          self131HashClear_(auPin);   // v131
           logAudit("暗証番号設定", auName || auPin, "PIN:" + auPin, "");
           return jsonOut_({ status: "ok" });
         }
         // auth_reset：本人の行の暗証番号をすべて空にする（次回ログインで設定し直す）
         auOwned.forEach(function (rn) { auSh.getRange(rn, 3).setValue(""); });
+        self131HashClear_(auPin);   // v131
         logAudit("暗証番号リセット", "管理者", (FULL_NAME_MAP[auPin] || auPin) + " (PIN:" + auPin + ")", auOwned.length + "行");
         return jsonOut_({ status: "ok", cleared: auOwned.length });
       } catch (auErr) {
@@ -4995,7 +4955,9 @@ function recHandle_(d) {
       return J(sm.ok ? { status: "ok", handled: true, result: sm } : { status: "error", handled: true, message: sm.message });
     }
     if (d.type === "kpi_summary") {
-      return J({ status: "ok", handled: true, result: kpiSummary(d.pin || "", d.days || 30) });
+      var kp131 = kpi131_(d);   // v131: アポインターの要求には、本人の分だけ
+      if (!kp131.ok) return J({ status: "error", handled: true, code: "pin", message: "従業員番号を確認できません" });
+      return J({ status: "ok", handled: true, result: kpiSummary(kp131.pin, d.days || 30) });
     }
     if (d.type === "kpi_target_set") {
       kpiTargetsWrite_(d.pin, d.target || {});
@@ -10955,6 +10917,7 @@ function liveStatusUpdate_(d) {
     out.skewSec = skew;
     if (pin && devMs) skewPut_(pin, skew);       // 送信時刻を付けない古い版の画面からの記録を、この値で補正する
     try { if (pin && FULL_NAME_MAP[pin]) out.list = listMeta_(pin); } catch (eLm) {}
+    try { if (pin && FULL_NAME_MAP[pin]) out.nt = CacheService.getScriptCache().get("nt131:" + pin) || ""; } catch (eNt) {}   // v131: いちばん新しいお知らせの番号（変わっていれば、アプリが取りに来る）
     try { out.cal = calForClient_(); out.rules = rulesGet_(); } catch (eCal) {}   // v112: 管理者が登録した SV不在・休業・架電ルールを、次のハートビートで画面へ
     var lvSh = ensureSheet(SpreadsheetApp.openById(ADMIN_SHEET_ID), "現況", LIVE_HEADER);
     var vals = lvSh.getDataRange().getValues(), row = -1;
@@ -11075,26 +11038,12 @@ function liveFetch_() {
   return { status: "ok", live: live, timestamp: new Date().toISOString(), serverAgg: true, gasVersion: GAS_VERSION, warnings: warnings, pace: pc122,
     server: { date: srv.date, at: srv.at, scanned: srv.scanned, dups: srv.dups } };
 }
-// アポインター用：いまの1位（架電数）。v128：チーム（CONFIG.RANK_TEAM）の中で、いちばん架電数が多い人と、自分の数だけ。
-//   アポの数・順位・2位より下は返さない（全員の現況は、これまでどおり管理者だけが見られる）
+// アポインター用：きょうの自分の架電数だけ（v131）。ほかの人の名前・架電数・アポ数・順位・人数は返さない
+//   v128〜v130 のアプリは「いまの1位」を出そうとするが、top が空なので、だれも出ない（自分の数だけが出る）
 function liveRank_(pin) {
-  var p = rosterNormPin_(pin), srv = liveToday_(false), arr = [], team = rank128Team_();
-  Object.keys(srv.people).forEach(function (nm) {
-    var s = srv.people[nm];
-    if (!s.pin || !FULL_NAME_MAP[s.pin]) return;
-    arr.push({ pin: s.pin, name: nm, resultCount: s.total });
-  });
-  arr.sort(function (a, b) { return (b.resultCount - a.resultCount) || (a.pin < b.pin ? -1 : 1); });
-  var mine = null;
-  arr.forEach(function (x) { if (x.pin === p) mine = x; });
-  var pool = team.pins.length ? arr.filter(function (x) { return team.pins.indexOf(x.pin) >= 0; }) : arr;
-  var top = pool.length && pool[0].resultCount > 0 ? pool[0] : null;
-  function pub(x) { return { name: x.name, pin: x.pin === p ? x.pin : "", resultCount: x.resultCount }; }
-  return { v128: true, team: team.name, top: top ? [pub(top)] : [], me: mine ? pub(mine) : null, date: srv.date };
-}
-function rank128Team_() {
-  var t = CONFIG.RANK_TEAM || {};
-  return { name: String(t.name || ""), pins: (t.pins || []).map(function (x) { return rosterNormPin_(x); }).filter(function (x) { return !!x; }) };
+  var p = rosterNormPin_(pin), srv = liveToday_(false), me = null;
+  Object.keys(srv.people).forEach(function (nm) { var s = srv.people[nm]; if (s.pin === p && FULL_NAME_MAP[p]) me = { name: nm, pin: p, resultCount: s.total }; });
+  return { v128: true, v131: true, team: "", top: [], me: me, date: srv.date };
 }
 // 管理者用：1人・1日の集計の点検（なぜ数字が合わないのかを、記録そのものから確かめる）
 //   記録ID（CID＝端末が保存した瞬間の世界時刻）を日本時間に直した時刻と、シートに書かれた時刻を比べる。
@@ -11540,7 +11489,9 @@ var ADMIN_ONLY_TYPES = (function () {
    // v124（通話のAI分析の設定・API キー・テスト・判定の見直し。本人の ai_tick・ai_my・ai_ack は、本人の暗証番号で確かめる）
    "ai_admin " +
    // v130（アポの録音を部長へ：アポごとの届いたか・自動で送るの入切）
-   "apo_rec_admin ").split(" ").forEach(function (t) { if (t) o[t] = true; });
+   "apo_rec_admin " +
+   // v131（相談・つらい電話の一覧と返事・声をかける目安・クロス集計・本人の確認・設定・お手本の通話の登録）
+   "care_admin cross_tab self_admin v131_cfg model_admin ").split(" ").forEach(function (t) { if (t) o[t] = true; });
   return o;
 })();
 
@@ -17009,10 +16960,11 @@ function v112SetupCheck() {
   var t124 = v124SelfTest();
   Logger.log("㉚ v124 の自己点検（通話のAI分析）: " + (t124.pass === t124.total ? "すべて合格" : "不合格 " + t124.failed.join("・")));
   try { var t125 = v125SelfTest(); Logger.log("㉝ v125 の自己点検（退職の手続き・OA機器の10項目・後処理の時間・記録からの振り返り）: " + (t125.pass === t125.total ? "すべて合格" : "不合格 " + t125.failed.join("・"))); } catch (eT125) { Logger.log("㉝ v125: " + eT125); }
+  try { var t131 = v131SelfTest(); Logger.log("㊵ v131 の自己点検（ほかの人の数字を見せない・相談・声かけ・クロス集計・本人の確認）: " + (t131.pass === t131.total ? "すべて合格" : "不合格 " + t131.failed.join("・"))); } catch (e131) { Logger.log("㊵ v131 の自己点検：" + e131); }
   try { var t130 = v130SelfTest(); Logger.log("㊴ v130 の自己点検（アポの録音を部長へ）: " + (t130.pass === t130.total ? "すべて合格" : "不合格 " + t130.failed.join("・"))); } catch (e130) { Logger.log("㊴ v130 の自己点検：" + e130); }
   try { var t129 = v129SelfTest(); Logger.log("㊲ v129 の自己点検（休業の時刻・不在の日のシフト登録不可・営業日）: " + (t129.pass === t129.total ? "すべて合格" : "不合格 " + t129.failed.join("・"))); } catch (e129) { Logger.log("㊲ v129 の自己点検：" + e129); }
   try { var sd129 = cal129SeedInfo_(); Logger.log("㊳ v129 のご依頼の予定（休業・不在）：" + (sd129 ? "登録 " + sd129.added.length + "件・前からある " + sd129.skipped.length + "件・置き換え " + sd129.replaced.length + "件（" + sd129.at + "）" : (cal129SeedItems_().length ? "まだ（次の要求で登録します）" : "なし（公開版）"))); } catch (eS129) { Logger.log("㊳ v129: " + eS129); }
-  try { var t128 = v128SelfTest(); Logger.log("㊱ v128 の自己点検（いまの1位・名簿に2名）: " + (t128.pass === t128.total ? "すべて合格" : "不合格 " + t128.failed.join("・"))); } catch (e128) { Logger.log("㊱ v128 の自己点検：" + e128); }
+  try { var t128 = v128SelfTest(); Logger.log("㊱ v128 の自己点検（名簿に2名）: " + (t128.pass === t128.total ? "すべて合格" : "不合格 " + t128.failed.join("・"))); } catch (e128) { Logger.log("㊱ v128 の自己点検：" + e128); }
   try { var t126 = v126SelfTest(); Logger.log("㉟ v126 の自己点検（当日・前日の休みの理由）: " + (t126.pass === t126.total ? "すべて合格" : "不合格 " + t126.failed.join("・"))); } catch (eT126) { Logger.log("㉟ v126: " + eT126); }
   try { var r125 = roster125Status_(); Logger.log("㉞ 退職の手続き：" + (r125.retired.length ? r125.retired.join("・") : "なし") + (r125.pending.length ? "（名簿シートは、まだ「稼働」：" + r125.pending.join("・") + " → 次の要求で「退職」に変えます）" : "") + "／OA機器の案件：" + (r125.oa.join("・") || "なし")); } catch (eR125) { Logger.log("㉞ v125: " + eR125); }
   try { var c125 = ai124Cfg_(); Logger.log("㉜ v125：1人1日 " + c125.perDay + "件まで（" + (c125.perDay <= V124.STRICT_MAX ? "退勤のあとに、その日の長い通話から順に聞く" : "仕事のあいだにも、長めの通話を届いた順に聞いておく") + "）"); } catch (e125) { Logger.log("㉜ v125: " + e125); }
@@ -18411,6 +18363,7 @@ function notice117Add_(pin, kind, title, body, ref, by, mail) {
   var email = mail ? (STAFF_EMAILS[pin] || "") : "";
   sh.appendRow([id, asText_(pin), FULL_NAME_MAP[pin] || "", kind, v111Txt_(title).slice(0, 200), v111Txt_(body).slice(0, 4000), String(ref || "").slice(0, 200),
     new Date(), "", by || "", email ? email : (mail ? "（メール未登録）" : "")]);
+  try { CacheService.getScriptCache().put("nt131:" + pin, id, 21600); } catch (e131n) {}   // v131: 次のハートビートで、アプリが新しいお知らせに気づく
   var sent = null;
   if (email) {
     try {
@@ -24685,14 +24638,12 @@ function v126SelfTest() {
 }
 
 // ═════════════════════════════════════════════════════════════════════
-// v128（2026-12-19 追加）：いまの1位（架電数）だけ・名簿に2名
+// v128（2026-12-19 追加）：名簿に2名（いまの1位は、v131 でやめた）
 // ═════════════════════════════════════════════════════════════════════
 function v128SelfTest() {
   var res = [];
   function ok(name, cond) { res.push({ name: name, ok: !!cond }); }
   ok("版が v128 以上・機能の一覧に rank_v128・roster_v128", Number(String(GAS_VERSION).replace(/\D/g, "")) >= 128 && GAS_FEATURES.indexOf("rank_v128") >= 0 && GAS_FEATURES.indexOf("roster_v128") >= 0);
-  var t = rank128Team_();
-  ok("いまの1位を数えるチーム：4名（名簿にいる PIN）", t.name.indexOf("伊東チーム") >= 0 && t.pins.length === 4 && t.pins.every(function (p) { return (CONFIG.ROSTER || []).some(function (m) { return m.pin === p && m.status !== "退職"; }); }));
   var r095 = (CONFIG.ROSTER || []).filter(function (m) { return m.pin === "095"; }), r097 = (CONFIG.ROSTER || []).filter(function (m) { return m.pin === "097"; });
   ok("名簿：095＝水落友美・097＝廣瀬ゆき（PIN は1人だけ）", r095.length === 1 && r095[0].name === "水落友美" && r095[0].sh === "水落" && r097.length === 1 && r097[0].name === "廣瀬ゆき" && r097[0].sh === "廣瀬");
   var del = acctDeletedList_();
@@ -24701,7 +24652,7 @@ function v128SelfTest() {
   (CONFIG.ROSTER || []).forEach(function (m) { if (m.pin) { if (pins[m.pin]) dup = true; pins[m.pin] = true; } });
   ok("名簿の PIN に重なりがない", !dup);
   var r = liveRank_("101");
-  ok("いまの1位の答えに、アポの数・順位は無い", r && r.v128 === true && !("rank" in r) && !("total" in r) && (r.top || []).every(function (x) { return !("apoCount" in x); }) && (!r.me || !("apoCount" in r.me)));
+  ok("fetch_rank の答えに、ほかの人・アポの数・順位は無い（v131）", r && r.v128 === true && (r.top || []).length === 0 && !("rank" in r) && !("total" in r) && (r.top || []).every(function (x) { return !("apoCount" in x); }) && (!r.me || !("apoCount" in r.me)));
   var failed = res.filter(function (r) { return !r.ok; }).map(function (r) { return r.name; });
   return { total: res.length, pass: res.length - failed.length, failed: failed, results: res };
 }
@@ -25393,6 +25344,749 @@ function v130SelfTest() {
     apo130PendPick_(P, "101", "355556666", t) === null && apo130PendPick_(P, "103", "355556666", t + 11 * 60000) === null && apo130PendPick_(P, "103", "355556666", t + 9 * 60000).apoId === "c");
   ok("アポ報告のメール：自動で届くアポは「自動で部長へ届きます」・電話番号が無いアポは「要対応」", apo130MailRs_({ phone: "03-1111-2222" }).indexOf(apo130AutoOn_() ? "自動で部長へ届きます" : "要対応") > 0 && apo130MailRs_({ phone: "" }) === "未送付（要対応）");
   ok("自動：電話番号の比べ方（ハイフン・+81・9けた未満）", apo130Pk_("03-1111-2222") === apo130Pk_(recPhoneIn_("通話録音 0311112222_270210_101500.m4a")) && apo130Pk_("+81 3-1111-2222") === "311112222" && apo130Pk_("123-456") === "");
+  var failed = res.filter(function (r) { return !r.ok; }).map(function (r) { return r.name; });
+  return { total: res.length, pass: res.length - failed.length, failed: failed, results: res };
+}
+// ═════════════════════════════════════════════════════════════════════
+// v131（2026-12-22 追加）：ほかの人の数字を見せない・ひとりで抱えない・クロス集計・本人確認
+//   ⑴ アポインターの要求には、ほかの人の架電数・アポ数・順位を返さない（fetch_rank は自分の数だけ。kpi_summary は本人の分だけ）
+//   ⑵ つらい電話の記録・SV に相談（care_add・care_mine）。管理者用のスプレッドシートの「相談・つらい電話」に残す。管理者は、一覧・返事・対応済・録音をさがす（care_admin）
+//      知らせのメールには、本人が書いた内容を載せない（内容は管理者の画面だけで読む）
+//   ⑶ 声をかける目安（care_admin の board）：本人のふだんとの差で見る（ほかの人とは比べない）。ひとことを、本人のアプリへ送る
+//   ⑷ クロス集計（cross_tab）：架電結果を2つの項目でかけ合わせて数える
+//   ⑸ 本人の確認（self131Guard_）：本人のデータを読む要求に、アプリの暗証番号の確認を付ける。「見守り」→ そろったら「必須」（self_admin）
+//   ⑹ 設定（v131_cfg）：つらい電話・相談を出すか／ひと休みのすすめ／やさしい表示にする人／会社の方針と相談窓口（公開するまで、本人の画面には出ない）
+//   ⑺ お知らせ・返事は、アプリを開いていれば2分以内に届く（ハートビートの返事 nt → notice_get）
+//   ⑻ お手本の通話（model_list・model_get・model_admin）：管理者が選んだ通話の録音を、アプリの中で聞ける。だれの通話かは、本人のほかには出さない
+// ═════════════════════════════════════════════════════════════════════
+var V131 = {
+  CFG_KEY: "V131_CFG", SELF_KEY: "SELF131", SELF_PIN: "SELF131_P_",
+  SHEET: "相談・つらい電話",
+  HEAD: ["ID", "日時", "PIN", "名前", "種類", "分類", "内容", "会社名", "電話番号", "架電ID", "番号の扱い", "返事の希望", "状態", "管理者の返事", "返事の日時", "対応した日時", "対応した人", "アプリの版"],
+  KINDS: { hard: "つらい電話", ask: "相談" },
+  HARD: { voice: "どなり声・ひどい言葉", threat: "おどし", persist: "しつこい・長く引きとめられた", sexual: "性的なことば", insult: "人格を傷つける言葉・差別", other: "そのほか" },
+  ASK: { talk: "トークのこと", feel: "気持ち・体調のこと", shift: "シフト・休みのこと", list: "リスト・案件のこと", other: "そのほか" },
+  WANT: { app: "アプリに返事がほしい", call: "電話で話したい", none: "聞いてほしいだけ（返事はいらない）" },
+  NUM: { ng: "もうかけない（NG リスト）", keep: "そのまま" },
+  STATES: ["未対応", "対応中", "対応済"],
+  SAY_KIND: "ひとこと", REPLY_KIND: "相談の返事",
+  LIMITS: { text: 1500, perDay: 20, keep: 3000, mineDays: 45, say: 400 },
+  BOARD_DAYS: 14, BOARD_TTL: 300,
+  SELF_WAIT: 72 * 3600 * 1000,
+  // 本人のデータを読む要求（この人の架電の数・履歴・リストなど）。管理者のログインがあれば通す
+  SELF_TYPES: { fetch_state: 1, kpi_summary: 1, fetch_rank: 1, prev_get: 1, recall_get: 1, rec_self: 1, rec_pending: 1, rec_upload_status: 1, shift_status: 1, list_meta: 1, apo_rec_list: 1 }
+};
+var V131_CFG_DEFAULT = { care: true, mail: true, restOn: true, restRefuse: 6, restMin: 90, calm: [], policyOn: false, policy: "", policyAt: 0 };
+// 会社の方針の下書き（管理者が読んで直し、「公開する」を押すまで、本人の画面には出ない）
+var V131_POLICY_DRAFT = "■ 会社の方針\nつらい電話（どなり声・ひどい言葉・おどし・性的なことば・しつこい要求など）から、働く人を守ります。ひとりで対応させません。\n\n" +
+  "■ こういうときは、あなたから電話を切って大丈夫です\n・どなり声やひどい言葉が続く、おどされた、性的なことばを言われた\n・お断りのあとも、長く引きとめられて終わらない\n" +
+  "切るときの言い方の例：「恐れ入りますが、これ以上のお電話は続けられません。失礼いたします」\n\n" +
+  "■ そのあと\n1. アプリの「😣 つらい電話だった」に残す（会社名と電話番号は、自動で入ります）\n2. 少し休む（すぐに次の電話をかけなくて大丈夫です）\n3. SV が内容を見て、返事をします。おどし・つきまといなど、あぶないものは、会社が警察などに相談します\n\n" +
+  "■ 相談の窓口\nアプリの「✋ SV に相談」、または SV へ電話・LINE\n\n" +
+  "■ 約束\n・相談した人と内容は、対応に必要な人だけが見ます\n・相談したことや、確認に協力したことを理由に、不利な扱いをしません";
+var V131_NOW_ = null;   // テスト用の時計（null＝いまの時刻）
+function v131Now_() { return V131_NOW_ !== null && V131_NOW_ !== undefined ? Number(V131_NOW_) : new Date().getTime(); }
+
+// ───────── ⑹ 設定 ─────────
+function v131Cfg_() {
+  var o = {}, D = V131_CFG_DEFAULT;
+  try { o = JSON.parse(PropertiesService.getScriptProperties().getProperty(V131.CFG_KEY) || "{}") || {}; } catch (e) { o = {}; }
+  function num(v, def, lo, hi) { var n = Math.round(Number(v)); return (v === undefined || v === null || v === "" || isNaN(n)) ? def : Math.max(lo, Math.min(hi, n)); }
+  return { care: o.care !== false, mail: o.mail !== false, restOn: o.restOn !== false,
+    restRefuse: num(o.restRefuse, D.restRefuse, 3, 30), restMin: num(o.restMin, D.restMin, 30, 240),
+    calm: (Array.isArray(o.calm) ? o.calm : []).map(function (p) { return rosterNormPin_(p); }).filter(function (p) { return p && FULL_NAME_MAP[p]; }),
+    policyOn: o.policyOn === true && !!String(o.policy || "").trim(), policy: String(o.policy || ""), policyAt: Number(o.policyAt) || 0 };
+}
+function v131CfgSet_(v) {
+  var cur = v131Cfg_(), ch = [];
+  v = v || {};
+  [["care", "つらい電話・相談"], ["mail", "知らせのメール"], ["restOn", "ひと休みのすすめ"]].forEach(function (x) {
+    if (v[x[0]] === undefined || v[x[0]] === null) return;
+    var b = v[x[0]] === true || v[x[0]] === "true";
+    if (cur[x[0]] !== b) { cur[x[0]] = b; ch.push(x[1] + "=" + (b ? "入" : "切")); }
+  });
+  [["restRefuse", 3, 30, "お断りが続いた件数"], ["restMin", 30, 240, "休みなしの分"]].forEach(function (x) {
+    if (v[x[0]] === undefined || v[x[0]] === null || v[x[0]] === "") return;
+    var n = Math.round(Number(v[x[0]]));
+    if (isNaN(n) || n < x[1] || n > x[2]) throw new Error(x[3] + "は " + x[1] + "〜" + x[2] + " で入れてください");
+    if (cur[x[0]] !== n) { cur[x[0]] = n; ch.push(x[3] + "=" + n); }
+  });
+  if (Array.isArray(v.calm)) {
+    var seen = {}, pins = [];
+    v.calm.forEach(function (p) { var q = rosterNormPin_(p); if (!q || !FULL_NAME_MAP[q]) throw new Error("名簿にない PIN です：" + String(p).slice(0, 10)); if (!seen[q]) { seen[q] = 1; pins.push(q); } });
+    pins.sort();
+    if (pins.join(",") !== cur.calm.slice().sort().join(",")) { cur.calm = pins; ch.push("やさしい表示=" + (pins.map(function (p) { return FULL_NAME_MAP[p]; }).join("・") || "なし")); }
+  }
+  if (v.policy !== undefined && v.policy !== null) {
+    var t = String(v.policy).replace(/\r\n?/g, "\n").trim().slice(0, 4000);
+    if (t !== cur.policy) { cur.policy = t; cur.policyAt = v131Now_(); ch.push("方針の文を保存"); }
+    if (!t) cur.policyOn = false;
+  }
+  if (v.policyOn !== undefined && v.policyOn !== null) {
+    var on = v.policyOn === true || v.policyOn === "true";
+    if (on && !cur.policy) throw new Error("方針の文を入れてから、公開してください");
+    if (cur.policyOn !== on) { cur.policyOn = on; if (on) cur.policyAt = v131Now_(); ch.push("方針=" + (on ? "公開" : "非公開")); }
+  }
+  PropertiesService.getScriptProperties().setProperty(V131.CFG_KEY, JSON.stringify(cur));
+  if (ch.length) { try { logAudit("v131 の設定", "管理者", "見せ方・相談・ひと休み", ch.join("／")); } catch (e) {} }
+  return { ok: true, cfg: cur, changed: ch };
+}
+// 同期（fetch_state）に足すもの
+function v131FetchExtras_(pin) {
+  var c = v131Cfg_(), p = rosterNormPin_(pin);
+  var out = { v: 131, cfg: { care: c.care, restOn: c.restOn, restRefuse: c.restRefuse, restMin: c.restMin, calm: c.calm.indexOf(p) >= 0 } };
+  if (c.policyOn) out.policy = { text: c.policy, at: c.policyAt };
+  var m = model131Pub_(); if (m.n) out.model = m;   // お手本の通話：数と、いちばん新しい公開の時刻だけ
+  return out;
+}
+
+// ───────── ⑴ アポインターには、本人の数だけ ─────────
+// 成績のまとめ（kpi_summary）：アポインターには、本人の分だけ（名簿にある従業員番号が必要）
+function kpi131_(d) {
+  if (ADM_REQ_OK_) return { ok: true, pin: d.pin ? String(d.pin) : "" };
+  var p = rosterNormPin_(d.pin);
+  if (!p || !FULL_NAME_MAP[p]) return { ok: false };
+  return { ok: true, pin: p };
+}
+
+// ───────── ⑵ つらい電話・相談 ─────────
+//   内容は、管理者用のスプレッドシート（ADMIN_SHEET_ID）だけに置く。お知らせ・メール・監査ログには、書いた内容を載せない
+function care131Book_() { return SpreadsheetApp.openById(ADMIN_SHEET_ID); }
+function care131Read_(max) {
+  var out = [], sh = care131Book_().getSheetByName(V131.SHEET);
+  if (!sh || sh.getLastRow() < 2) return out;
+  var last = sh.getLastRow(), from = Math.max(2, last - (max || 400) + 1), v = sh.getRange(from, 1, last - from + 1, V131.HEAD.length).getValues();
+  function key(map, label) { for (var k in map) if (map[k] === label) return k; return ""; }
+  for (var i = 0; i < v.length; i++) {
+    var r = v[i], id = String(r[0] || "").replace(/^'/, "").trim();
+    if (!id) continue;
+    var kind = String(r[4]) === V131.KINDS.ask ? "ask" : "hard";
+    out.push({ row: from + i, id: id, at: v119Ms_(r[1]), pin: rosterNormPin_(r[2]), name: String(r[3] || ""), kind: kind, cls: key(kind === "ask" ? V131.ASK : V131.HARD, String(r[5] || "")), clsName: String(r[5] || ""),
+      text: String(r[6] || "").replace(/^'/, ""), company: String(r[7] || "").replace(/^'/, ""), phone: String(r[8] || "").replace(/^'/, ""), cid: String(r[9] || "").replace(/^'/, ""), num: String(r[10] || ""),
+      want: key(V131.WANT, String(r[11] || "")), wantName: String(r[11] || ""), state: V131.STATES.indexOf(String(r[12] || "")) >= 0 ? String(r[12]) : "未対応",
+      reply: String(r[13] || "").replace(/^'/, ""), replyAt: v119Ms_(r[14]), doneAt: v119Ms_(r[15]), doneBy: String(r[16] || "") });
+  }
+  return out;
+}
+// 知らせのメールの送り先：退勤レポートなどの送り先（SV）と、管理者ログインのメール
+function care131To_() {
+  var seen = {}, out = [];
+  [DAILY_REPORT_TO, admEmail_()].forEach(function (x) {
+    String(x || "").split(",").forEach(function (m) { m = m.trim(); var k = m.toLowerCase(); if (m && !seen[k]) { seen[k] = 1; out.push(m); } });
+  });
+  return out;
+}
+// メールの文。本人が書いた内容は載せない（内容は管理者の画面だけで読む）
+function care131Mail_(x) {
+  var hard = x.kind === "hard", nm = FULL_NAME_MAP[x.pin] || x.pin, L = [];
+  L.push("テレアポ業務管理アプリからの知らせ（自動送信）", "");
+  L.push(hard ? nm + " さんが、つらい電話の記録を残しました。" : nm + " さんから、相談が届きました。", "");
+  L.push("種類: " + x.clsName);
+  L.push("日時: " + fmtJst_(new Date(x.at), "M/d HH:mm"));
+  if (hard) { L.push("会社名: " + (x.company || "—")); L.push("電話番号: " + (x.phone || "—")); L.push("番号の扱い: " + V131.NUM[x.num]); }
+  L.push("返事の希望: " + V131.WANT[x.want], "");
+  L.push(x.hasText ? "本人が書いた内容は、ここには載せていません（プライバシーのため）。管理者の画面の「🤝 相談・つらい電話」で読んでください。" : "本人が書いた内容は、ありません。");
+  L.push("返事も、同じ画面から送れます（本人のアプリに届きます）。できるだけ、その日のうちに声をかけてください。");
+  if (x.kind === "hard" && x.cls === "threat") L.push("", "おどしの電話です。録音を残し、必要なら警察への相談も考えてください（録音は、同じ画面の「▶ 録音をさがす」）。");
+  return { subject: (hard ? "【つらい電話】" : "【相談】") + nm + " さん（" + x.clsName + "）", body: L.join("\n") };
+}
+function care131Auth_(d) {
+  var pin = rosterNormPin_(d.pin);
+  if (!v117AuthOk_(pin, d.ah)) return { err: { ok: false, code: "auth", message: "暗証番号の確認ができませんでした。いったんログアウトして、もう一度ログインしてください" } };
+  return { pin: pin };
+}
+// 本人：残す（つらい電話）・相談する
+function care131Add_(d) {
+  var a = care131Auth_(d); if (a.err) return a.err;
+  var c = v131Cfg_();
+  if (!c.care) return { ok: false, code: "off", message: "いまは、アプリからの相談を止めています。SV へ直接ご連絡ください" };
+  var kind = d.kind === "ask" ? "ask" : "hard", set = kind === "ask" ? V131.ASK : V131.HARD, cls = String(d.cls || "");
+  if (!set[cls]) return { ok: false, code: "cls", message: "種類を選んでください" };
+  var now = v131Now_(), x = { kind: kind, cls: cls, clsName: set[cls], pin: a.pin, at: now, text: v118S_(d.text, V131.LIMITS.text), company: v118S_(d.company, 120).replace(/\n/g, " "), phone: v118S_(d.phone, 30),
+    cid: String(d.cid || "").replace(/[^0-9]/g, "").slice(0, 20), num: kind === "hard" && d.num === "ng" ? "ng" : "keep", want: V131.WANT[String(d.want || "")] ? String(d.want) : (kind === "ask" ? "app" : "none") };
+  x.hasText = !!x.text;
+  var res = v111Lock_(function () {
+    var sh = ensureSheet(care131Book_(), V131.SHEET, V131.HEAD), today = jstKey_(now), n = 0, dup = "";
+    care131Read_(200).forEach(function (r) {
+      if (r.pin !== a.pin || !r.at) return;
+      if (jstKey_(r.at) === today) n++;
+      if (now - r.at < 180000 && r.kind === kind && r.cls === cls && r.text === x.text && normPhone_(r.phone) === normPhone_(x.phone)) dup = r.id;   // 返事が届かずに、もう一度押したとき
+    });
+    if (dup) return { ok: true, id: dup, dup: true };
+    if (n >= V131.LIMITS.perDay) return { ok: false, code: "limit", message: "きょうは、もう " + n + "件 届いています。急ぎのときは、SV へ直接お電話ください" };
+    var id = "CR" + now + Math.floor(Math.random() * 1000);
+    sh.appendRow([asText_(id), new Date(now), asText_(a.pin), FULL_NAME_MAP[a.pin] || "", V131.KINDS[kind], x.clsName, v111Txt_(x.text), v111Txt_(x.company), asText_(x.phone), asText_(x.cid),
+      kind === "hard" ? V131.NUM[x.num] : "", V131.WANT[x.want], "未対応", "", "", "", "", v118S_(d.app, 12)]);
+    v119Trim_(sh, V131.LIMITS.keep);
+    return { ok: true, id: id };
+  }, 15000);
+  if (!res || !res.ok) return res || { ok: false, message: "混み合っています。もう一度お試しください" };
+  x.id = res.id;
+  if (res.dup) return { ok: true, id: x.id, at: now, dup: true, mail: "" };
+  try { logAudit(kind === "hard" ? "つらい電話の記録" : "SV への相談", FULL_NAME_MAP[a.pin] || a.pin, x.clsName, kind === "hard" ? x.company : ""); } catch (eA) {}
+  try { care131BoardClear_(); } catch (eB) {}
+  var mail = "";
+  if (c.mail) { try { var m = care131Mail_(x), r = notifyDispatch_("相談・つらい電話", care131To_(), m.subject, m.body, (FULL_NAME_MAP[a.pin] || a.pin) + " / " + x.clsName, "CARE-" + x.id); mail = r ? r.status : ""; } catch (eM) { mail = "失敗"; } }
+  return { ok: true, id: x.id, at: now, mail: mail };
+}
+// 本人：これまでの分（自分の分だけ）
+function care131Mine_(d) {
+  var a = care131Auth_(d); if (a.err) return a.err;
+  var since = v131Now_() - V131.LIMITS.mineDays * 86400000;
+  var L = care131Read_(1500).filter(function (x) { return x.pin === a.pin && x.at >= since && sameName_(x.name, FULL_NAME_MAP[a.pin]); }).sort(function (p, q) { return q.at - p.at; }).slice(0, 30)
+    .map(function (x) { return { id: x.id, at: x.at, kind: x.kind, cls: x.cls, clsName: x.clsName, text: x.text, company: x.company, want: x.want, state: x.state, reply: x.reply, replyAt: x.replyAt }; });
+  return { ok: true, items: L };
+}
+// 本人：届いているお知らせ（ハートビートで新しいお知らせに気づいたとき）
+function notice131Get_(d) {
+  var a = care131Auth_(d); if (a.err) return a.err;
+  return { ok: true, notices: notice117ForPin_(a.pin) };
+}
+// 管理者：一覧・返事・状態・録音・声かけ・ひとこと
+function care131Admin_(d) {
+  var act = String(d.action || "list"), now = v131Now_();
+  if (act === "board") return care131Board_(d.fresh === true);
+  if (act === "say") return care131Say_(d);
+  if (act === "rec") return care131Rec_(String(d.id || ""));
+  if (act === "reply" || act === "state") {
+    var id = String(d.id || ""), text = v118S_(d.text, V131.LIMITS.text), st = String(d.state || "");
+    if (!id) return { ok: false, message: "相談を選んでください" };
+    if (act === "reply" && !text) return { ok: false, message: "返事の内容を入れてください" };
+    if (act === "state" && V131.STATES.indexOf(st) < 0) return { ok: false, message: "状態が正しくありません" };
+    var done = act === "reply" ? d.done === true : st === "対応済";
+    var res = v111Lock_(function () {
+      var sh = ensureSheet(care131Book_(), V131.SHEET, V131.HEAD), t = null;
+      care131Read_(1500).forEach(function (x) { if (x.id === id) t = x; });
+      if (!t) return { ok: false, message: "見つかりません（読み直してください）" };
+      if (act === "reply") sh.getRange(t.row, 14, 1, 2).setValues([[v111Txt_(((t.reply ? t.reply + "\n" : "") + fmtJst_(new Date(now), "M/d HH:mm") + " " + text).slice(0, 3000)), new Date(now)]]);
+      sh.getRange(t.row, 13).setValue(act === "reply" ? (done ? "対応済" : "対応中") : st);
+      if (done) sh.getRange(t.row, 16, 1, 2).setValues([[new Date(now), "管理者"]]);
+      else sh.getRange(t.row, 16, 1, 2).setValues([["", ""]]);
+      return { ok: true, t: t };
+    }, 15000);
+    if (!res || !res.ok) return res || { ok: false, message: "混み合っています。もう一度お試しください" };
+    var notice = "";
+    if (act === "reply" && FULL_NAME_MAP[res.t.pin] && sameName_(res.t.name, FULL_NAME_MAP[res.t.pin])) {
+      try { var n = notice117Add_(res.t.pin, V131.REPLY_KIND, res.t.kind === "hard" ? "つらい電話の記録に、返事が届きました" : "相談に、返事が届きました", "ホームの「🤝 ひとりで抱えない」の「これまで」で読めます", "care:" + id, "管理者", false); notice = n && n.id ? "sent" : ""; } catch (eN) { notice = "failed"; }
+    }
+    try { logAudit(act === "reply" ? "相談・つらい電話への返事" : "相談・つらい電話の状態", "管理者", res.t.name + "（" + res.t.clsName + "）", act === "reply" ? "返事を送信" : st); } catch (eA) {}
+    try { care131BoardClear_(); } catch (eB) {}
+    return { ok: true, id: id, notice: notice };
+  }
+  var L = care131Read_(1000), since = now - 60 * 86400000, months = {};
+  L.forEach(function (x) { if (!x.at) return; var m = jstKey_(x.at).slice(0, 7), o = months[m] || (months[m] = { hard: 0, ask: 0, cls: {} }); o[x.kind]++; if (x.kind === "hard") o.cls[x.clsName] = (o.cls[x.clsName] || 0) + 1; });
+  function pub(x) { var o = {}; Object.keys(x).forEach(function (k) { if (k !== "row") o[k] = x[k]; }); return o; }
+  var open = L.filter(function (x) { return x.state !== "対応済"; }).sort(function (a, b) { return b.at - a.at; }).slice(0, 60).map(pub);
+  var closed = L.filter(function (x) { return x.state === "対応済" && x.at >= since; }).sort(function (a, b) { return b.at - a.at; }).slice(0, 30).map(pub);
+  return { ok: true, open: open, closed: closed, months: months, now: now, cfg: v131Cfg_(), draft: V131_POLICY_DRAFT, hard: V131.HARD, ask: V131.ASK, want: V131.WANT,
+    roster: rosterPins_().map(function (p) { return { pin: p, name: FULL_NAME_MAP[p] }; }) };
+}
+// つらい電話の録音をさがす（同じ人・同じ電話番号・記録の3時間前から10分後まで。会社のドライブに保存した録音）
+function care131Rec_(id) {
+  var t = null;
+  care131Read_(1500).forEach(function (x) { if (x.id === id) t = x; });
+  if (!t) return { ok: false, message: "見つかりません（読み直してください）" };
+  var pk = apo130Pk_(t.phone);
+  if (!pk) return { ok: true, found: false, message: "電話番号が無いため、さがせません" };
+  var hit = null;
+  try { hit = apo130FindForApo_(t.pin, pk, t.at); } catch (e) { hit = null; }
+  if (!hit) return { ok: true, found: false, message: "同じ電話番号の録音は、まだ会社のドライブにありません（保存は、退勤までに少しずつ進みます）" };
+  var f = null; try { f = apo130FindSaved_(t.pin, hit.name, hit.size); } catch (e2) { f = null; }
+  return { ok: true, found: !!(f && f.url), url: f && f.url || "", name: hit.name, message: f && f.url ? "" : "録音のファイルを開けませんでした" };
+}
+
+// ───────── ⑶ 声をかける目安 ─────────
+// 1日分の架電 [[分, 結果, 秒, 記録ID], …] → その日の様子。時刻は保存した時刻なので、通話の長さを引いて始まりを出す
+//   streak：お断りが続いた数（不在・不通は数えない・ほかの結果で切れる）／stretch：10分以上あけずに続けた分／miss：つながらない電話が続いた数
+function care131Day_(list) {
+  var seen = {}, L = [];
+  (list || []).forEach(function (x) { var k = x[3] ? "c" + x[3] : ""; if (k && seen[k]) return; if (k) seen[k] = 1; L.push(x); });
+  L.sort(function (a, b) { return a[0] - b[0]; });
+  var o = { n: 0, contacts: 0, appo: 0, refused: 0, first: null, last: null, act: 0, cph: null, streak: 0, sFrom: null, sTo: null, after: 0, stretch: 0, cur: 0, miss: 0, talk: 0 };
+  var run = 0, runFrom = null, miss = 0, prev = null, from = null;
+  L.forEach(function (x) {
+    var m = x[0], rid = x[1], start = m - Math.ceil((Number(x[2]) || 0) / 60), hit = rid !== "absent" && rid !== "wrong";
+    o.n++; o.talk += hit ? (Number(x[2]) || 0) : 0;
+    if (o.first === null) o.first = Math.min(m, Math.max(0, start));
+    if (prev === null || start - prev >= 10) from = Math.max(prev === null ? 0 : prev, start);
+    if (prev !== null) { var gap = Math.max(0, m - prev); o.act += gap <= 30 ? gap : Math.min(gap, Math.max(0, m - start)); } else o.act += Math.max(1, m - start);
+    prev = m; o.last = m;
+    o.cur = m - from; if (o.cur > o.stretch) o.stretch = o.cur;
+    if (hit) {
+      o.contacts++; miss = 0;
+      if (rid === "appo") o.appo++;
+      if (rid === "refused") { o.refused++; run++; if (run === 1) runFrom = m; if (run > o.streak) { o.streak = run; o.sFrom = runFrom; o.sTo = m; o.after = 0; } }
+      else run = 0;
+    } else { miss++; if (miss > o.miss) o.miss = miss; }
+    if (o.sTo !== null && m > o.sTo) o.after++;
+  });
+  o.cph = o.act >= 30 ? Math.round(o.n * 600 / o.act) / 10 : null;
+  return o;
+}
+function care131Med_(a) { if (!a.length) return null; var s = a.slice().sort(function (x, y) { return x - y; }), i = Math.floor(s.length / 2); return s.length % 2 ? s[i] : Math.round((s[i - 1] + s[i]) * 5) / 10; }
+function care131Hm_(m) { return m === null || m === undefined ? "" : Math.floor(m / 60) + ":" + ("0" + (Math.round(m) % 60)).slice(-2); }
+// 1人分の目安。days：{ "2026-12-22": 1日の様子, … }。ほかの人とは比べない（本人のふだん＝前の稼働日の真ん中の値との差）
+function care131Person_(days, today, nowMin, ex, cfg) {
+  var T = days[today] || null, base = [], keys = Object.keys(days).filter(function (k) { return k < today; }).sort();
+  keys.slice(-8).forEach(function (k) { var x = days[k]; if (x.n >= 10 && x.act >= 60 && x.cph !== null) base.push(x.cph); });
+  var b = base.length >= 3 ? care131Med_(base) : null, sig = [], good = [];
+  function S(k, t, w) { sig.push({ k: k, t: t, w: w }); }
+  if (ex.askOpen) S("ask", "✋ 相談が " + ex.askOpen + "件、返事を待っています", 100);
+  if (ex.hardOpen) S("hard", "😣 つらい電話の記録が " + ex.hardOpen + "件、まだ対応していません", 90);
+  else if (ex.hard7) S("hard7", "😣 この7日に、つらい電話の記録が " + ex.hard7 + "件ありました", 55);
+  if (T && T.n) {
+    if (T.streak >= cfg.restRefuse) S("streak", "お断りが " + T.streak + "件 続きました（" + care131Hm_(T.sFrom) + "〜" + care131Hm_(T.sTo) + "）", 50 + Math.min(20, T.streak));
+    var live = nowMin !== null && T.last !== null && nowMin - T.last < 15;
+    if (live && T.cur >= 120) S("long", "休みなしで " + Math.floor(T.cur / 60) + "時間" + (Math.round(T.cur) % 60 ? Math.round(T.cur) % 60 + "分" : "") + " 続けています", 45);
+    else if (T.stretch >= 150) S("long", "休みなしで " + Math.floor(T.stretch / 60) + "時間" + (Math.round(T.stretch) % 60 ? Math.round(T.stretch) % 60 + "分" : "") + " 続けた時間がありました", 35);
+    if (b !== null && T.act >= 60 && T.cph !== null && T.cph <= b * 0.6) S("slow", "いつもの自分より、ゆっくりです（1時間 " + T.cph + "件。いつもは " + b + "件）", 40);
+    if (T.miss >= 25) S("miss", "つながらない電話が " + T.miss + "件 続きました", 30);
+    if (T.appo) good.push("🎯 きょう、アポが " + T.appo + "件 取れました");
+    if (T.streak >= 4 && T.after >= 3) good.push("お断りが続いたあとも、" + T.after + "件 かけました");
+    if (b !== null && T.act >= 60 && T.cph !== null && T.cph >= b * 1.2) good.push("いつもの自分より、よいペースです（1時間 " + T.cph + "件。いつもは " + b + "件）");
+  }
+  if (ex.meetDays !== null && ex.meetDays >= 45) S("meet", "前の面談から " + ex.meetDays + "日 たちました", 20);
+  // つながった割合：この7日と、その前の7日（本人の中だけでくらべる）
+  var w1 = [0, 0], w2 = [0, 0], k7 = v111AddDays_(today, -6), k14 = v111AddDays_(today, -13);
+  Object.keys(days).forEach(function (k) { var x = days[k]; if (k >= k7) { w1[0] += x.n; w1[1] += x.contacts; } else if (k >= k14) { w2[0] += x.n; w2[1] += x.contacts; } });
+  if (w1[0] >= 50 && w2[0] >= 50) { var up = Math.round(w1[1] * 100 / w1[0]) - Math.round(w2[1] * 100 / w2[0]); if (up >= 5) good.push("お話しできた割合が、前の7日より " + up + "ポイント上がりました"); }
+  sig.sort(function (p, q) { return q.w - p.w; });
+  var lastDay = keys.length ? keys[keys.length - 1] : "";
+  return { today: T ? { n: T.n, contacts: T.contacts, appo: T.appo, first: care131Hm_(T.first), last: care131Hm_(T.last), cph: T.cph } : null, base: b, lastDay: lastDay,
+    sig: sig.map(function (x) { return { k: x.k, t: x.t }; }), good: good, w: sig.length ? Math.round((sig[0].w + sig.slice(1).reduce(function (n, x) { return n + x.w; }, 0) / 100) * 100) / 100 : 0 };
+}
+function care131BoardClear_() { try { CacheService.getScriptCache().remove("care131_board"); } catch (e) {} }
+function care131Board_(fresh) {
+  var cache = null, now = v131Now_();
+  try { cache = CacheService.getScriptCache(); if (!fresh) { var c = cache.get("care131_board"); if (c) { var o = JSON.parse(c); o.cached = true; return o; } } } catch (e) {}
+  var today = jstKey_(now), hm = jstHm_(now), nowMin = hmMin_(hm), since = v111AddDays_(today, -V131.BOARD_DAYS), cfg = v131Cfg_(), resolve = liveResolver_(), raw = {};
+  crScanSince_(since, function (r, rowNo, cols) {
+    var dk = kanriDateKey_(r[1]);
+    if (!dk || dk < since || dk > today) return true;
+    var nm = String(r[0] || "").trim(), pin = nm ? resolve(nm, cols.pin >= 0 ? r[cols.pin] : "") : "";
+    if (!pin || !FULL_NAME_MAP[pin]) return true;
+    var t = kanriHM_(r[2]);
+    if (!t) return true;
+    var P = raw[pin] || (raw[pin] = {});
+    (P[dk] || (P[dk] = [])).push([hmMin_(t), mapResultLabelToId(r[6]), Number(r[14]) || parseDurToSec(r[7]) || 0, String(r[13] == null ? "" : r[13]).trim()]);
+    return true;
+  }, { max: 40000, grace: 600 });
+  // つらい電話・相談／前の面談／さいごに送ったひとこと
+  var ex = {}, d7 = now - 7 * 86400000;
+  rosterPins_().forEach(function (p) { ex[p] = { askOpen: 0, hardOpen: 0, hard7: 0, meetDays: null, said: null }; });
+  care131Read_(800).forEach(function (x) {
+    var e = ex[x.pin]; if (!e || !sameName_(x.name, FULL_NAME_MAP[x.pin])) return;
+    if (x.state !== "対応済") { if (x.kind === "ask") e.askOpen++; else e.hardOpen++; }
+    if (x.kind === "hard" && x.at >= d7) e.hard7++;
+  });
+  try {
+    var ms = SpreadsheetApp.openById(SHEET_ID).getSheetByName("面談記録");
+    if (ms && ms.getLastRow() > 1) ms.getDataRange().getValues().slice(1).forEach(function (r) {
+      var p = rosterNormPin_(r[2]), k = kanriDateKey_(r[3]);
+      if (!ex[p] || !k || k > today || !pinOwnerOk_(p, r[1])) return;
+      var days = Math.round((Date.parse(today + "T00:00:00+09:00") - Date.parse(k + "T00:00:00+09:00")) / 86400000);
+      if (ex[p].meetDays === null || days < ex[p].meetDays) ex[p].meetDays = days;
+    });
+  } catch (e2) {}
+  try {
+    var ns = SpreadsheetApp.openById(SHEET_ID).getSheetByName(V117.NOTICE_SHEET);
+    if (ns && ns.getLastRow() > 1) {
+      var last = ns.getLastRow(), from = Math.max(2, last - 600 + 1);
+      ns.getRange(from, 1, last - from + 1, 9).getValues().forEach(function (r) {
+        if (String(r[3]) !== V131.SAY_KIND) return;
+        var p = rosterNormPin_(r[1]); if (ex[p]) ex[p].said = { at: v119Ms_(r[7]), text: String(r[5] || "").slice(0, 120), read: !!(r[8] !== "" && r[8] !== null) };
+      });
+    }
+  } catch (e3) {}
+  var people = rosterPins_().map(function (p) {
+    var days = {}, P = raw[p] || {};
+    Object.keys(P).forEach(function (k) { days[k] = care131Day_(P[k]); });
+    var o = care131Person_(days, today, nowMin, ex[p], cfg);
+    o.pin = p; o.name = FULL_NAME_MAP[p]; o.said = ex[p].said; return o;
+  });
+  people.sort(function (a, b) { return (b.w - a.w) || ((b.good.length ? 1 : 0) - (a.good.length ? 1 : 0)) || (a.pin < b.pin ? -1 : 1); });
+  var out = { ok: true, at: now, today: today, people: people, restRefuse: cfg.restRefuse };
+  try { if (cache) cache.put("care131_board", JSON.stringify(out), V131.BOARD_TTL); } catch (e4) {}
+  return out;
+}
+// ひとことを送る（本人のアプリへ。メールは送らない）
+function care131Say_(d) {
+  var pin = rosterNormPin_(d.pin), text = v118S_(d.text, V131.LIMITS.say);
+  if (!FULL_NAME_MAP[pin]) return { ok: false, message: "送る人を選んでください" };
+  if (!text) return { ok: false, message: "ひとことを入れてください" };
+  var r = notice117Add_(pin, V131.SAY_KIND, "SV から、ひとこと", text, "say", "管理者", false);
+  try { logAudit("ひとこと", "管理者", FULL_NAME_MAP[pin], text.slice(0, 200)); } catch (e) {}
+  care131BoardClear_();
+  return { ok: true, id: r && r.id };
+}
+
+// ───────── ⑷ クロス集計 ─────────
+var CROSS131 = {
+  DIMS: { person: "担当", project: "案件", list: "リスト", dow: "曜日", hour: "時間帯", result: "結果", area: "地域", step: "終話したステップ", nth: "何回目の電話か", len: "通話の長さ", date: "日", week: "週（月曜から）", month: "月" },
+  RES: ["appo", "cb", "refused", "other", "absent", "wrong"], RES_NAME: { appo: "アポ", cb: "再架電", refused: "断り", other: "その他", absent: "不在", wrong: "不通" },
+  AREA: ["東京（03）", "南関東（04）", "北海道・北東北（01）", "東北・北関東・信越（02）", "東海・山梨（05）", "大阪（06）", "近畿・北陸（07）", "中国・四国（08）", "九州・沖縄（09）", "携帯（070・080・090）", "フリーダイヤルなど", "IP 電話（050）", "そのほか"],
+  LEN: ["つながらない", "〜30秒", "〜1分", "〜3分", "3分より長い"], NTH: ["1回目", "2回目", "3回目", "4回目", "5回目より後"], DOW: ["月", "火", "水", "木", "金", "土", "日"],
+  MAX_DAYS: 186, MAX_ROWS: 80000, MAX_KEYS: 40, TTL: 600
+};
+// 電話番号 → 地域（市外局番のはじめの2けた。大まかな区分）
+function cross131Area_(phone) {
+  var p = normPhone_(phone), A = CROSS131.AREA;
+  if (!p) return A[12];
+  if (p.charAt(0) !== "0") p = "0" + p;
+  if (/^(0120|0800|0570)/.test(p)) return A[10];
+  if (/^(070|080|090)/.test(p) && p.length === 11) return A[9];
+  if (/^050/.test(p)) return A[11];
+  var i = { "3": 0, "4": 1, "1": 2, "2": 3, "5": 4, "6": 5, "7": 6, "8": 7, "9": 8 }[p.charAt(1)];
+  return i === undefined ? A[12] : A[i];
+}
+function cross131Week_(dk) { var t = Date.parse(dk + "T12:00:00+09:00"), w = (new Date(t).getUTCDay() + 6) % 7; return jstKey_(t - w * 86400000); }
+function cross131Key_(dim, x) {
+  switch (dim) {
+    case "person": return x.name; case "project": return x.project; case "list": return x.list; case "result": return CROSS131.RES_NAME[x.rid] || "その他";
+    case "dow": return CROSS131.DOW[(new Date(Date.parse(x.d + "T12:00:00+09:00")).getUTCDay() + 6) % 7];
+    case "hour": return x.m === null ? "時刻なし" : Math.floor(x.m / 60) + "時台"; case "area": return cross131Area_(x.phone);
+    case "step": var s = String(x.step || "").match(/[1-5]/); return s ? "ステップ" + s[0] : "記録なし";
+    case "nth": return CROSS131.NTH[Math.min(5, x.nth) - 1]; case "date": return x.d; case "week": return cross131Week_(x.d); case "month": return x.d.slice(0, 7);
+    case "len": return !x.hit ? CROSS131.LEN[0] : (x.sec <= 30 ? CROSS131.LEN[1] : (x.sec <= 60 ? CROSS131.LEN[2] : (x.sec <= 180 ? CROSS131.LEN[3] : CROSS131.LEN[4])));
+  }
+  return "";
+}
+// 並べ方：決まった順のある項目はその順、日・週・月・時間帯は小さい順、ほかは件数の多い順（多すぎる分は「そのほか」に）
+function cross131Order_(dim, tot) {
+  var ks = Object.keys(tot), fix = { dow: CROSS131.DOW, area: CROSS131.AREA, len: CROSS131.LEN, nth: CROSS131.NTH, result: CROSS131.RES.map(function (r) { return CROSS131.RES_NAME[r]; }) }[dim];
+  if (fix) return fix.filter(function (k) { return tot[k]; });
+  if (dim === "hour") return ks.sort(function (a, b) { return (parseInt(a, 10) || 99) - (parseInt(b, 10) || 99); });
+  if (dim === "date" || dim === "week" || dim === "month" || dim === "step") return ks.sort();
+  return ks.sort(function (a, b) { return tot[b][0] - tot[a][0] || (a < b ? -1 : 1); });
+}
+// 集計（純粋な計算）。list は古い順の { d, m, name, phone, rid, sec, step, project, list }。1マス＝[架電, つながった, アポ, 通話秒（つながった分）]
+function cross131Agg_(list, row, col) {
+  var nth = {}, R = {}, C = {}, cells = {}, all = [0, 0, 0, 0];
+  function add(o, k, x) { var a = o[k] || (o[k] = [0, 0, 0, 0]); a[0]++; if (x.hit) { a[1]++; a[3] += x.sec; } if (x.rid === "appo") a[2]++; }
+  (list || []).forEach(function (x) {
+    x.hit = x.rid !== "absent" && x.rid !== "wrong"; x.sec = Number(x.sec) || 0;
+    var pk = phKey_(x.phone); x.nth = pk ? (nth[pk] = (nth[pk] || 0) + 1) : 1;
+    x.rk = cross131Key_(row, x); x.ck = cross131Key_(col, x);
+    add(R, x.rk, x); add(C, x.ck, x);
+    all[0]++; if (x.hit) { all[1]++; all[3] += x.sec; } if (x.rid === "appo") all[2]++;
+  });
+  function cut(dim, tot) {
+    var ks = cross131Order_(dim, tot), M = CROSS131.MAX_KEYS, map = {};
+    if (ks.length <= M) { ks.forEach(function (k) { map[k] = k; }); return { ks: ks, map: map }; }
+    var time = dim === "date" || dim === "week" || dim === "month", keep = time ? ks.slice(-(M - 1)) : ks.slice(0, M - 1), other = time ? "それより前" : "そのほか";
+    ks.forEach(function (k) { map[k] = keep.indexOf(k) >= 0 ? k : other; });
+    return { ks: time ? [other].concat(keep) : keep.concat([other]), map: map };
+  }
+  var rr = cut(row, R), cc = cut(col, C), RT = {}, CT = {};
+  (list || []).forEach(function (x) { var a = rr.map[x.rk], b = cc.map[x.ck]; add(RT, a, x); add(CT, b, x); add(cells, a + "\u0001" + b, x); });
+  return { rows: rr.ks.map(function (k) { return { k: k, t: RT[k] }; }), cols: cc.ks.map(function (k) { return { k: k, t: CT[k] }; }),
+    cells: rr.ks.map(function (a) { return cc.ks.map(function (b) { return cells[a + "\u0001" + b] || null; }); }), total: all };
+}
+function cross131_(d) {
+  var today = jstKey_(v131Now_()), to = v111DateKey_(d.to) || today, from = v111DateKey_(d.from) || v111AddDays_(to, -29), row = CROSS131.DIMS[d.row] ? String(d.row) : "hour", col = CROSS131.DIMS[d.col] ? String(d.col) : "result";
+  if (from > to) { var sw = from; from = to; to = sw; }
+  if (from < v111AddDays_(to, -CROSS131.MAX_DAYS + 1)) from = v111AddDays_(to, -CROSS131.MAX_DAYS + 1);
+  if (row === col) return { ok: false, message: "たてと横には、ちがう項目を選んでください" };
+  var pin = rosterNormPin_(d.who || ""), proj = v118S_(d.project, 80), cache = null, ck = "x131_" + v111Hash_([from, to, row, col, pin, proj].join("|"));
+  try { cache = CacheService.getScriptCache(); if (d.fresh !== true) { var c = cache.get(ck); if (c) { var o = JSON.parse(c); o.cached = true; return o; } } } catch (e) {}
+  var reg = {}, resolve = liveResolver_(), list = [], seen = {}, projs = {};
+  try { reg = lregAll_(false); } catch (e1) { reg = {}; }
+  var scan = crScanSince_(from, function (r, rowNo, cols) {
+    var dk = kanriDateKey_(r[1]);
+    if (!dk || dk < from || dk > to) return true;
+    var raw = String(r[0] || "").trim();
+    if (!raw) return true;
+    var p = resolve(raw, cols.pin >= 0 ? r[cols.pin] : ""), nm = (p && FULL_NAME_MAP[p]) || raw, cid = String(r[13] == null ? "" : r[13]).trim();
+    if (cid) { var sk = nm + "|" + cid; if (seen[sk]) return true; seen[sk] = 1; }
+    var lid = cols.lid >= 0 ? String(r[cols.lid] || "") : "", L = lid ? reg[lid] : null, pj = (L && L.project) || LREG_NONE;
+    projs[pj] = (projs[pj] || 0) + 1;
+    if (pin && p !== pin) return true;
+    if (proj && pj !== proj) return true;
+    var t = kanriHM_(r[2]);
+    list.push({ d: dk, m: t ? hmMin_(t) : null, name: nm, phone: String(r[4] == null ? "" : r[4]), rid: mapResultLabelToId(r[6]) || "other", sec: Number(r[14]) || parseDurToSec(r[7]) || 0, step: r[12], project: pj,
+      list: L ? ((L.book || "リスト") + (L.tab ? "／" + L.tab : "")) : "（リストの記録なし）" });
+    return true;
+  }, { max: CROSS131.MAX_ROWS, grace: 800 });
+  list.reverse();
+  list.sort(function (a, b) { return a.d < b.d ? -1 : (a.d > b.d ? 1 : (a.m || 0) - (b.m || 0)); });
+  var out = cross131Agg_(list, row, col);
+  out.ok = true; out.from = from; out.to = to; out.row = row; out.col = col; out.dims = CROSS131.DIMS; out.at = v131Now_(); out.capped = !!scan.capped;
+  out.projects = Object.keys(projs).sort(function (a, b) { return projs[b] - projs[a]; }).slice(0, 60);
+  try { if (cache) { var s = JSON.stringify(out); if (s.length < 95000) cache.put(ck, s, CROSS131.TTL); } } catch (e2) {}
+  return out;
+}
+
+// ───────── ⑸ 本人の確認 ─────────
+//   見守り（はじめ）：止めずに、だれの・どの版のアプリから来たかを控える（前の版のアプリが止まらないように）。72時間、全員の確認がそろったら、自動で「必須」にする（管理者がいつでも変えられる）
+//   必須：暗証番号を登録してある人のデータは、確認できた要求にだけ返す
+function self131State_() {
+  var o = {};
+  try { o = JSON.parse(PropertiesService.getScriptProperties().getProperty(V131.SELF_KEY) || "{}") || {}; } catch (e) { o = {}; }
+  return { mode: o.mode === "strict" ? "strict" : "watch", since: Number(o.since) || 0, manual: o.manual === true, auto: o.auto === true, at: Number(o.at) || 0 };
+}
+function self131Save_(o) { PropertiesService.getScriptProperties().setProperty(V131.SELF_KEY, JSON.stringify(o)); return o; }
+function self131Hash_(pin) {
+  var ck = "s131h:" + pin, c = null, h = "";
+  try { c = CacheService.getScriptCache(); var v = c.get(ck); if (v !== null && v !== undefined) return v === "-" ? "" : v; } catch (e) {}
+  try {
+    var sh = SpreadsheetApp.openById(SHEET_ID).getSheetByName("アカウント認証");
+    if (sh && sh.getLastRow() > 1) { var rows = sh.getDataRange().getValues(); for (var i = 1; i < rows.length; i++) { if (rosterNormPin_(rows[i][0]) === pin && pinOwnerOk_(pin, rows[i][1])) h = String(rows[i][2] || ""); } }
+  } catch (e2) { return ""; }
+  try { if (c) c.put(ck, h || "-", 600); } catch (e3) {}
+  return h;
+}
+function self131HashClear_(pin) { try { CacheService.getScriptCache().remove("s131h:" + rosterNormPin_(pin)); } catch (e) {} }
+// ok＝確認できた／no＝確認なし（前の版のアプリ）／ng＝合わない（暗証番号を変えた・別の人）／unset＝暗証番号をまだ登録していない
+function self131Check_(hash, ah) { return !hash ? "unset" : (!ah ? "no" : (String(ah) === hash ? "ok" : "ng")); }
+function self131Allow_(mode, st) { return !(mode === "strict" && (st === "no" || st === "ng")); }
+function self131Guard_(d) {
+  var t = String((d && d.type) || "");
+  if (!V131.SELF_TYPES[t] || ADM_REQ_OK_) return null;
+  var pin = rosterNormPin_(d.pin);
+  if (!pin || !FULL_NAME_MAP[pin]) return null;   // 名簿にない PIN は、それぞれの処理が断る
+  var st = self131Check_(self131Hash_(pin), d.ah), S = self131State_();
+  try { self131Note_(pin, st, String(d.appVersion || ""), S); } catch (e) {}
+  if (self131Allow_(S.mode, st)) return null;
+  return jsonOut_({ status: "error", handled: true, code: "self_auth", type: t, message: st === "no" && !(Number(String(d.appVersion || "").replace(/[^\d]/g, "")) >= 131) ? "アプリが前の版のままです。アプリをいったん閉じて、開き直してください" : "暗証番号の確認ができませんでした。もう一度ログインしてください" });
+}
+// 控え（人ごとに、確認できた・確認なし・合わない の、いちばん新しい時刻）。同じことは6時間に1回だけ書く
+function self131Note_(pin, st, app, S) {
+  var now = v131Now_(), c = null, ck = "s131n:" + pin + ":" + st;
+  try { c = CacheService.getScriptCache(); if (c.get(ck)) return; c.put(ck, "1", 21600); } catch (e) {}
+  var P = PropertiesService.getScriptProperties(), k = V131.SELF_PIN + pin, o = {};
+  try { o = JSON.parse(P.getProperty(k) || "{}") || {}; } catch (e2) { o = {}; }
+  o[st] = now; if (app) o.app = app.slice(0, 12);
+  P.setProperty(k, JSON.stringify(o));
+  if (!S.since) self131Save_({ mode: S.mode, since: now, manual: false, auto: false, at: now });
+  else self131Auto_(S, now);
+}
+function self131People_() {
+  var P = PropertiesService.getScriptProperties();
+  return rosterPins_().map(function (p) { var o = {}; try { o = JSON.parse(P.getProperty(V131.SELF_PIN + p) || "{}") || {}; } catch (e) { o = {}; } return { pin: p, name: FULL_NAME_MAP[p], ok: Number(o.ok) || 0, no: Number(o.no) || 0, ng: Number(o.ng) || 0, unset: Number(o.unset) || 0, app: String(o.app || "") }; });
+}
+// 72時間、確認のない要求・合わない要求が1つも無く、3人以上の確認ができていれば、そろった
+function self131Ready_(people, since, now) {
+  var w = V131.SELF_WAIT, okN = 0, bad = [];
+  people.forEach(function (x) { if (x.ok && now - x.ok < w) okN++; if ((x.no && now - x.no < w) || (x.ng && now - x.ng < w)) bad.push(x.name); });
+  return { ready: !!since && now - since >= w && !bad.length && okN >= 3, okN: okN, bad: bad, waited: !!since && now - since >= w };
+}
+function self131Auto_(S, now) {
+  if (S.mode !== "watch" || S.manual || !S.since || now - S.since < V131.SELF_WAIT) return false;
+  if (!self131Ready_(self131People_(), S.since, now).ready) return false;
+  self131Save_({ mode: "strict", since: S.since, manual: false, auto: true, at: now });
+  try { logAudit("本人の確認", "システム", "見守り → 必須", "72時間、全員の確認がそろったため"); } catch (e) {}
+  try { admMail_("【川嶋メソッド】アポインターのデータの受け取りに、本人の確認を必須にしました", "72時間、全員のアプリで本人の確認ができていたため、自動で「必須」にしました。\n\nこれで、本人が暗証番号でログインしたアプリだけが、その人のデータ（架電の数・履歴・リストなど）を受け取れます。\nうまく同期できない人がいるときは、その人にアプリを開き直して、もう一度ログインしてもらってください。\n管理者の画面の「🔒 見せ方・本人の確認」で、「見守り」に戻すこともできます。"); } catch (e2) {}
+  return true;
+}
+function self131Admin_(d) {
+  var now = v131Now_(), S = self131State_();
+  if (d.action === "set") {
+    var m = d.mode === "strict" ? "strict" : "watch";
+    S = self131Save_({ mode: m, since: S.since || now, manual: true, auto: false, at: now });
+    try { logAudit("本人の確認", "管理者", m === "strict" ? "必須" : "見守り", ""); } catch (e) {}
+  }
+  var L = self131People_(), R = self131Ready_(L, S.since, now);
+  return { ok: true, mode: S.mode, manual: S.manual === true, auto: S.auto === true, since: S.since, at: S.at, ready: R.ready, waited: R.waited, bad: R.bad, people: L, now: now };
+}
+// 暗証番号の間違いが続いたとき：返事をゆっくりにして、管理者に知らせる（ためし打ちを難しくする。正しい番号なら、そのまま通る）
+function self131Miss_(pin) {
+  var p = rosterNormPin_(pin) || "?", c = CacheService.getScriptCache(), k = "s131m:" + p + ":" + Utilities.formatDate(new Date(v131Now_()), "Asia/Tokyo", "yyyyMMddHH"), n = (Number(c.get(k)) || 0) + 1;
+  c.put(k, String(n), 7200);
+  if (n > 5) Utilities.sleep(Math.min(4000, 500 * (n - 5)));
+  if (n === 20 || n === 100) admMail_("【川嶋メソッド】暗証番号の間違いが続いています", "この1時間に、" + (FULL_NAME_MAP[p] ? FULL_NAME_MAP[p] + " さんのアカウント（" + p + "）で" : "") + "暗証番号の間違いが " + n + " 回ありました。\n本人が忘れているときは、管理者の画面でリセットしてください。心当たりがないときは、ほかの人が番号をためしている可能性があります。");
+  return n;
+}
+
+// ───────── ⑻ お手本の通話 ─────────
+// 管理者が選んだ通話の録音（会社のドライブの写し）を、アポインターがアプリの中で聞ける。
+// だれの通話か・件数・順位は、アポインターへ返さない（本人にだけ「あなたの通話です」）。ドライブのリンクも返さない
+var MODEL131 = {
+  SHEET: "お手本の通話", FOLDER: "お手本の通話（アプリで聞く写し）", DIR_KEY: "MODEL131_DIR", PUB_KEY: "MODEL131_PUB",
+  HEAD: ["ID", "登録日時", "題", "聞きどころ", "場面", "公開", "写しのファイルID", "もとのファイルID", "大きさ", "形式", "だれの通話", "PIN", "本人の了解", "聞いた人", "変えた日時"],
+  SCENES: { open: "受付・はじめの一言", talk: "担当者との会話", answer: "質問への答え方", objection: "断られたあと", close: "日時を決めるところ", all: "通話の全体" },
+  CHUNK: 3 * 1024 * 1024, MAX_SIZE: 25 * 1024 * 1024, MAX_ON: 30, PER_DAY: 60, TITLE: 60, POINT: 400
+};
+function model131Sheet_(create) {
+  var ss = care131Book_(), sh = ss.getSheetByName(MODEL131.SHEET);
+  if (!sh && create) { sh = ss.insertSheet(MODEL131.SHEET); sh.appendRow(MODEL131.HEAD); try { sh.setFrozenRows(1); sh.getRange(1, 1, 1, MODEL131.HEAD.length).setFontWeight("bold"); } catch (e) {} }
+  return sh;
+}
+function model131Read_() {
+  var out = [], sh = model131Sheet_(false);
+  if (!sh || sh.getLastRow() < 2) return out;
+  function key(label) { for (var k in MODEL131.SCENES) if (MODEL131.SCENES[k] === label) return k; return "all"; }
+  sh.getRange(2, 1, sh.getLastRow() - 1, MODEL131.HEAD.length).getValues().forEach(function (r, i) {
+    var id = String(r[0] || "").replace(/^'/, "").trim(), st = String(r[5] || "");
+    if (!id || st === "削除") return;
+    var h = {}; try { h = JSON.parse(String(r[13] || "{}")) || {}; } catch (e) { h = {}; }
+    out.push({ row: i + 2, id: id, at: v119Ms_(r[1]), title: String(r[2] || "").replace(/^'/, ""), point: String(r[3] || "").replace(/^'/, ""), scene: key(String(r[4] || "")), sceneName: String(r[4] || ""), on: st === "公開",
+      file: String(r[6] || "").replace(/^'/, ""), src: String(r[7] || "").replace(/^'/, ""), size: Number(r[8]) || 0, mime: String(r[9] || "audio/mp4"), who: String(r[10] || ""), pin: rosterNormPin_(r[11]), heard: h, upAt: v119Ms_(r[14]) });
+  });
+  return out;
+}
+// ホームに出す数（同期のたびにシートを読まないように、控えておく）
+function model131PubSave_() {
+  var L = model131Read_().filter(function (x) { return x.on; }), o = { n: L.length, at: L.reduce(function (m, x) { return Math.max(m, x.upAt || x.at); }, 0) };
+  PropertiesService.getScriptProperties().setProperty(MODEL131.PUB_KEY, JSON.stringify(o));
+  return o;
+}
+function model131Pub_() { try { var o = JSON.parse(PropertiesService.getScriptProperties().getProperty(MODEL131.PUB_KEY) || "null"); return o && o.n ? { n: Number(o.n) || 0, at: Number(o.at) || 0 } : { n: 0, at: 0 }; } catch (e) { return { n: 0, at: 0 }; } }
+function model131Dir_() {
+  var P = PropertiesService.getScriptProperties(), id = P.getProperty(MODEL131.DIR_KEY) || "", f = null;
+  if (id) { try { f = DriveApp.getFolderById(id); if (f.isTrashed && f.isTrashed()) f = null; } catch (e) { f = null; } }
+  if (!f) { f = DriveApp.createFolder(MODEL131.FOLDER); P.setProperty(MODEL131.DIR_KEY, f.getId()); }
+  return f;
+}
+function model131Pub1_(x, pin) { var h = x.heard[pin] || null; return { id: x.id, title: x.title, point: x.point, scene: x.sceneName, size: x.size, at: x.upAt || x.at, mine: x.pin === pin, heard: !!(h && h[0]) }; }
+function model131List_(d) {
+  var a = care131Auth_(d); if (a.err) return a.err;
+  return { ok: true, items: model131Read_().filter(function (x) { return x.on; }).sort(function (p, q) { return (q.upAt || q.at) - (p.upAt || p.at); }).slice(0, MODEL131.MAX_ON).map(function (x) { return model131Pub1_(x, a.pin); }), now: v131Now_() };
+}
+// 録音の中身を、少しずつ渡す（1回 3MB まで）。公開しているものだけ（管理者は、公開の前でも聞ける）
+function model131Get_(d) {
+  var adm = !!ADM_REQ_OK_, pin = "";
+  if (!adm) { var a = care131Auth_(d); if (a.err) return a.err; pin = a.pin; }
+  var id = String(d.id || ""), x = null;
+  model131Read_().forEach(function (y) { if (y.id === id && (adm || y.on)) x = y; });
+  if (!x) return { ok: false, code: "gone", message: "このお手本は、もう公開されていません。一覧を読み直してください" };
+  var off = Math.max(0, Math.floor(Number(d.offset) || 0)), f = null;
+  try { f = DriveApp.getFileById(x.file); if (f.isTrashed()) f = null; } catch (e) { f = null; }
+  if (!f) return { ok: false, code: "file", message: "録音のファイルを開けませんでした。SV に知らせてください" };
+  var size = x.size || Number(f.getSize()) || 0;
+  if (off > size) return { ok: false, code: "range", message: "読む位置が、ファイルの大きさを超えています" };
+  if (!adm && off === 0) {
+    var c = CacheService.getScriptCache(), ck = "m131n:" + pin + ":" + jstKey_(v131Now_()), n = Number(c.get(ck)) || 0;
+    if (n >= MODEL131.PER_DAY) return { ok: false, code: "limit", message: "きょう聞ける回数（" + MODEL131.PER_DAY + "回）に達しました" };
+    c.put(ck, String(n + 1), 86400);
+    try { model131Heard_(x.id, pin); } catch (eH) {}
+  }
+  var len = Math.min(MODEL131.CHUNK, size - off), bytes = len > 0 ? arc123Bytes_(f, off, len) : [];
+  if (bytes.length !== len) return { ok: false, code: "read", message: "録音を読めませんでした。もう一度押してください" };
+  return { ok: true, id: x.id, offset: off, n: len, size: size, eof: off + len >= size, mime: x.mime || "audio/mp4", b64: Utilities.base64Encode(bytes) };
+}
+// 聞いた人の控え（管理者だけが見る）
+function model131Heard_(id, pin) {
+  var lock = LockService.getScriptLock(); if (!lock.tryLock(3000)) return;
+  try {
+    var x = null; model131Read_().forEach(function (y) { if (y.id === id) x = y; });
+    if (!x) return;
+    x.heard[pin] = [((x.heard[pin] || [])[0] || 0) + 1, v131Now_()];
+    model131Sheet_(true).getRange(x.row, 14).setValue(JSON.stringify(x.heard));
+  } finally { lock.releaseLock(); }
+}
+function model131SrcId_(s) { var m = String(s || "").match(/[-\w]{25,}/); return m ? m[0] : ""; }
+function model131Text_(s, n) { s = v118S_(s, n); return /^[=+@-]/.test(s) ? "'" + s : s; }
+function model131Admin_(d) {
+  var act = String(d.action || "list"), now = v131Now_();
+  if (act === "list") {
+    return { ok: true, now: now, scenes: MODEL131.SCENES, max: MODEL131.MAX_ON, items: model131Read_().sort(function (p, q) { return q.at - p.at; }).slice(0, 100).map(function (x) {
+      return { id: x.id, title: x.title, point: x.point, scene: x.scene, sceneName: x.sceneName, on: x.on, size: x.size, at: x.at, who: x.who, pin: x.pin,
+        heard: Object.keys(x.heard).filter(function (p) { return FULL_NAME_MAP[p]; }).map(function (p) { return { name: FULL_NAME_MAP[p], n: Number(x.heard[p][0]) || 0, at: Number(x.heard[p][1]) || 0 }; }) };
+    }) };
+  }
+  var title = model131Text_(d.title, MODEL131.TITLE), point = model131Text_(d.point, MODEL131.POINT), scene = MODEL131.SCENES[d.scene] ? String(d.scene) : "all";
+  if (act === "add") {
+    if (!title) return { ok: false, code: "title", message: "題を入れてください（例：断られたあと、もう一度質問に戻れた通話）" };
+    if (d.agreed !== true) return { ok: false, code: "consent", message: "話している本人の了解をもらってから、登録してください" };
+    var src = model131SrcId_(d.src); if (!src) return { ok: false, code: "src", message: "録音のリンク（ドライブ）を入れてください" };
+    var z = arc123File_(src); if (z.err) return z.err;
+    var f = z.file, size = Number(f.getSize()) || 0, L = model131Read_();
+    if (f.isTrashed()) return { ok: false, code: "gone", message: "その録音は、もうゴミ箱にあります（HDD へ保管済み）" };
+    if (!size || size > MODEL131.MAX_SIZE) return { ok: false, code: "size", message: "25MB より大きい録音は、登録できません" };
+    if (L.some(function (x) { return x.src === src; })) return { ok: false, code: "dup", message: "この録音は、もう登録してあります" };
+    if (L.filter(function (x) { return x.on; }).length >= MODEL131.MAX_ON) return { ok: false, code: "max", message: "公開できるのは " + MODEL131.MAX_ON + "件までです。古いものを非公開にしてください" };
+    var id = "MD" + now, pin = FULL_NAME_MAP[rosterNormPin_(d.who)] ? rosterNormPin_(d.who) : "", ext = (String(f.getName()).match(/\.[A-Za-z0-9]{2,4}$/) || [".m4a"])[0];
+    var copy = f.makeCopy(id + ext, model131Dir_());   // 名前に、電話番号・会社名を入れない。もとの録音が HDD へ保管されて消えても、聞ける
+    var mime = String(f.getMimeType() || ""); if (!/^audio\//.test(mime)) mime = /mp3$/i.test(ext) ? "audio/mpeg" : "audio/mp4";
+    model131Sheet_(true).appendRow(["'" + id, new Date(now), title, point, MODEL131.SCENES[scene], d.on === false ? "非公開" : "公開", "'" + copy.getId(), "'" + src, size, mime, pin ? FULL_NAME_MAP[pin] : "", pin, "もらった", "{}", new Date(now)]);
+    try { logAudit("お手本の通話", "管理者", title, "登録" + (d.on === false ? "（非公開）" : "・公開")); } catch (e) {}
+    return { ok: true, id: id, pub: model131PubSave_() };
+  }
+  var it = null; model131Read_().forEach(function (y) { if (y.id === String(d.id || "")) it = y; });
+  if (!it) return { ok: false, code: "gone", message: "見つかりません（読み直してください）" };
+  var sh = model131Sheet_(true);
+  if (act === "set") {
+    if (d.title !== undefined) { if (!title) return { ok: false, code: "title", message: "題を入れてください" }; sh.getRange(it.row, 3).setValue(title); }
+    if (d.point !== undefined) sh.getRange(it.row, 4).setValue(point);
+    if (d.scene !== undefined) sh.getRange(it.row, 5).setValue(MODEL131.SCENES[scene]);
+    if (d.on !== undefined) sh.getRange(it.row, 6).setValue(d.on === true ? "公開" : "非公開");
+    if (d.on === true && !it.on) sh.getRange(it.row, 15).setValue(new Date(now));
+    try { logAudit("お手本の通話", "管理者", it.title, d.on === undefined ? "書きかえ" : (d.on === true ? "公開" : "非公開")); } catch (e2) {}
+    return { ok: true, id: it.id, pub: model131PubSave_() };
+  }
+  if (act === "del") {
+    try { DriveApp.getFileById(it.file).setTrashed(true); } catch (e3) {}
+    sh.getRange(it.row, 6).setValue("削除"); sh.getRange(it.row, 15).setValue(new Date(now));
+    try { logAudit("お手本の通話", "管理者", it.title, "削除（写しをゴミ箱へ。もとの録音はそのまま）"); } catch (e4) {}
+    return { ok: true, id: it.id, pub: model131PubSave_() };
+  }
+  return { ok: false, message: "わからない操作です" };
+}
+
+// ───────── 要求の入口（doPostRoute_ から最初に呼ぶ。該当しなければ null） ─────────
+function v131Handle_(d) {
+  var t = String((d && d.type) || "");
+  function R(o) { return jsonOut_({ status: "ok", handled: true, result: o }); }
+  try {
+    switch (t) {
+      case "care_add": return R(care131Add_(d));
+      case "care_mine": return R(care131Mine_(d));
+      case "notice_get": return R(notice131Get_(d));
+      case "model_list": return R(model131List_(d));
+      case "model_get": return R(model131Get_(d));
+      // ここから管理者だけ（ADMIN_ONLY_TYPES に登録済み）
+      case "care_admin": return R(care131Admin_(d));
+      case "cross_tab": return R(cross131_(d));
+      case "model_admin": return R(model131Admin_(d));
+      case "self_admin": return R(self131Admin_(d));
+      case "v131_cfg": return R(d.action === "set" ? v131CfgSet_(d.values || {}) : { ok: true, cfg: v131Cfg_(), draft: V131_POLICY_DRAFT });
+      default: return self131Guard_(d);
+    }
+  } catch (e) {
+    return jsonOut_({ status: "error", handled: true, type: t, message: String(e && e.message || e) });
+  }
+}
+
+// ───────── 自己点検（シートは変更しない） ─────────
+function v131SelfTest() {
+  var res = [];
+  function ok(name, cond) { res.push({ name: name, ok: !!cond }); }
+  ok("版が v131 以上・機能の一覧に v131 の6つ", Number(String(GAS_VERSION).replace(/\D/g, "")) >= 131 && ["private_v131", "care_v131", "board_v131", "cross_v131", "self_v131", "model_v131"].every(function (f) { return GAS_FEATURES.indexOf(f) >= 0; }));
+  ok("管理者だけの要求（相談の一覧・集計・本人の確認・設定）／本人の要求（残す・相談・自分の分・お知らせ）", ["care_admin", "cross_tab", "self_admin", "v131_cfg", "model_admin"].every(function (x) { return ADMIN_ONLY_TYPES[x]; }) && ["care_add", "care_mine", "notice_get", "model_list", "model_get"].every(function (x) { return !ADMIN_ONLY_TYPES[x]; }));
+  var r = liveRank_("101");
+  ok("fetch_rank：ほかの人は1人も返さない（自分の数だけ）", r && Array.isArray(r.top) && r.top.length === 0 && !("rank" in r) && !("total" in r) && (!r.me || r.me.pin === "101"));
+  var keep = ADM_REQ_OK_; ADM_REQ_OK_ = false;
+  ok("kpi_summary：管理者でない要求は、PIN が空・名簿にないときは返さない", kpi131_({ pin: "" }).ok === false && kpi131_({}).ok === false && kpi131_({ pin: "999" }).ok === false && kpi131_({ pin: Object.keys(FULL_NAME_MAP)[0] }).ok === true);
+  ADM_REQ_OK_ = keep;
+  var day = care131Day_([[600, "refused", 30, "1"], [605, "absent", 0, "2"], [610, "refused", 40, "3"], [615, "refused", 20, "4"], [620, "refused", 20, "4"], [622, "cb", 60, "5"], [660, "refused", 30, "6"], [663, "appo", 300, "7"]]);
+  ok("1日の様子：続いたお断り（不在は切らない・同じ記録は1件）・あとの件数・10分あけずに続けた分", day.n === 7 && day.streak === 3 && day.sFrom === 600 && day.sTo === 615 && day.after === 3 && day.appo === 1 && day.contacts === 6 && day.stretch >= 22 && day.stretch <= 24);
+  function mk(cph, extra) { var o = { n: 40, contacts: 20, appo: 0, refused: 10, first: 600, last: 780, act: 180, cph: cph, streak: 2, sFrom: 600, sTo: 610, after: 1, stretch: 60, cur: 60, miss: 5, talk: 900 }; Object.keys(extra || {}).forEach(function (k) { o[k] = extra[k]; }); return o; }
+  var none = { askOpen: 0, hardOpen: 0, hard7: 0, meetDays: 3, said: null }, cf = { restRefuse: 6 };
+  var p1 = care131Person_({ "2026-12-17": mk(13), "2026-12-18": mk(14), "2026-12-21": mk(12), "2026-12-22": mk(7, { streak: 8 }) }, "2026-12-22", 785, none, cf);
+  ok("目安：本人のふだん（真ん中の値 13）との差・続いたお断り", p1.base === 13 && p1.sig.map(function (x) { return x.k; }).join(",") === "streak,slow");
+  var p2 = care131Person_({ "2026-12-22": mk(7) }, "2026-12-22", 785, none, cf);
+  ok("目安：ふだんの記録が3日より少ない人には、ペースの差を出さない", p2.base === null && p2.sig.length === 0);
+  var p3 = care131Person_({}, "2026-12-22", 785, { askOpen: 1, hardOpen: 1, hard7: 1, meetDays: 60, said: null }, cf);
+  ok("目安：相談・つらい電話が先。面談から日がたった人", p3.sig.map(function (x) { return x.k; }).join(",") === "ask,hard,meet" && p3.today === null);
+  var L = [{ d: "2026-12-21", m: 600, name: "A", phone: "03-1111-2222", rid: "absent", sec: 0, step: "", project: "P", list: "L" }, { d: "2026-12-21", m: 660, name: "A", phone: "03-1111-2222", rid: "refused", sec: 40, step: "S3", project: "P", list: "L" },
+    { d: "2026-12-22", m: 610, name: "B", phone: "080-1234-5678", rid: "appo", sec: 200, step: "S5", project: "Q", list: "L" }, { d: "2026-12-22", m: 900, name: "B", phone: "06-1111-2222", rid: "wrong", sec: 5, step: "", project: "Q", list: "L" }];
+  var x1 = cross131Agg_(JSON.parse(JSON.stringify(L)), "hour", "result");
+  ok("クロス集計：時間帯×結果（並び・数・つながった・アポ）", x1.rows.map(function (a) { return a.k; }).join(",") === "10時台,11時台,15時台" && x1.cols.map(function (a) { return a.k; }).join(",") === "アポ,断り,不在,不通" && x1.total.join(",") === "4,2,1,240" &&
+    x1.cells[0][0].join(",") === "1,1,1,200" && x1.cells[0][1] === null && x1.rows[0].t.join(",") === "2,1,1,200");
+  var x2 = cross131Agg_(JSON.parse(JSON.stringify(L)), "nth", "len");
+  ok("クロス集計：何回目の電話か×通話の長さ", x2.rows.map(function (a) { return a.k; }).join(",") === "1回目,2回目" && x2.rows[1].t.join(",") === "1,1,0,40" && x2.cols.map(function (a) { return a.k; }).join(",") === "つながらない,〜1分,3分より長い");
+  ok("クロス集計：地域（市外局番）・曜日・週", cross131Area_("03-1111-2222") === "東京（03）" && cross131Area_("0312345678") === "東京（03）" && cross131Area_("080-1234-5678") === "携帯（070・080・090）" && cross131Area_("0120-111-222") === "フリーダイヤルなど" && cross131Area_("0800-111-2222") === "フリーダイヤルなど" && cross131Area_("050-1111-2222") === "IP 電話（050）" && cross131Area_("0878-11-2222") === "中国・四国（08）" && cross131Area_("") === "そのほか" &&
+    cross131Key_("dow", { d: "2026-12-22" }) === "火" && cross131Week_("2026-12-22") === "2026-12-21" && cross131Week_("2026-12-27") === "2026-12-21");
+  ok("本人の確認：4つの判定・見守りは止めない・必須は確認なしと合わないを断る", self131Check_("", "x") === "unset" && self131Check_("h", "") === "no" && self131Check_("h", "h") === "ok" && self131Check_("h", "z") === "ng" &&
+    ["ok", "no", "ng", "unset"].every(function (s) { return self131Allow_("watch", s); }) && self131Allow_("strict", "ok") && self131Allow_("strict", "unset") && !self131Allow_("strict", "no") && !self131Allow_("strict", "ng"));
+  var H = 3600 * 1000, N = 1000 * H, P3 = [{ name: "A", ok: N - H, no: 0, ng: 0 }, { name: "B", ok: N - 2 * H, no: N - 90 * H, ng: 0 }, { name: "C", ok: N - 3 * H, no: 0, ng: 0 }];
+  ok("本人の確認：72時間そろったら必須にできる・まだのとき・確認のない人がいるとき", self131Ready_(P3, N - 80 * H, N).ready === true && self131Ready_(P3, N - 10 * H, N).ready === false && self131Ready_(P3.concat([{ name: "D", ok: 0, no: N - H, ng: 0 }]), N - 80 * H, N).bad.join() === "D");
+  var m1 = care131Mail_({ kind: "hard", pin: "101", cls: "voice", clsName: V131.HARD.voice, at: Date.parse("2026-12-22T10:00:00+09:00"), text: "ひみつの内容", hasText: true, company: "A社", phone: "03-1111-2222", num: "ng", want: "none" });
+  ok("知らせのメールに、本人が書いた内容を載せない", m1.body.indexOf("ひみつの内容") < 0 && /A社/.test(m1.body) && /もうかけない/.test(m1.body) && /管理者の画面/.test(m1.body));
+  ok("会社の方針は、公開するまで本人へ渡さない", V131_CFG_DEFAULT.policyOn === false && V131_POLICY_DRAFT.indexOf("不利な扱いをしません") > 0);
+  var mp = model131Pub1_({ id: "MD1", title: "題", point: "", sceneName: "通話の全体", size: 10, at: 5, upAt: 6, pin: "101", who: "だれか", file: "FILEID", src: "SRCID", heard: { "114": [2, 9] } }, "114");
+  ok("お手本の通話：本人へ渡すものに、だれの通話か・ファイルの番号が無い", !("who" in mp) && !("pin" in mp) && JSON.stringify(mp).indexOf("だれか") < 0 && JSON.stringify(mp).indexOf("FILEID") < 0 && JSON.stringify(mp).indexOf("SRCID") < 0 && mp.mine === false && mp.heard === true && mp.at === 6);
+  ok("お手本の通話：ドライブのリンクから番号を読む", model131SrcId_("https://drive.google.com/file/d/AbCdEfGhIjKlMnOpQrStUvWxYz_-12345/view?usp=drivesdk") === "AbCdEfGhIjKlMnOpQrStUvWxYz_-12345" && model131SrcId_("abc") === "" && model131Text_("=1+1", 60) === "'=1+1");
   var failed = res.filter(function (r) { return !r.ok; }).map(function (r) { return r.name; });
   return { total: res.length, pass: res.length - failed.length, failed: failed, results: res };
 }

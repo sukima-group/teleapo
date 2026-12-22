@@ -154,7 +154,7 @@ try {
   await until(async () => (await km(page, 'typeof U==="object"&&U&&U.pin')) === '101', 15000);
 
   await check(`アプリ ${APP_VER}・サーバー ${GAS_VER}：部品 x130 がある`, async () => {
-    assert.equal(APP_VER, 'v130');
+    assert.ok(Number(APP_VER.slice(1)) >= 130);
     assert.equal(await km(page, 'typeof x130Panel+"|"+typeof x130Send+"|"+typeof x130TodoBanner'), 'function|function|function');
     assert.equal(await km(page, 'x130PhoneIn("通話録音 0311112222_261221_171000.m4a")+"|"+x130PhoneIn("通話録音 +81 90-1234-5678_261221_171000.m4a")+"|"+x130PhoneIn("Voice 001.m4a")'), '0311112222|09012345678|');
   });

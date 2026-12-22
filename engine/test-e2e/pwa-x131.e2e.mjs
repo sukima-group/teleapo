@@ -438,6 +438,11 @@ try {
     assert.match(await text(page, '.x131Rep'), /相談してくれて、ありがとうございます/);
     await tap(page, '[data-x131="close"]');
     assert.equal(await page.locator('.x131Note').count(), 0);
+    await A.context.setOffline(true);   // 電波が無いとき：そのことを知らせる（「まだありません」とは出さない）
+    await tap(page, '#x131Strip [data-v="list"]');
+    await until(async () => /いまは電波がありません/.test(await text(page, '#x131View')));
+    await tap(page, '[data-x131="close"]');
+    await A.context.setOffline(false);
   });
 
   await check('管理者：声をかける目安（いつもとの差。順位は無い）→ ひとこと → 本人のホームへ → 読みました', async () => {

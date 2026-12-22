@@ -25371,7 +25371,7 @@ var V131 = {
   STATES: ["未対応", "対応中", "対応済"],
   SAY_KIND: "ひとこと", REPLY_KIND: "相談の返事",
   LIMITS: { text: 1500, perDay: 20, keep: 3000, mineDays: 45, say: 400 },
-  BOARD_DAYS: 14, BOARD_TTL: 300,
+  BOARD_DAYS: 14, BOARD_TTL: 300, POLICY_PART: 2700, POLICY_PARTS: 3,
   SELF_WAIT: 72 * 3600 * 1000,
   // 本人のデータを読む要求（この人の架電の数・履歴・リストなど）。管理者のログインがあれば通す
   SELF_TYPES: { fetch_state: 1, kpi_summary: 1, fetch_rank: 1, prev_get: 1, recall_get: 1, rec_self: 1, rec_pending: 1, rec_upload_status: 1, shift_status: 1, list_meta: 1, apo_rec_list: 1 }
@@ -25395,7 +25395,18 @@ function v131Cfg_() {
   return { care: o.care !== false, mail: o.mail !== false, restOn: o.restOn !== false,
     restRefuse: num(o.restRefuse, D.restRefuse, 3, 30), restMin: num(o.restMin, D.restMin, 30, 240),
     calm: (Array.isArray(o.calm) ? o.calm : []).map(function (p) { return rosterNormPin_(p); }).filter(function (p) { return p && FULL_NAME_MAP[p]; }),
-    policyOn: o.policyOn === true && !!String(o.policy || "").trim(), policy: String(o.policy || ""), policyAt: Number(o.policyAt) || 0 };
+    policyOn: o.policyOn === true && Number(o.policyN) > 0, policy: v131PolicyGet_(o.policyN), policyAt: Number(o.policyAt) || 0 };
+}
+// 会社の方針の文：スクリプト プロパティは1つ 9KB までなので、分けて置く（日本語で 8,000字くらいまで）
+function v131PolicyGet_(n) {
+  var P = PropertiesService.getScriptProperties(), out = "";
+  for (var i = 0; i < Math.min(V131.POLICY_PARTS, Number(n) || 0); i++) out += P.getProperty("V131_POLICY_" + i) || "";
+  return out;
+}
+function v131PolicyPut_(t) {
+  var P = PropertiesService.getScriptProperties(), n = Math.ceil(t.length / V131.POLICY_PART);
+  for (var i = 0; i < V131.POLICY_PARTS; i++) { if (i < n) P.setProperty("V131_POLICY_" + i, t.slice(i * V131.POLICY_PART, (i + 1) * V131.POLICY_PART)); else P.deleteProperty("V131_POLICY_" + i); }
+  return n;
 }
 function v131CfgSet_(v) {
   var cur = v131Cfg_(), ch = [];
@@ -25418,7 +25429,8 @@ function v131CfgSet_(v) {
     if (pins.join(",") !== cur.calm.slice().sort().join(",")) { cur.calm = pins; ch.push("やさしい表示=" + (pins.map(function (p) { return FULL_NAME_MAP[p]; }).join("・") || "なし")); }
   }
   if (v.policy !== undefined && v.policy !== null) {
-    var t = String(v.policy).replace(/\r\n?/g, "\n").trim().slice(0, 4000);
+    var t = String(v.policy).replace(/\r\n?/g, "\n").trim(), mx = V131.POLICY_PART * V131.POLICY_PARTS;
+    if (t.length > mx) throw new Error("方針の文は " + mx + "字までにしてください（いま " + t.length + "字）");
     if (t !== cur.policy) { cur.policy = t; cur.policyAt = v131Now_(); ch.push("方針の文を保存"); }
     if (!t) cur.policyOn = false;
   }
@@ -25427,7 +25439,9 @@ function v131CfgSet_(v) {
     if (on && !cur.policy) throw new Error("方針の文を入れてから、公開してください");
     if (cur.policyOn !== on) { cur.policyOn = on; if (on) cur.policyAt = v131Now_(); ch.push("方針=" + (on ? "公開" : "非公開")); }
   }
-  PropertiesService.getScriptProperties().setProperty(V131.CFG_KEY, JSON.stringify(cur));
+  var save = {}; Object.keys(cur).forEach(function (k) { if (k !== "policy") save[k] = cur[k]; });
+  save.policyN = v131PolicyPut_(cur.policy);
+  PropertiesService.getScriptProperties().setProperty(V131.CFG_KEY, JSON.stringify(save));
   if (ch.length) { try { logAudit("v131 の設定", "管理者", "見せ方・相談・ひと休み", ch.join("／")); } catch (e) {} }
   return { ok: true, cfg: cur, changed: ch };
 }

@@ -24712,7 +24712,8 @@ function x131ListHtml(){
   var h=x131Head("📬 これまで・返事");
   if(X131.busy)h+='<div style="font-size:12px;color:#64748b;margin-top:8px">読み込んでいます…</div>';
   if(X131.err)h+='<div role="alert" style="font-size:12px;color:#b91c1c;margin-top:8px">⚠️ '+htmlEsc(X131.err)+'</div>';
-  if(!X131.items.length&&!X131.busy&&!X131.err)h+='<div style="font-size:12.5px;color:#64748b;margin-top:10px;line-height:1.7">まだありません。つらい電話や、困ったことがあったら、いつでも残してください。</div>';
+  if(!navigator.onLine)h+='<div style="font-size:12px;color:#92400e;margin-top:8px">📴 いまは電波がありません。つながると、新しい返事を読めます。</div>';
+  else if(!X131.items.length&&!X131.busy&&!X131.err)h+='<div style="font-size:12.5px;color:#64748b;margin-top:10px;line-height:1.7">まだありません。つらい電話や、困ったことがあったら、いつでも残してください。</div>';
   X131.items.forEach(function(x){
     h+='<div class="x131It" style="border:1.5px solid #e2e8f0;border-radius:11px;padding:9px 10px;margin-top:8px"><div style="display:flex;gap:6px;align-items:baseline;flex-wrap:wrap"><b style="font-size:12.5px;color:#0f172a">'+(x.kind==="hard"?"😣 ":"✋ ")+htmlEsc(x.clsName)+'</b><span style="flex:1"></span><span style="font-size:10.5px;color:#64748b">'+htmlEsc(x131When(x.at))+'・'+(x.state==="対応済"?"対応済":(x.state==="対応中"?"SV が見ています":"送りました"))+'</span></div>';
     if(x.company)h+='<div style="font-size:11px;color:#64748b;margin-top:1px">'+htmlEsc(x.company)+'</div>';
@@ -24803,6 +24804,7 @@ function x131ModelHtml(){
   if(!x131Real())h+='<div style="font-size:12px;color:#64748b;margin-top:8px">管理者の確認の画面では出ません。管理画面の「🎧 お手本の通話」で聞けます。</div>';
   if(M.busy&&!M.list)h+='<div style="font-size:12px;color:#64748b;margin-top:8px">読み込んでいます…</div>';
   if(M.err)h+='<div role="alert" style="font-size:12px;color:#b91c1c;margin-top:8px">⚠️ '+htmlEsc(M.err)+'</div>';
+  if(!navigator.onLine)h+='<div style="font-size:12px;color:#92400e;margin-top:8px">📴 いまは電波がありません。つながると、聞けます（いちど聞いた通話は、このまま聞けます）。</div>';
   if(M.list&&!M.list.length)h+='<div style="font-size:12.5px;color:#64748b;margin-top:10px">いまは、ありません。</div>';
   (M.list||[]).forEach(function(x){
     var on=M.id===x.id&&(M.url||M.load||M.perr);

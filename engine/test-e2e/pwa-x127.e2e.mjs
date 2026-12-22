@@ -1,6 +1,7 @@
 // v127 のアプリ（index.html）× SIM発信エンジン × 発信アプリのまね を、本物のブラウザー（Chrome）で通しで確かめる。
 // GAS（Google Apps Script）は、ブラウザーの中でまねる（本物には送らない）。データはすべて架空。
 // 使い方: node engine/test-e2e/pwa-x127.e2e.mjs [リポジトリのフォルダ] [Chrome の場所]
+import '../test/no-real-gas.js';   // v131: エンジンからも、本物の GAS へはつながない
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';

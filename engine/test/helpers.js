@@ -1,4 +1,5 @@
 // テストの道具：メモリの DB でエンジンを起こし、管理画面・アポインター・端末のふりをする
+import './no-real-gas.js';   // v131: 本物の GAS へは、どの経路でもつながない（いちばん先に読む）
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';

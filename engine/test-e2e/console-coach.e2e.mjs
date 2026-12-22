@@ -132,7 +132,7 @@ try {
     E.ctx.calendar.fetch = async () => new Response(JSON.stringify({ status: 'ok', handled: true, cal: { v: 'e2e', from: day(-1), to: day(120), days } }), { headers: { 'Content-Type': 'application/json' } });
     await page.goto(`${E.base}/#/live`); await page.goto(`${E.base}/#/settings`);
     await page.waitForSelector('#calCard', { timeout: 10000 });
-    assert.ok((await page.innerText('#calCard')).includes('まだ読めていません'));
+    await until(async () => (await page.innerText('#calCard')).includes('まだ読めていません'), 8000);   // カードの中身（設定の読み込み）が出るまで待つ（v131）
     await page.click('#calReload');
     // 祝日だけの一覧は、読み直す前から出ている。読み直しが終わって、休業の日が入るまで待つ
     await until(async () => (await page.innerText('#calCard')).includes('テスト休業'), 8000);
